@@ -1,6 +1,6 @@
 import { chat, listModels, ModelError } from './transport';
 import { baseUrls } from './providers';
-import { normalizeBaseUrl, type Catalog, type Connection, type Draft, type ListResult, type ModelRequest, type ProbeResult, type Profile } from './profile';
+import { isLoopback, normalizeBaseUrl, type Catalog, type Connection, type Draft, type ListResult, type ModelRequest, type ProbeResult, type Profile } from './profile';
 
 export type StoredProfile = Required<Draft>;
 type StoredModels = { profiles: StoredProfile[]; defaultId?: string };
@@ -23,8 +23,9 @@ function resolveConnection(draft: Connection, profiles: StoredProfile[]) {
   if (draft.id !== undefined && !previous) return;
   const baseUrl = normalizeBaseUrl(draft.baseUrl);
   const keepKey = previous?.baseUrl === baseUrl && previous?.provider === draft.provider;
-  const apiKey = draft.apiKey.trim() || (keepKey && previous?.apiKey);
-  if (!Object.hasOwn(baseUrls, draft.provider) || !baseUrl || !apiKey || /\s/.test(apiKey)) return;
+  const apiKey = draft.apiKey.trim() || (keepKey ? previous.apiKey : '');
+  if (!Object.hasOwn(baseUrls, draft.provider) || !baseUrl || /\s/.test(apiKey)) return;
+  if (!apiKey && !isLoopback(new URL(baseUrl))) return;
   return { baseUrl, apiKey, provider: draft.provider };
 }
 

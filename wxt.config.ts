@@ -10,7 +10,8 @@ export default defineConfig({
   manifest: {
     name: 'Transhin',
     permissions: ['storage', 'activeTab', 'scripting'],
-    optional_host_permissions: ['https://*/*'],
+    // Chrome match patterns cannot express 127.0.0.0/8. Only request HTTP for a single validated loopback host.
+    optional_host_permissions: ['https://*/*', 'http://*/*'],
   },
   hooks: {
     'build:publicAssets'({ config }, files) {

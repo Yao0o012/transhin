@@ -14,7 +14,8 @@ async function request(profile: Connection, url: string, body?: string, signal?:
     throw new ModelError('permission');
   }
   const timeout = AbortSignal.timeout(25_000);
-  const headers = new Headers({ Authorization: 'Bearer ' + profile.apiKey });
+  const headers = new Headers();
+  if (profile.apiKey) headers.set('Authorization', 'Bearer ' + profile.apiKey);
   if (body) headers.set('Content-Type', 'application/json');
   const response = await fetch(url, {
     method: body ? 'POST' : 'GET', headers, body,
@@ -41,7 +42,7 @@ export async function listModels(connection: Connection): Promise<string[]> {
     const before = ids.size;
     for (const item of entries) {
       const id = paged ? item?.model : item?.id;
-      if (typeof id === 'string' && id.trim() && !id.includes(apiKey)) ids.add(id.trim());
+      if (typeof id === 'string' && id.trim() && (!apiKey || !id.includes(apiKey))) ids.add(id.trim());
     }
     if (!paged || ids.size === before || !(result.output.total > page * 20)) break;
   }
@@ -57,7 +58,7 @@ export async function chat(
   const data = await request(profile, profile.baseUrl + '/chat/completions', body, signal);
   const choice = data?.choices?.[0];
   const value = choice?.message?.content;
-  if (typeof value !== 'string' || !value.trim() || value.includes(profile.apiKey)
+  if (typeof value !== 'string' || !value.trim() || (profile.apiKey && value.includes(profile.apiKey))
     || (choice.finish_reason && choice.finish_reason !== 'stop')) {
     throw new ModelError('invalid');
   }

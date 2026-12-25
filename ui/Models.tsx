@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { normalizeBaseUrl, requestCatalog, requestModelList, testTranslation, type Catalog, type Draft, type ListResult, type ProbeResult, type Profile } from '../models/profile';
+import { isLoopback, normalizeBaseUrl, requestCatalog, requestModelList, testTranslation, type Catalog, type Draft, type ListResult, type ProbeResult, type Profile } from '../models/profile';
 import { baseUrls, type Provider } from '../models/providers';
 import { useModels } from './useModels';
 import { usePreferences } from './preferences';
@@ -78,11 +78,16 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
     setTesting(false);
   }
 
-  const host = new URL(profile.baseUrl).host;
+  const endpoint = new URL(profile.baseUrl);
+  const host = endpoint.host;
   const errors = {
     permission: t(`Allow access to ${host} to test this model.`, `请允许访问 ${host} 后再试译。`),
-    auth: t('Check your API key and model permissions.', '请检查 API 密钥和模型访问权限。'),
-    network: t('Could not connect. Check the address and your network.', '连接失败。请检查地址和网络。'),
+    auth: profile.hasKey
+      ? t('Check your API key and model permissions.', '请检查 API 密钥和模型访问权限。')
+      : t('Access denied. Enter an API key and save the model before trying again.', '访问被拒绝。请补充 API 密钥并保存模型后重试。'),
+    network: isLoopback(endpoint)
+      ? t(`Could not connect. Check that your local server is running at ${host}.`, `连接失败。请确认本机服务已在 ${host} 启动。`)
+      : t('Could not connect. Check the address and your network.', '连接失败。请检查地址和网络。'),
     invalid: t('No complete translation. Check the address and model ID.', '未收到完整译文，请检查地址和模型 ID。'),
   };
 
@@ -216,7 +221,9 @@ function ModelEditor({ profile, saved, onSave }: {
   const [provider, setProvider] = useState<Provider>(profile?.provider ?? 'custom');
   const [modelId, setModelId] = useState(profile?.modelId ?? '');
   const [keyRevision, setKeyRevision] = useState(0);
-  const changed = profile && (normalizeBaseUrl(baseUrl) !== profile.baseUrl || provider !== profile.provider);
+  const normalized = normalizeBaseUrl(baseUrl);
+  const local = normalized && isLoopback(new URL(normalized));
+  const changed = profile && (normalized !== profile.baseUrl || provider !== profile.provider);
   const keepKey = profile?.hasKey && !changed;
 
   function chooseProvider(value: Provider) {
@@ -234,7 +241,7 @@ function ModelEditor({ profile, saved, onSave }: {
       modelId, apiKey: String(data.get('apiKey')),
     };
     setSaving(true);
-    const result = normalizeBaseUrl(draft.baseUrl) && await requestCatalog({ type: 'model.save', draft });
+    const result = normalized && await requestCatalog({ type: 'model.save', draft });
     setSaving(false);
     if (!result) return setNotice('failed');
     onSave(result);
@@ -262,6 +269,10 @@ function ModelEditor({ profile, saved, onSave }: {
             <label className="font-medium">{t('Base URL', '服务地址（Base URL）')}
               <input className={field} name="baseUrl" type="url" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://api.example.com/v1" spellCheck={false} required />
             </label>
+            {provider === 'custom' && <p className="mt-2 flex flex-wrap gap-x-5 text-xs leading-relaxed text-muted">
+              <span>Ollama · http://localhost:11434/v1</span>
+              <span>LM Studio · http://localhost:1234/v1</span>
+            </p>}
             {provider === 'qwen' && <p className="mt-2 text-xs leading-relaxed text-muted">
               {t('The preset uses Beijing. For another region or workspace, use its compatible Base URL and matching API key.',
                 '预设使用北京地域。其他地域或业务空间请填写对应的兼容模式地址和密钥。')}
@@ -271,9 +282,12 @@ function ModelEditor({ profile, saved, onSave }: {
             <label className="font-medium">{t('API key', 'API 密钥')}
               <input className={field} name="apiKey" key={provider + baseUrl} type="password" autoComplete="new-password"
                 onChange={() => setKeyRevision(value => value + 1)}
-                placeholder={keepKey ? '••••••••••••' : ''} required={!keepKey} />
+                placeholder={keepKey ? '••••••••••••' : ''} required={!keepKey && !local} />
             </label>
-            {changed && <p className="mt-2 text-accent">
+            {local && !keepKey && <p className="mt-2 text-xs leading-relaxed text-muted">
+              {t('Optional for local services that allow access without a key.', '本机服务允许免密访问时可留空。')}
+            </p>}
+            {changed && profile.hasKey && <p className="mt-2 text-accent">
               {provider !== profile.provider
                 ? t('Enter the key again for this provider.', '服务商已更改，请重新输入密钥。')
                 : t('Enter the key again to use it at this address.', '服务地址已更改，请重新输入密钥。')}
@@ -287,7 +301,7 @@ function ModelEditor({ profile, saved, onSave }: {
         </fieldset>
         <div className="mt-6 flex flex-wrap items-center justify-end gap-4">
           {notice === 'saved' && <span role="status" className="text-accent">{t('Model saved', '模型已保存')}</span>}
-          {notice === 'failed' && <span role="alert">{t('Check the HTTPS address and all fields.', '请检查 HTTPS 地址和所有字段。')}</span>}
+          {notice === 'failed' && <span role="alert">{t('Check all fields. Remote services require HTTPS.', '请检查所有字段。远程服务必须使用 HTTPS。')}</span>}
           <button className="primary" disabled={saving}>{t('Save model', '保存模型')}</button>
         </div>
       </form>
