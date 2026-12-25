@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { requestAccess, type Catalog } from '../models/profile';
 import { sameSelection, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
 import { TargetLanguage, targetLabel } from './TargetLanguage';
+import { TaskControls } from './TaskControls';
 import { usePreferences } from './preferences';
 
 type DocumentAddress = { tabId: number; documentId: string };
@@ -124,11 +125,10 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
     {profile && (!status?.active || changed) && <button disabled={!status || pending} className="primary w-full" onClick={start}>
       {changed ? t('Retranslate', '重新翻译') : t('Translate this page', '翻译此页')}
     </button>}
-    {active && changed && <p className="mt-3 truncate text-xs text-muted"
+    {active && changed && <p className="mt-3 mb-2 truncate text-xs text-muted"
       title={`${active.model.baseUrl} · ${active.model.modelId} → ${targetLabel(active.target, t)}`}>
       {t('Current task', '当前任务')} · {new URL(active.model.baseUrl).host} → {targetLabel(active.target, t)}
     </p>}
-    {status?.active && <button className="mt-3 w-full rounded-xl border border-line p-2 font-medium hover:bg-tint"
-      disabled={pending} onClick={restore}>{t('Restore original', '恢复原文')}</button>}
+    {active && page && <TaskControls tabId={page.tabId} pending={pending} onRestore={restore} />}
   </main>;
 }

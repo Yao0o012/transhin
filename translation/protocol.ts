@@ -11,7 +11,7 @@ export function sameSelection(current: Selection, next: Selection) {
 
 export type Paragraph = { id: string; text: string };
 export type TranslationRequest = Selection & { paragraphs: Paragraph[] };
-export type TranslationReply = { translations: Paragraph[] } | { error: QueryError };
+export type TranslationReply = { translations: Paragraph[] } | { error: QueryError } | { inactive: true };
 
 export type InterfaceLanguage = 'en' | 'zh-CN';
 export type PageChoice = { profileId?: string; target?: string };
@@ -20,3 +20,11 @@ export type PageCommand =
   | { type: 'choose'; choice: PageChoice }
   | { type: 'status' | 'restore' };
 export type PageStatus = { active?: Selection; choice: PageChoice; empty?: boolean };
+
+export type TaskAction = 'pause' | 'resume' | 'cancel';
+export type TaskProgress = {
+  phase: 'running' | 'paused' | 'finished' | 'cancelled';
+  completed: number;
+  failed: number;
+  pending: number;
+};
