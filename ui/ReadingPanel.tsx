@@ -9,7 +9,7 @@ function send(tabId: number, command: PageCommand, documentId?: string): Promise
 }
 
 export function ReadingPanel({ profile }: { profile: Profile }) {
-  const { t, target } = usePreferences();
+  const { t, target, language } = usePreferences();
   const host = new URL(profile.baseUrl).host;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<'page' | 'permission'>();
@@ -47,7 +47,7 @@ export function ReadingPanel({ profile }: { profile: Profile }) {
       if (!documentId) throw new Error();
       const { id, baseUrl, modelId } = profile;
       const selection = { model: { id, baseUrl, modelId }, target };
-      const result = await send(tabId, { type: 'start', selection }, documentId);
+      const result = await send(tabId, { type: 'start', selection, language }, documentId);
       if (!result.active && !result.empty) setError('page');
       setStatus(result);
     } catch {

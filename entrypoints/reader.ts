@@ -16,7 +16,7 @@ export default defineUnlistedScript(() => {
   chrome.runtime.onMessage.addListener((message: PageCommand, sender, reply) => {
     if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
     if (message.type === 'start' && !task) {
-      const current = new ReadingTask();
+      const current = new ReadingTask(message.language);
       task = current;
       current.run(message.selection).then(started => {
         if (!started && task === current) task = undefined;
