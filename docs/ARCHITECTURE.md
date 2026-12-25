@@ -1,0 +1,74 @@
+# 系统架构
+
+本文描述 v0.1.0 合入 `main` 时的实现（`b76a6ba`）。先读[术语表](../GLOSSARY.md)，逐段处理细节见[翻译引擎](architecture/translation-engine.md)。未来的划词浮窗、动态监听、缓存和并发调度见[路线图](../ROADMAP.md)。
+
+## 一次翻译经过哪些地方
+
+```mermaid
+flowchart LR
+    O["独立设置页"] -->|"配置、模型列表、试译"| B["扩展后台"]
+    P["工具栏面板"] -->|"读取脱敏模型目录"| B
+    P -->|"向当前文档发命令"| R["内容脚本与阅读任务"]
+    R -->|"进度"| P
+    R <-->|"提取正文，插入或移除译文"| D["主文档"]
+    R <-->|"模型引用、目标语言、段落与结果"| B
+    B <-->|"凭据和默认项"| L["扩展本地存储"]
+    B <-->|"按配置版本共享限制"| S["扩展会话存储"]
+    B <-->|"直接发起模型请求"| M["用户指定的模型服务"]
+```
+
+### 入口与职责
+
+| 入口 | 主要模块 | 接手时应知道的约束 |
+| --- | --- | --- |
+| [工具栏面板](../entrypoints/popup/main.tsx) | [页面选择](../ui/ReadingPanel.tsx)、[任务控制](../ui/TaskControls.tsx) | React 根据当前标签页建立文档连接。打开面板可以安装监听器，只有显式启动才提取正文。面板关闭不销毁任务。 |
+| [独立设置页](../entrypoints/options/main.tsx) | [模型编辑器](../ui/Models.tsx)、[偏好](../ui/preferences.tsx) | 持久配置、获取列表与固定短句试译彼此独立。切换语言或外观不改变网页。 |
+| [内容脚本](../entrypoints/reader.ts) | [任务](../translation/task.ts)、[阅读单元](../translation/document.ts) | 当前文档持有页面选择、任务、队列和插入节点。重复注入用同一隔离环境中的标记避免重复注册。 |
+| [后台入口](../entrypoints/background.ts) | [模型目录](../models/service.ts)、[翻译请求](../translation/service.ts)、[传输](../models/transport.ts) | 校验发送方，按模型配置找到凭据和请求地址。标签页激活时只唤醒已有脚本。 |
+
+构建使用 Manifest V3、WXT、TypeScript、React 与 Tailwind CSS。网页部分用原生 DOM。[WXT 配置](../wxt.config.ts)定义权限、图标生成和打包许可。[工程配置](../package.json)定义 Node.js、pnpm 和可执行命令。
+
+## 消息与生命周期
+
+接口定义见 [translation/protocol.ts](../translation/protocol.ts) 和 [models/profile.ts](../models/profile.ts)。
+
+| 通道 | 方向与用途 | 收到消息后 |
+| --- | --- | --- |
+| `model.*` | 面板或设置页 → 后台，单次消息 | 两者可 `model.read`。仅设置页可 `save`、`delete`、`default`、`list`、`test`。后台检查扩展 ID、页面地址和主框架。 |
+| `status`、`choose`、`start`、`retranslate`、`restore` | 面板 → 当前文档 | 注入 `reader.js` 后保存 `tabId + documentId`。发送命令使用相同地址，避免导航后命中另一个文档。 |
+| `progress` | 面板 ↔ 当前文档，面板存活期间的连接 | 重开面板时立即发布现有任务进度。反向传递 `pause`、`resume`、`cancel`。 |
+| `translation` | 内容脚本 ↔ 后台，每次请求新建一个连接 | 要求同扩展、HTTP(S) 顶层文档和有效标签页。后台按配置版本、权限、限流和激活状态决定能否派发。断开连接触发中止。 |
+| `activate` | 后台 → 被激活的标签页主框架 | 和文档可见性变化一起唤醒队列，仍尊重手动暂停和取消。 |
+
+面板里的 `PageChoice` 仅保存读者临时指定的字段。启动时从页面选择和全局默认值算出 `Selection`，固定模型引用与目标语言。阅读任务保存在文档中，即使处理结束也可恢复原文。详情见 [ADR 0003](adr/0003-document-task.md)。
+
+## 状态存在哪里
+
+| 位置 | 内容与寿命 | 变更时注意 |
+| --- | --- | --- |
+| `chrome.storage.local` 的 `models` | 持久模型目录，含配置 ID、名称、供应商、基础地址、密钥、模型 ID、修订号与可选默认 ID | 读取前设为 `TRUSTED_CONTEXTS`。用名为 `catalog` 的 Web Lock 串行保存、删除、设默认。读回目录剔除密钥，只给出 `hasKey`。 |
+| 扩展页面的 `localStorage` | `interfaceLanguage`、`theme`、`target`，跨重启保留 | 设置页与面板通过存储事件刷新偏好。浏览器语言变化另有监听。这里不存模型密钥。 |
+| `chrome.storage.session` | [调用限制](../models/availability.ts)按 `restriction:<id>:<revision>` 保存，跨同一会话内的标签页共享 | 硬停止和限流截止时间可同时存在。对应锁保护限制合并。 |
+| 当前文档内存及网页 | 页面临时配置、任务、原文引用、占位内容、失败提示与译文 | 恢复时清除任务生成物。当前文档的临时选择仍可用。新文档重新初始化，首版没有译文历史或 IndexedDB 缓存。 |
+
+首个模型配置成为默认。删除默认项后不自动选另一付费服务。仅改名称保留修订号，供应商、模型 ID、规范化地址或密钥变化时增加修订号。旧任务后续请求遇到引用不匹配会停止，读者可以确认重译。旧响应只能更新旧版本的限制。见[修复对照](reviews/v0.1.0.md#修复对照)。
+
+## 模型接入
+
+[供应商预设](../models/providers.ts)给出 OpenAI、DeepSeek、Gemini、通义千问和自定义入口。Ollama 或 LM Studio 可通过自定义回环地址接入。具体供应商是否可用需以真实服务联调为准。
+
+- **模型列表**通常以 GET 请求基础地址下的 `/models`，从 `data[].id` 读出模型 ID。命中 `usesModelStudio` 指定的通义千问主机和路径时，按同源 `/api/v1/models` 分页读取 `output.models[].model`。列表读取失败仍可手填。
+- **试译**使用已保存且修订号匹配的配置，固定把 “Good morning.” 译成简体中文。试译无需网页正文。模型列表不可读仍可能试译成功。
+- **网页翻译**与试译共用非流式 POST `/chat/completions`。后台设置模型 ID 和消息，读取第一条结果。整页翻译另要求段落 ID 与结构化内容。详见[请求与返回校验](architecture/translation-engine.md#请求与返回校验)。
+- **数据流**只允许选定服务同源地址，远程 HTTPS，回环可用 HTTP。权限、日志、凭据和网页可见性见[数据处理说明](PRIVACY.md)。
+
+## 修改入口
+
+| 需求或故障 | 先查 | 回归方向 |
+| --- | --- | --- |
+| 增加模型、列表格式变化 | `models/providers.ts`、`models/transport.ts`、`ui/Models.tsx` | A02–A04，验证地址、鉴权、手填和权限拒绝 |
+| 弹窗重开后进度丢失 | `entrypoints/reader.ts`、`ui/TaskControls.tsx`、`translation/protocol.ts` | A10、A12，确认连接对应同一文档 |
+| 漏译、错位、隐藏内容外发 | `translation/document.ts`、`language.ts`、`response.ts` | A05–A09，同时检查外发请求和可见结果 |
+| 换密钥后错误停用或误计费 | `models/service.ts`、`models/availability.ts`、`translation/service.ts` | A02、A10、A11，覆盖跨标签页和迟到响应 |
+
+从[测试索引](TESTING.md)定位可执行用例。变更架构前先读[架构决策](README.md#架构决策)。

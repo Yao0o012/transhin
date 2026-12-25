@@ -4,6 +4,8 @@
 
 [English guide](#english-guide) · [构建与测试 / Build and test](#build-and-test) · [验收记录 / Test results](docs/acceptance-v0.1.0.md) · [MIT](LICENSE)
 
+[文档索引 / Docs](docs/README.md) · [路线图 / Roadmap](ROADMAP.md) · [开发与贡献 / Contributing](docs/DEVELOPMENT.md) · [Agent 接手指南](AGENTS.md)
+
 ## 安装
 
 1. 解压 `transhin-0.1.0-chrome.zip`，将文件夹保存在固定位置。使用源码时，先按下文[构建](#build-and-test)，再使用 `.output/chrome-mv3/`。两种方式都选择直接包含 `manifest.json` 的文件夹。在 macOS 文件选择器中按 ⌘⇧. 显示隐藏目录。
