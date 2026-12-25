@@ -1,4 +1,5 @@
-import { isCurrent, readDocument, render } from './document';
+import { isCurrent, readDocument, render, type ReadingUnit } from './document';
+import { filterUnits } from './language';
 import type { Selection, TranslationReply, TranslationRequest } from './protocol';
 
 function request(input: TranslationRequest, signal: AbortSignal) {
@@ -24,8 +25,15 @@ export class ReadingTask {
   private outputs: HTMLElement[] = [];
 
   async run(selection: Selection) {
+    const units = await filterUnits(readDocument(), selection.target);
+    if (!units.length || this.controller.signal.aborted) return false;
+    void this.translate(units, selection);
+    return true;
+  }
+
+  private async translate(units: ReadingUnit[], selection: Selection) {
     const { signal } = this.controller;
-    for (const unit of readDocument()) {
+    for (const unit of units) {
       if (!isCurrent(unit)) continue;
       const paragraphs = [{ id: unit.id, text: unit.text }];
       const reply = await request({ ...selection, paragraphs }, signal);

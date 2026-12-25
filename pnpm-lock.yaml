@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      chinese-conv:
+        specifier: 4.1.1
+        version: 4.1.1
       react:
         specifier: ^19.2.0
         version: 19.3.1
@@ -529,6 +532,10 @@ packages:
   chai@6.3.0:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
+
+  chinese-conv@4.1.1:
+    resolution: {integrity: sha512-rI7l1mcliJJJNuNjdRnroepf7LCdCNlWrSLVlJptZ0K6PA4L9V9ubO7qe5rdWBzRgl4u6CmVF8W4JtOQUZms7Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
 
   chokidar@5.0.0:
     resolution: {integrity: sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw==}
@@ -1567,6 +1574,8 @@ snapshots:
   cac@7.1.1: {}
 
   chai@6.3.0: {}
+
+  chinese-conv@4.1.1: {}
 
   chokidar@5.0.0:
     dependencies:

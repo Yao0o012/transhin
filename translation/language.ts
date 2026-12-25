@@ -1,0 +1,52 @@
+import { sify, tify } from 'chinese-conv';
+import { targets } from './targets';
+
+function targetCode(target: string) {
+  const preset = targets.find(item => item.name.toLowerCase() === target.toLowerCase() || item.zh === target);
+  if (preset) return preset.code;
+  if (/^[a-z]{2,3}(-[a-z0-9]+)*$/i.test(target)) {
+    try {
+      const locale = new Intl.Locale(target).maximize();
+      return locale.language === 'zh' ? 'zh-' + locale.script : locale.language;
+    } catch {
+      // A custom value need not be a valid language tag.
+    }
+  }
+  return target;
+}
+
+function script(text: string) {
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return 'ja';
+  if (/\p{Script=Hangul}/u.test(text)) return 'ko';
+  // Count Latin words, not letters. Product names can be long even in a short Chinese sentence.
+  const han = text.match(/\p{Script=Han}/gu)?.length ?? 0;
+  const words = text.match(/\p{Script=Latin}+/gu)?.length ?? 0;
+  return han > words ? 'zh' : undefined;
+}
+
+async function detect(text: string, target: string) {
+  const language = script(text);
+  if (language || ['zh-Hans', 'zh-Hant', 'ja', 'ko'].includes(target)) return language;
+  // Chrome's compact language detector runs locally, without downloading a model.
+  const result = await globalThis.chrome?.i18n?.detectLanguage?.(text).catch(() => undefined);
+  const best = result?.languages[0];
+  if (best && best.percentage > 50 && best.language !== 'und') return best.language;
+}
+
+export async function filterUnits<T extends { text: string }>(units: T[], target: string): Promise<T[]> {
+  const code = targetCode(target);
+  const languages = await Promise.all(units.map(unit => detect(unit.text, code)));
+  return units.filter(({ text }, index) => {
+    let language = languages[index];
+    if (language === 'zh' && /^\p{Script=Han}{1,6}$/u.test(text)) {
+      // Short headings written only in kanji can belong to a Japanese passage.
+      const neighbors = [languages[index - 1], languages[index + 1]];
+      if (neighbors.includes('ja') && !neighbors.includes('zh')) language = 'ja';
+    }
+    if (language === 'zh') {
+      if (code === 'zh-Hans') return sify(text) !== text;
+      if (code === 'zh-Hant') return tify(text) !== text;
+    }
+    return code !== language;
+  });
+}

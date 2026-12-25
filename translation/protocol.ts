@@ -11,4 +11,4 @@ export type TranslationReply = { translations: Paragraph[] } | { error: QueryErr
 export type PageCommand =
   | { type: 'start'; selection: Selection }
   | { type: 'status' | 'restore' };
-export type PageStatus = { active: boolean };
+export type PageStatus = { active: boolean; empty?: boolean };
