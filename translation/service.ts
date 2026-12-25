@@ -42,6 +42,11 @@ export function handleTranslation(port: chrome.runtime.Port) {
   port.onDisconnect.addListener(() => controller.abort());
   const receive = (input: TranslationRequest) => {
     port.onMessage.removeListener(receive);
+    // The active tab can change before the renderer observes visibilitychange.
+    if (!sender.tab?.active) {
+      port.postMessage({ inactive: true } satisfies TranslationReply);
+      return;
+    }
     translate(input, controller.signal)
       .catch(error => error instanceof ModelError
         ? { error: error.code, retryAt: error.retryAt }

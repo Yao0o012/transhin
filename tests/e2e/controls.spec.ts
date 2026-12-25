@@ -68,3 +68,78 @@ test('A10 · a manual pause survives switching tabs and resumes only pending par
   await expect(article.getByText('译文 Last.')).toBeVisible();
   expect(sent).toEqual(['First.', 'Next.', 'Last.']);
 });
+
+test('A10 · switching away twice holds further requests until returning to the article', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>First.</p><p>Next.</p><p>Last.</p>');
+  const sent: string[] = [];
+  const first = Promise.withResolvers<void>();
+  const next = Promise.withResolvers<void>();
+  mockTranslations(extension, async ({ paragraphs }) => {
+    const { id, text } = paragraphs[0]!;
+    sent.push(text);
+    if (text === 'First.') await first.promise;
+    if (text === 'Next.') await next.promise;
+    return [{ id, text: '译文 ' + text }];
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => sent).toEqual(['First.']);
+  await popup.close();
+
+  const other = await extension.context.newPage();
+  for (const [text, release] of [['First.', first], ['Next.', next]] as const) {
+    await other.bringToFront();
+    release.resolve();
+    await expect(article.getByText('译文 ' + text)).toBeVisible();
+    // Let the other tab open its own panel while the article is inactive.
+    const idle = await extension.openPopup(other);
+    await expect(idle.getByRole('alert')).toContainText('Cannot access this page');
+    expect(sent.at(-1)).toBe(text);
+    await idle.close();
+    await article.bringToFront();
+    if (text === 'First.') await expect.poll(() => sent).toEqual(['First.', 'Next.']);
+  }
+  await expect(article.getByText('译文 Last.')).toBeVisible();
+  expect(sent).toEqual(['First.', 'Next.', 'Last.']);
+});
+
+test('A12 · cancel keeps completed text, discards retries and late results, and still allows restore', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>First.</p><p>Failed.</p><p>Late.</p><p>Skipped.</p>');
+  const sent: string[] = [];
+  const release = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    const { id, text } = paragraphs[0]!;
+    sent.push(text);
+    if (text === 'Failed.') return [];
+    if (text === 'Late.') {
+      request.signal.addEventListener('abort', () => aborted.resolve());
+      await release.promise;
+    }
+    return [{ id, text: '译文 ' + text }];
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => sent).toEqual(['First.', 'Failed.', 'Late.']);
+  await expect(popup.getByText('Requests already sent may still incur charges.')).toBeVisible();
+  await popup.getByRole('button', { name: 'Cancel' }).click();
+  await expect(popup.getByText('Cancelled', { exact: true })).toBeVisible();
+  await aborted.promise;
+  await popup.close();
+  const other = await extension.context.newPage();
+  await other.bringToFront();
+  release.resolve();
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByText('1 completed')).toBeVisible();
+  await expect(reopened.getByText('2 cancelled')).toBeVisible();
+  await expect(reopened.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+  await expect(article.getByText('译文 First.')).toBeVisible();
+  await expect(article.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await expect(article.getByText('译文 Late.')).toHaveCount(0);
+  await reopened.getByRole('button', { name: 'Restore original' }).click();
+  await expect(article.locator('body')).toHaveText('First.Failed.Late.Skipped.');
+  await expect(reopened.getByRole('button', { name: 'Translate this page' })).toBeEnabled();
+  expect(sent).toEqual(['First.', 'Failed.', 'Late.']);
+});

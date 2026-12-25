@@ -29,7 +29,12 @@ export function TaskControls({ tabId, pending, onRestore }: Props) {
       <button className="primary flex-1" disabled={pending} onClick={() => send(paused ? 'resume' : 'pause')}>
         {paused ? t('Resume', '继续') : t('Pause', '暂停')}
       </button>
+      <button className="flex-1 rounded-xl border border-line font-semibold hover:bg-tint"
+        disabled={pending} onClick={() => send('cancel')}>{t('Cancel', '取消')}</button>
     </div>}
+    {progress && progress.phase !== 'finished' && <p className="text-xs leading-relaxed text-muted">
+      {t('Requests already sent may still incur charges.', '已发出的请求仍可能产生费用。')}
+    </p>}
     <button className="w-full rounded-xl border border-line p-2 font-medium hover:bg-tint"
       disabled={pending} onClick={onRestore}>{t('Restore original', '恢复原文')}</button>
   </section>;
@@ -41,6 +46,7 @@ function Progress({ phase, waiting, completed, failed, pending }: TaskProgress) 
     running: waiting ? t('Waiting to retry', '正在等待重试') : t('Translating', '正在翻译'),
     paused: t('Paused', '已暂停'),
     finished: t('Finished', '翻译结束'),
+    cancelled: t('Cancelled', '已取消'),
   };
   const processed = completed + failed;
   const total = processed + pending;
@@ -57,7 +63,9 @@ function Progress({ phase, waiting, completed, failed, pending }: TaskProgress) 
     <div role="status" className="flex justify-between text-xs text-muted">
       <span>{t(`${completed} completed`, `已完成 ${completed}`)}</span>
       <span>{t(`${failed} failed`, `失败 ${failed}`)}</span>
-      <span>{t(`${pending} pending`, `待处理 ${pending}`)}</span>
+      <span>{phase === 'cancelled'
+        ? t(`${pending} cancelled`, `已取消 ${pending}`)
+        : t(`${pending} pending`, `待处理 ${pending}`)}</span>
     </div>
   </div>;
 }

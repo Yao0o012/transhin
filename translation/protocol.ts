@@ -6,7 +6,11 @@ export type Selection = {
 };
 export type Paragraph = { id: string; text: string };
 export type TranslationRequest = Selection & { paragraphs: Paragraph[] };
-export type TranslationReply = { translations: Paragraph[] } | { waitUntil: number } | { error: QueryError; retryAt?: number };
+export type TranslationReply =
+  | { translations: Paragraph[] }
+  | { error: QueryError; retryAt?: number }
+  | { waitUntil: number }
+  | { inactive: true };
 
 export type InterfaceLanguage = 'en' | 'zh-CN';
 export type PageCommand =
@@ -14,9 +18,9 @@ export type PageCommand =
   | { type: 'status' | 'restore' };
 export type PageStatus = { active: boolean; empty?: boolean };
 
-export type TaskAction = 'pause' | 'resume';
+export type TaskAction = 'pause' | 'resume' | 'cancel';
 export type TaskProgress = {
-  phase: 'running' | 'paused' | 'finished';
+  phase: 'running' | 'paused' | 'finished' | 'cancelled';
   waiting: boolean;
   completed: number;
   failed: number;
