@@ -8,34 +8,56 @@ process.env.PW_CHROMIUM_ATTACH_TO_OTHER = '1';
 const path = resolve('.output/chrome-mv3');
 
 type Extension = {
-  context: BrowserContext;
+  readonly context: BrowserContext;
+  readonly id: string;
+  readonly profile: string;
   requests: string[];
   openPopup(tab?: Page): Promise<Page>;
+  restart(): Promise<void>;
 };
 
 export const test = base.extend<{ extension: Extension }>({
   extension: async ({ locale, colorScheme }, use) => {
     const profile = await mkdtemp(join(tmpdir(), 'transhin-'));
-    const context = await chromium.launchPersistentContext(profile, {
-      channel: 'chromium',
-      headless: true,
-      viewport: null,
-      ignoreDefaultArgs: ['--disable-extensions'],
-      locale,
-      colorScheme,
-      args: ['--enable-unsafe-extension-debugging'],
-    });
-    try {
-      const requests: string[] = [];
-      context.on('request', request => {
-        if (/^https?:/.test(request.url())) requests.push(`${request.method()} ${request.url()}`);
+    const requests: string[] = [];
+    async function launch() {
+      const context = await chromium.launchPersistentContext(profile, {
+        channel: 'chromium',
+        headless: true,
+        viewport: null,
+        ignoreDefaultArgs: ['--disable-extensions'],
+        locale,
+        colorScheme,
+        args: ['--enable-unsafe-extension-debugging'],
       });
-      const browser = await context.browser()!.newBrowserCDPSession();
-      const { id } = await browser.send('Extensions.loadUnpacked', { path });
+      try {
+        context.on('request', request => {
+          if (/^https?:/.test(request.url())) requests.push(`${request.method()} ${request.url()}`);
+        });
+        const browser = await context.browser()!.newBrowserCDPSession();
+        const { extensions } = await browser.send('Extensions.getExtensions');
+        const { id } = extensions.find(item => item.path === path && item.enabled)
+          ?? await browser.send('Extensions.loadUnpacked', { path });
+        return { context, browser, id };
+      } catch (error) {
+        await context.close();
+        throw error;
+      }
+    }
+
+    let session = await launch();
+    try {
       await use({
-        context,
+        get context() { return session.context; },
+        get id() { return session.id; },
         requests,
-        async openPopup(tab = context.pages()[0]!) {
+        profile,
+        async restart() {
+          await session.context.close();
+          session = await launch();
+        },
+        async openPopup(tab = session.context.pages()[0]!) {
+          const { context, browser, id } = session;
           await tab.bringToFront();
           // A toolbar click targets the browser tab, not its page or renderer.
           const { targetInfos } = await browser.send('Target.getTargets', {
@@ -51,7 +73,7 @@ export const test = base.extend<{ extension: Extension }>({
         },
       });
     } finally {
-      await context.close();
+      await session.context.close();
       await rm(profile, { recursive: true, force: true });
     }
   },

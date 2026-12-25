@@ -2,47 +2,109 @@ import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Brand } from '../../ui/Brand';
 import languages from '../../assets/languages.svg';
+import { PreferencesProvider, usePreferences } from '../../ui/preferences';
 import '../../ui/styles.css';
 
-const sections = [
-  { id: 'models', title: 'Models', icon: 'm12 3 10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5' },
-  { id: 'privacy', title: 'Privacy', icon: 'm12 3 8 3v5q0 6-8 10-8-4-8-10V6z M9 12l2 2 4-5' },
-];
-
 function Models() {
+  const { t } = usePreferences();
   return (
     <div className="panel px-8 py-10 text-center">
       <img className="mx-auto" src={languages} width="224" height="108" alt="" />
-      <h2 className="mt-3 text-lg font-semibold">No models configured</h2>
+      <h2 className="mt-3 text-lg font-semibold">{t('No models configured', '尚未配置模型')}</h2>
       <p className="mx-auto mt-2 max-w-sm leading-relaxed text-muted">
-        To connect a model, you’ll need its service URL, model ID and an API key if your provider requires one.
+        {t(
+          'To connect a model, you’ll need its service URL, model ID and an API key if your provider requires one.',
+          '准备好服务地址和模型 ID。如果服务商要求身份验证，还需要 API 密钥。',
+        )}
       </p>
     </div>
   );
 }
 
 function Privacy() {
+  const { t } = usePreferences();
   return (
     <div className="panel space-y-6 p-7 leading-relaxed">
       <section>
-        <h2 className="font-semibold">When text leaves your browser</h2>
+        <h2 className="font-semibold">{t('When text leaves your browser', '何时发送文本')}</h2>
         <p className="mt-1 text-muted">
-          Opening the panel or browsing a page sends no text. When you start a translation,
-          Transhin sends the text directly to your chosen model provider.
+          {t(
+            'Opening the panel or browsing a page sends no text. When you start a translation, Transhin sends the text directly to your chosen model provider.',
+            '浏览网页或打开面板时不会发送文本。开始翻译后，Transhin 会将文本直接发送给你选择的模型服务商。',
+          )}
         </p>
       </section>
       <section>
-        <h2 className="font-semibold">Local storage</h2>
+        <h2 className="font-semibold">{t('Local storage', '本地存储')}</h2>
         <p className="mt-1 text-muted">
-          Model settings and API keys stay in this Chrome profile. Keys are stored unencrypted
-          and aren’t synced across devices.
+          {t(
+            'Model settings and API keys stay in this Chrome profile. Keys are stored unencrypted and aren’t synced across devices.',
+            '模型设置和 API 密钥保存在当前 Chrome 个人资料中。密钥以明文存储，不会跨设备同步。',
+          )}
         </p>
       </section>
     </div>
   );
 }
 
+function Preferences() {
+  const { t, interfaceLanguage, theme, setPreference } = usePreferences();
+  const themes = [
+    { value: 'system', name: t('System', '跟随系统'), icon: 'M3 4h18v13H3z M8 21h8 M12 17v4' },
+    { value: 'light', name: t('Light', '浅色'), icon: 'M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0 M12 1v2m0 18v2 M1 12h2m18 0h2 M4 4l1.5 1.5m13 13L20 20 M20 4l-1.5 1.5m-13 13L4 20' },
+    { value: 'dark', name: t('Dark', '深色'), icon: 'M20.8 14.5A9 9 0 0 1 9.5 3.2a9 9 0 1 0 11.3 11.3Z' },
+  ];
+  return (
+    <div className="panel px-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 py-6">
+        <div>
+          <label className="font-semibold" htmlFor="interface-language">{t('Interface language', '界面语言')}</label>
+          <p className="mt-1 text-muted">{t('Your translation language stays the same.', '不影响翻译目标语言。')}</p>
+        </div>
+        <select id="interface-language" value={interfaceLanguage}
+          className="min-h-10 w-48 rounded-xl border border-line bg-surface px-3"
+          onChange={event => setPreference('interfaceLanguage', event.target.value)}>
+          <option value="browser">{t('Follow browser', '跟随浏览器')}</option>
+          <option value="en" lang="en">English</option>
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+        </select>
+      </div>
+      <div className="border-t border-line py-6">
+        <fieldset className="@container">
+          <legend className="font-semibold">{t('Appearance', '外观')}</legend>
+          <div className="mt-4 grid grid-cols-3 gap-3">
+            {themes.map(({ value, name, icon }) => (
+              <label key={value}
+                className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-line p-3
+                  text-muted hover:bg-canvas has-checked:border-accent has-checked:bg-tint has-checked:text-accent
+                  @min-[460px]:flex-row @min-[460px]:gap-3 @min-[460px]:p-4">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+                  stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={icon} />
+                </svg>
+                <span className="font-medium">{name}</span>
+                <input type="radio" name="theme" value={value} checked={theme === value}
+                  className="size-4 accent-accent @min-[460px]:ml-auto" onChange={() => setPreference('theme', value)} />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+    </div>
+  );
+}
+
 function Settings() {
+  const { t } = usePreferences();
+  const title = t('Settings', '设置');
+  useEffect(() => {
+    document.title = 'Transhin · ' + title;
+  }, [title]);
+  const sections = [
+    { id: 'models', title: t('Models', '模型'), icon: 'm12 3 10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5' },
+    { id: 'preferences', title: t('Preferences', '偏好设置'), icon: 'M3 7h4m6 0h8M3 17h8m6 0h4M7 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0m4 10a3 3 0 1 0 6 0 3 3 0 1 0-6 0' },
+    { id: 'privacy', title: t('Privacy', '隐私'), icon: 'm12 3 8 3v5q0 6-8 10-8-4-8-10V6z M9 12l2 2 4-5' },
+  ];
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
     const update = () => setHash(location.hash);
@@ -55,7 +117,7 @@ function Settings() {
     <div className="mx-auto grid max-w-5xl gap-8 px-6 py-10 sm:grid-cols-[190px_1fr] lg:gap-16 lg:py-16">
       <aside>
         <div className="px-3"><Brand /></div>
-        <nav aria-label="Settings" className="mt-8 flex flex-wrap gap-1 sm:flex-col">
+        <nav aria-label={title} className="mt-8 flex flex-wrap gap-1 sm:flex-col">
           {sections.map(({ id, title, icon }) => (
             <a key={id} href={'#' + id} aria-current={current.id === id ? 'page' : undefined}
               className="flex items-center gap-3 rounded-xl px-3 py-3 font-medium text-muted hover:bg-surface
@@ -71,10 +133,14 @@ function Settings() {
       </aside>
       <main className="min-w-0">
         <h1 className="mb-7 text-2xl font-bold tracking-tight">{current.title}</h1>
-        {current.id === 'models' ? <Models /> : <Privacy />}
+        {current.id === 'models' && <Models />}
+        {current.id === 'preferences' && <Preferences />}
+        {current.id === 'privacy' && <Privacy />}
       </main>
     </div>
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Settings />);
+createRoot(document.getElementById('root')!).render(
+  <PreferencesProvider><Settings /></PreferencesProvider>,
+);

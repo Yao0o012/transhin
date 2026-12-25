@@ -1,9 +1,11 @@
 import { createRoot } from 'react-dom/client';
 import languages from '../../assets/languages.svg';
 import { Brand } from '../../ui/Brand';
+import { PreferencesProvider, usePreferences } from '../../ui/preferences';
 import '../../ui/styles.css';
 
 function Popup() {
+  const { t } = usePreferences();
   return (
     <div className="w-[352px] bg-surface">
       <header className="border-b border-line px-5 py-4">
@@ -11,12 +13,15 @@ function Popup() {
       </header>
       <main className="bg-linear-to-b from-tint/60 to-surface px-6 pt-4 pb-6 text-center">
         <img className="mx-auto" src={languages} width="224" height="108" alt="" />
-        <h1 className="mt-2 text-xl font-bold tracking-tight">Read in two languages</h1>
+        <h1 className="mt-2 text-xl font-bold tracking-tight">{t('Read in two languages', '双语对照阅读')}</h1>
         <p className="mt-2 leading-relaxed text-muted">
-          Connect your own model to see a translation below each original paragraph.
+          {t(
+            'Connect your own model to see a translation below each original paragraph.',
+            '连接自己的模型，在网页的每段原文下方阅读译文。',
+          )}
         </p>
         <button className="primary mt-5 w-full" onClick={() => chrome.runtime.openOptionsPage()}>
-          Set up a model
+          {t('Set up a model', '配置模型')}
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
             stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M4 12h15m-6-6 6 6-6 6" />
@@ -27,4 +32,6 @@ function Popup() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Popup />);
+createRoot(document.getElementById('root')!).render(
+  <PreferencesProvider><Popup /></PreferencesProvider>,
+);
