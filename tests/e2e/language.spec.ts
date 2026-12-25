@@ -3,38 +3,38 @@ import { openSettings } from './models';
 import { mockTranslations, openArticle } from './reading';
 
 test('A06 · a custom target survives reopening, leaving the interface language and page unchanged until translation', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>A quiet morning.</p>');
+  const article = await openArticle(extension, '<p>Dit hoofdstuk legt uit hoe u de bestanden op uw computer kunt bekijken.</p><p>A quiet morning.</p>');
   const sent: string[] = [];
   mockTranslations(extension, ({ target, paragraphs }) => paragraphs.map(({ id, text }) => {
     sent.push(`${target}: ${text}`);
-    return { id, text: 'Trankvila mateno.' };
+    return { id, text: 'Een stille ochtend.' };
   }));
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Preferences' }).click();
   const language = settings.getByRole('combobox', { name: 'Default target language' });
   await expect(language).toHaveValue('Simplified Chinese');
   await language.selectOption({ label: 'Custom…' });
-  await settings.getByRole('textbox', { name: 'Custom language' }).fill(' Esperanto ');
+  await settings.getByRole('textbox', { name: 'Custom language' }).fill(' Dutch ');
   await settings.getByRole('button', { name: 'Apply' }).click();
   await settings.reload();
-  await expect(settings.getByRole('textbox', { name: 'Custom language' })).toHaveValue('Esperanto');
+  await expect(settings.getByRole('textbox', { name: 'Custom language' })).toHaveValue('Dutch');
   await expect(settings.getByRole('combobox', { name: 'Interface language' })).toHaveValue('browser');
   await settings.close();
 
   const popup = await extension.openPopup(article);
-  await expect(popup.getByText('Esperanto', { exact: true })).toBeVisible();
+  await expect(popup.getByText('Dutch', { exact: true })).toBeVisible();
   expect(sent).toEqual([]);
-  await expect(article.locator('body')).toHaveText('A quiet morning.');
+  await expect(article.locator('body')).toHaveText('Dit hoofdstuk legt uit hoe u de bestanden op uw computer kunt bekijken.A quiet morning.');
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
-  await expect(article.getByText('Trankvila mateno.')).toBeVisible();
-  expect(sent).toEqual(['Esperanto: A quiet morning.']);
+  await expect(article.getByText('Een stille ochtend.')).toBeVisible();
+  expect(sent).toEqual(['Dutch: A quiet morning.']);
 });
 
 test('A06 · only a foreign heading and a traditional paragraph need Simplified Chinese translations', async ({ extension }) => {
-  const article = await openArticle(extension, `<meta charset="utf-8"><html lang="zh-CN">
+  const article = await openArticle(extension, `<html lang="zh-CN"><meta charset="utf-8">
     <p>中文文档</p>
-    <p>Setup</p>
+    <h2>Setup</h2>
     <p>我们用 React 和 TypeScript 编写组件。</p>
     <p>請閱讀這份說明。</p></html>`);
   const sent: string[] = [];

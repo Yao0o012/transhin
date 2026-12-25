@@ -42,3 +42,13 @@ test('A06 · custom values accept localized names and BCP 47 tags while preservi
   expect(await filterUnits(units, 'zh-CN')).toEqual([other]);
   expect(await filterUnits(units, 'Klingon')).toEqual(units);
 });
+
+test('A06/A07 · inline code tokens do not turn a brief Chinese instruction into English prose', async () => {
+  const units = [{ text: '用 [[CODE_0]]' }, { text: 'Run [[CODE_0]]' }];
+  expect(await filterUnits(units, 'Simplified Chinese')).toEqual([units[1]]);
+});
+
+test('A06 · recognizable simplified characters outweigh a neighboring Japanese sentence', async () => {
+  const units = [{ text: '简体中文' }, { text: '日本語を選択します。' }];
+  expect(await filterUnits(units, 'Simplified Chinese')).toEqual([units[1]]);
+});
