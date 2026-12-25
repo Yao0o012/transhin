@@ -53,6 +53,7 @@ export class ReadingTask {
   get progress(): TaskProgress {
     return {
       phase: !this.pending ? 'finished' : this.paused ? 'paused' : 'running',
+      waiting: this.nextRequest > Date.now(),
       completed: this.outputs.size,
       failed: this.failed,
       pending: this.pending,
@@ -88,13 +89,21 @@ export class ReadingTask {
       while (this.queue.length && this.canDispatch) {
         const delay = this.nextRequest - Date.now();
         if (delay > 0) {
+          this.publish();
           await wait(delay, signal);
+          if (signal.aborted) return;
+          this.publish();
           continue;
         }
         const { unit, retries } = this.queue.shift()!;
         const paragraphs = [{ id: unit.id, text: unit.text }];
         const reply = isCurrent(unit) ? await request({ ...this.selection, paragraphs }, signal) : undefined;
         if (signal.aborted) return;
+        if (reply && 'waitUntil' in reply) {
+          this.nextRequest = reply.waitUntil;
+          this.queue.unshift({ unit, retries });
+          continue;
+        }
         if (reply && 'error' in reply && (reply.error === 'network' || reply.error === 'rate')) {
           const backoff = (reply.error === 'rate' ? 1000 : 500) * 2 ** retries;
           this.nextRequest = Math.max(reply.retryAt ?? 0, Date.now() + backoff);

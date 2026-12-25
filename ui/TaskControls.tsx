@@ -35,10 +35,10 @@ export function TaskControls({ tabId, pending, onRestore }: Props) {
   </section>;
 }
 
-function Progress({ phase, completed, failed, pending }: TaskProgress) {
+function Progress({ phase, waiting, completed, failed, pending }: TaskProgress) {
   const { t } = usePreferences();
   const title = {
-    running: t('Translating', '正在翻译'),
+    running: waiting ? t('Waiting to retry', '正在等待重试') : t('Translating', '正在翻译'),
     paused: t('Paused', '已暂停'),
     finished: t('Finished', '翻译结束'),
   };

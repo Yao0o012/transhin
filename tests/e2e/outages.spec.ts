@@ -69,3 +69,18 @@ test('A11 · throttling delays retries and the next paragraph until the service 
   expect(times).toHaveLength(3);
   expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(2_000);
 });
+
+test('A11/A12 · restoring during backoff ends the old queue and a new task respects the same service deadline', async ({ extension }) => {
+  const times: number[] = [];
+  const { article, popup } = await start(extension, '<p>Try again.</p>', ({ id }) => {
+    times.push(Date.now());
+    if (times.length === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '3' } });
+    return reply(id, '重新开始。');
+  });
+  await expect(popup.getByText('Waiting to retry')).toBeVisible();
+  await popup.getByRole('button', { name: 'Restore original' }).click();
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(article.getByText('重新开始。')).toBeVisible({ timeout: 8_000 });
+  expect(times).toHaveLength(2);
+  expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(3_000);
+});
