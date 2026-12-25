@@ -11,9 +11,10 @@ type Props = {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  onDraftChange?: (dirty: boolean) => void;
 };
 
-export function TargetLanguage({ label, value, onChange }: Props) {
+export function TargetLanguage({ label, value, onChange, onDraftChange }: Props) {
   const { t } = usePreferences();
   const preset = targets.some(item => item.name === value);
   const [editing, setEditing] = useState(false);
@@ -22,6 +23,11 @@ export function TargetLanguage({ label, value, onChange }: Props) {
     setEditing(false);
     setDraft(preset ? '' : value);
   }, [value, preset]);
+
+  const dirty = (editing || !preset) && draft.trim() !== value;
+  useEffect(() => {
+    onDraftChange?.(dirty);
+  }, [dirty, onDraftChange]);
 
   return <div className="min-w-0 space-y-2">
     <select aria-label={label} value={editing || !preset ? '' : value}

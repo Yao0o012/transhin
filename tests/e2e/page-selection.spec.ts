@@ -46,7 +46,10 @@ test('A01/A02 · each document remembers its choices without changing defaults o
   await expect(choices(other).language).toHaveValue('French');
   await choices(other).language.selectOption({ label: 'Custom…' });
   await other.getByRole('textbox', { name: 'Custom language' }).fill(' Dutch ');
+  const translate = other.getByRole('button', { name: 'Translate this page' });
+  await expect(translate).toBeDisabled();
   await other.getByRole('button', { name: 'Apply' }).click();
+  await expect(translate).toBeEnabled();
   await other.close();
 
   const reopened = await extension.openPopup(first);

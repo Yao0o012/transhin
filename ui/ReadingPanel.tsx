@@ -14,6 +14,7 @@ function send({ tabId, documentId }: DocumentAddress, command: PageCommand): Pro
 export function ReadingPanel({ catalog, children }: { catalog: Catalog; children: ReactNode }) {
   const { t, target: defaultTarget, language } = usePreferences();
   const [pending, setPending] = useState(false);
+  const [editingTarget, setEditingTarget] = useState(false);
   const [error, setError] = useState<'page' | 'permission'>();
   const [page, setPage] = useState<DocumentAddress>();
   const [status, setStatus] = useState<PageStatus>();
@@ -53,7 +54,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   }
 
   async function start() {
-    if (!page || !selection || pending || (status?.active && !changed)) return;
+    if (!page || !selection || editingTarget || pending || (status?.active && !changed)) return;
     setPending(true);
     setError(undefined);
     try {
@@ -74,6 +75,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   async function restore() {
     if (!page) return;
     setPending(true);
+    setError(undefined);
     try {
       setStatus(await send(page, { type: 'restore' }));
     } catch {
@@ -106,7 +108,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
           <path d="M4 12h15m-6-6 6 6-6 6" />
         </svg>
         <TargetLanguage label={t('Target language', '目标语言')} value={target}
-          onChange={target => choose({ target })} />
+          onChange={target => choose({ target })} onDraftChange={setEditingTarget} />
       </div>
     </fieldset> : <p className="mb-3 text-muted">
       {t('The model is no longer available.', '此模型已不可用。')}
@@ -117,12 +119,15 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
     {status?.empty && !pending && !error && <p role="status" className="mb-3 text-sm text-muted">
       {t('No text needs translation.', '没有需要翻译的内容。')}
     </p>}
-    {error && <p role="alert" className="mb-3 text-sm">{error === 'page'
+    {error && <p role="alert" className="mb-2 text-xs leading-4 wrap-anywhere">{error === 'page'
       ? t('Cannot access this page. Open a regular webpage and allow Transhin to read it.',
         '无法访问此页面。请打开普通网页并允许 Transhin 读取当前页面。')
-      : t(`Allow access to ${host} to translate this page.`, `请允许访问 ${host} 后再翻译此页。`)
+      : t(`Allow access to ${host} to translate.`, `请允许访问 ${host} 后再翻译此页。`)
     }</p>}
-    {profile && (!status?.active || changed) && <button disabled={!status || pending} className="primary w-full" onClick={start}>
+    {profile && (!active || changed) && <button disabled={!status || pending || editingTarget}
+      className={changed
+        ? 'min-h-10 w-full rounded-xl bg-tint font-semibold text-accent enabled:hover:underline disabled:opacity-50'
+        : 'primary w-full'} onClick={start}>
       {changed ? t('Retranslate', '重新翻译') : t('Translate this page', '翻译此页')}
     </button>}
     {active && changed && <p className="mt-3 mb-2 truncate text-xs text-muted"
