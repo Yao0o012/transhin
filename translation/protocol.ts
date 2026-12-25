@@ -6,7 +6,7 @@ export type Selection = {
 };
 export type Paragraph = { id: string; text: string };
 export type TranslationRequest = Selection & { paragraphs: Paragraph[] };
-export type TranslationReply = { translations: Paragraph[] } | { error: QueryError };
+export type TranslationReply = { translations: Paragraph[] } | { error: QueryError; retryAt?: number };
 
 export type InterfaceLanguage = 'en' | 'zh-CN';
 export type PageCommand =

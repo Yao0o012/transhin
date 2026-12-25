@@ -1,10 +1,10 @@
-import { classifyFailure } from './failure';
+import { classifyFailure, retryAfter } from './failure';
 import { accessFor, normalizeBaseUrl, type Connection, type QueryError } from './profile';
 import { usesModelStudio } from './providers';
 import type { StoredProfile } from './service';
 
 export class ModelError extends Error {
-  constructor(readonly code: QueryError) {
+  constructor(readonly code: QueryError, readonly retryAt?: number) {
     super(code);
   }
 }
@@ -27,7 +27,10 @@ async function request(profile: Connection, url: string, body?: string, signal?:
     if (response.ok && !(error instanceof SyntaxError)) throw new ModelError('network');
     return null;
   });
-  if (!response.ok || data?.error) throw new ModelError(classifyFailure(response.status, data));
+  if (!response.ok || data?.error) {
+    const code = classifyFailure(response.status, data);
+    throw new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));
+  }
   return data;
 }
 

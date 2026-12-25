@@ -21,10 +21,23 @@ function request(input: TranslationRequest, signal: AbortSignal) {
   });
 }
 
+function wait(delay: number, signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(finish, Math.min(delay, 2_147_483_647));
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    signal.addEventListener('abort', finish);
+  });
+}
+
 export class ReadingTask {
   private controller = new AbortController();
   private outputs = new Map<ReadingUnit, HTMLElement>();
-  private queue: ReadingUnit[] = [];
+  private queue: { unit: ReadingUnit; retries: number }[] = [];
+  private nextRequest = 0;
   private running = false;
 
   constructor(private language: InterfaceLanguage) {}
@@ -33,7 +46,7 @@ export class ReadingTask {
   async run(selection: Selection) {
     const units = await filterUnits(readDocument(), selection.target);
     if (!units.length || this.controller.signal.aborted) return false;
-    this.queue = units;
+    this.queue = units.map(unit => ({ unit, retries: 0 }));
     void this.drain(selection);
     return true;
   }
@@ -44,7 +57,12 @@ export class ReadingTask {
     this.running = true;
     try {
       while (this.queue.length && !signal.aborted) {
-        const unit = this.queue.shift()!;
+        const delay = this.nextRequest - Date.now();
+        if (delay > 0) {
+          await wait(delay, signal);
+          continue;
+        }
+        const { unit, retries } = this.queue.shift()!;
         if (!isCurrent(unit)) {
           this.clearOutput(unit);
           continue;
@@ -53,6 +71,14 @@ export class ReadingTask {
         const paragraphs = [{ id: unit.id, text: unit.text }];
         const reply = await request({ ...selection, paragraphs }, signal);
         if (signal.aborted) return;
+        if ('error' in reply && (reply.error === 'network' || reply.error === 'rate')) {
+          const backoff = (reply.error === 'rate' ? 1000 : 500) * 2 ** retries;
+          this.nextRequest = Math.max(reply.retryAt ?? 0, Date.now() + backoff);
+          if (retries < 2) {
+            this.queue.unshift({ unit, retries: retries + 1 });
+            continue;
+          }
+        }
         this.clearOutput(unit);
         if ('error' in reply && (reply.error === 'auth' || reply.error === 'permission')) {
           this.controller.abort();
@@ -62,7 +88,7 @@ export class ReadingTask {
         const match = 'translations' in reply && reply.translations.find(item => item.id === unit.id);
         const output = match ? render(unit, match.text) : undefined;
         this.outputs.set(unit, output ?? showFailure(unit, this.language, () => {
-          this.queue.unshift(unit);
+          this.queue.unshift({ unit, retries: 0 });
           void this.drain(selection);
         }));
       }

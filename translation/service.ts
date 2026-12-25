@@ -35,7 +35,9 @@ export function handleTranslation(port: chrome.runtime.Port) {
   const receive = (input: TranslationRequest) => {
     port.onMessage.removeListener(receive);
     translate(input, controller.signal)
-      .catch(error => ({ error: error instanceof ModelError ? error.code : 'invalid' }))
+      .catch(error => error instanceof ModelError
+        ? { error: error.code, retryAt: error.retryAt }
+        : { error: 'invalid' })
       .then(reply => {
         if (!controller.signal.aborted) port.postMessage(reply);
       });

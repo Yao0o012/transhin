@@ -1,3 +1,5 @@
+import { openArticle, type Paragraph } from './reading';
+import type { Extension } from './extension';
 import { expect, test } from './extension';
 import { customModel, openSettings, saveModel } from './models';
 
@@ -16,4 +18,54 @@ test('A11 · the settings page distinguishes rate limits from exhausted credit w
   await settings.getByRole('button', { name: 'Test translation' }).click();
   await expect(settings.getByRole('alert').filter({ hasText: /quota/i })).toBeVisible();
   await expect(settings.locator('body')).not.toContainText(customModel.apiKey);
+});
+
+function reply(id: string, text: string) {
+  const content = JSON.stringify({ translations: [{ id, text }] });
+  return Response.json({ choices: [{ message: { content } }] });
+}
+
+async function start(extension: Extension, html: string, respond: (paragraph: Paragraph) => Response) {
+  const article = await openArticle(extension, html);
+  extension.mockModel(customModel.baseUrl, async request => {
+    const body = await request.json();
+    return respond(JSON.parse(body.messages[1].content).paragraphs[0]);
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  return { popup, article };
+}
+
+test('A11 · timeouts recover and only the paragraph with three failed attempts needs manual retry', async ({ extension }) => {
+  const sent: string[] = [];
+  const { article, popup } = await start(extension, '<p>Beginning.</p><p>Middle.</p><p>End.</p>', ({ id, text }) => {
+    sent.push(text);
+    if (sent.length === 1) return new Response(null, { status: 408 });
+    if (text === 'Middle.' && sent.length <= 5) return new Response(null, { status: 503 });
+    return reply(id, text === 'Beginning.' ? '开头。' : text === 'Middle.' ? '中间。' : '结尾。');
+  });
+  await expect(article.getByText('开头。')).toBeVisible();
+  await expect(article.getByText('结尾。')).toBeVisible();
+  expect(sent).toEqual(['Beginning.', 'Beginning.', 'Middle.', 'Middle.', 'Middle.', 'End.']);
+  await popup.close();
+  const retry = article.getByRole('button', { name: 'Retry' });
+  await expect(retry).toHaveCount(1);
+  await retry.click();
+  await expect(article.getByText('中间。')).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(sent.slice(6)).toEqual(['Middle.']);
+});
+
+test('A11 · throttling delays retries and the next paragraph until the service deadline', async ({ extension }) => {
+  const times: number[] = [];
+  const { article } = await start(extension, '<p>Slow down.</p><p>Next paragraph.</p>', ({ id, text }) => {
+    times.push(Date.now());
+    if (times.length === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '2' } });
+    return reply(id, text === 'Slow down.' ? '慢一点。' : '下一段。');
+  });
+  await expect(article.getByText('下一段。')).toBeVisible({ timeout: 8_000 });
+  await expect(article.getByText('慢一点。')).toBeVisible();
+  expect(times).toHaveLength(3);
+  expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(2_000);
 });
