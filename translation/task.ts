@@ -1,6 +1,6 @@
 import { isCurrent, readDocument, render, type ReadingUnit } from './document';
 import { showFailure } from './failure';
-import type { InterfaceLanguage, Selection, TranslationReply, TranslationRequest } from './protocol';
+import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply, TranslationRequest } from './protocol';
 
 function request(input: TranslationRequest, signal: AbortSignal) {
   return new Promise<TranslationReply>(resolve => {
@@ -22,59 +22,93 @@ function request(input: TranslationRequest, signal: AbortSignal) {
 
 export class ReadingTask {
   private controller = new AbortController();
-  private outputs = new Map<ReadingUnit, HTMLElement>();
+  private outputs = new Set<HTMLElement>();
+  private hints = new Map<ReadingUnit, HTMLElement>();
   private queue: ReadingUnit[] = [];
   private running = false;
+  private pending = 0;
+  private paused = false;
+  private failed = 0;
 
-  constructor(private language: InterfaceLanguage) {}
+  constructor(
+    private language: InterfaceLanguage,
+    private selection: Selection,
+    private publish: () => void,
+  ) {}
 
-  run(selection: Selection) {
-    this.queue = readDocument();
-    return this.drain(selection);
+  get progress(): TaskProgress {
+    return {
+      phase: !this.pending ? 'finished' : this.paused ? 'paused' : 'running',
+      completed: this.outputs.size,
+      failed: this.failed,
+      pending: this.pending,
+    };
   }
 
-  private async drain(selection: Selection) {
+  run() {
+    this.queue = readDocument();
+    this.pending = this.queue.length;
+    this.publish();
+    return this.drain();
+  }
+
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    this.publish();
+    if (!paused) void this.drain();
+  }
+
+  private get canDispatch() {
+    return !this.controller.signal.aborted && !this.paused;
+  }
+
+  private async drain() {
     const { signal } = this.controller;
-    if (this.running || signal.aborted) return;
+    if (this.running || !this.canDispatch) return;
     this.running = true;
     try {
-      while (this.queue.length && !signal.aborted) {
+      while (this.queue.length && this.canDispatch) {
         const unit = this.queue.shift()!;
-        if (!isCurrent(unit)) {
-          this.clearOutput(unit);
-          continue;
-        }
-
         const paragraphs = [{ id: unit.id, text: unit.text }];
-        const reply = await request({ ...selection, paragraphs }, signal);
+        const reply = isCurrent(unit) ? await request({ ...this.selection, paragraphs }, signal) : undefined;
         if (signal.aborted) return;
-        this.clearOutput(unit);
-        if ('error' in reply && (reply.error === 'auth' || reply.error === 'permission')) {
+        this.hints.get(unit)?.remove();
+        this.hints.delete(unit);
+        this.pending--;
+        if (reply && 'error' in reply && (reply.error === 'auth' || reply.error === 'permission')) {
           this.controller.abort();
           return;
         }
-        if (!isCurrent(unit)) continue;
-        const match = 'translations' in reply && reply.translations.find(item => item.id === unit.id);
-        const output = match ? render(unit, match.text) : undefined;
-        this.outputs.set(unit, output ?? showFailure(unit, this.language, () => {
-          this.queue.unshift(unit);
-          void this.drain(selection);
-        }));
+        if (reply && isCurrent(unit)) {
+          const match = 'translations' in reply && reply.translations.find(item => item.id === unit.id);
+          const output = match ? render(unit, match.text) : undefined;
+          if (output) this.outputs.add(output);
+          else this.showRetry(unit);
+        }
+        this.publish();
       }
     } finally {
       this.running = false;
     }
   }
 
-  private clearOutput(unit: ReadingUnit) {
-    this.outputs.get(unit)?.remove();
-    this.outputs.delete(unit);
+  private showRetry(unit: ReadingUnit) {
+    this.failed++;
+    this.hints.set(unit, showFailure(unit, this.language, () => {
+      this.failed--;
+      this.pending++;
+      this.queue.unshift(unit);
+      this.publish();
+      void this.drain();
+    }));
   }
 
   restore() {
     this.controller.abort();
     this.queue.length = 0;
-    for (const output of this.outputs.values()) output.remove();
+    for (const hint of this.hints.values()) hint.remove();
+    this.hints.clear();
+    for (const output of this.outputs) output.remove();
     this.outputs.clear();
   }
 }

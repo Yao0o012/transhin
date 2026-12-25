@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { requestAccess, type Profile } from '../models/profile';
 import type { PageCommand, PageStatus } from '../translation/protocol';
+import { TaskControls } from './TaskControls';
 import { usePreferences } from './preferences';
 
 function send(tabId: number, command: PageCommand, documentId?: string): Promise<PageStatus> {
@@ -88,10 +89,10 @@ export function ReadingPanel({ profile }: { profile: Profile }) {
         '无法访问此页面。请打开普通网页并允许 Transhin 读取当前页面。')
       : t(`Allow access to ${host} to translate this page.`, `请允许访问 ${host} 后再翻译此页。`)
     }</p>}
-    <button disabled={!status || pending || status.active} className="primary w-full" onClick={start}>
-      {t('Translate this page', '翻译此页')}
-    </button>
-    {status?.active && <button className="mt-3 w-full rounded-xl border border-line p-2 font-medium hover:bg-tint"
-      disabled={pending} onClick={restore}>{t('Restore original', '恢复原文')}</button>}
+    {status?.active && tabId != null
+      ? <TaskControls tabId={tabId} pending={pending} onRestore={restore} />
+      : <button disabled={!status || pending} className="primary w-full" onClick={start}>
+        {t('Translate this page', '翻译此页')}
+      </button>}
   </main>;
 }
