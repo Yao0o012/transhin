@@ -44,6 +44,7 @@ export class ReadingTask {
   private paused = false;
   private activation = 0;
   private failed = 0;
+  private issue?: TaskProgress['issue'];
 
   constructor(
     private language: InterfaceLanguage,
@@ -56,6 +57,7 @@ export class ReadingTask {
       phase: this.controller.signal.aborted ? 'cancelled'
         : !this.pending ? 'finished' : this.paused ? 'paused' : 'running',
       waiting: this.nextRequest > Date.now(),
+      issue: this.issue,
       completed: this.outputs.size,
       failed: this.failed,
       pending: this.pending,
@@ -129,7 +131,8 @@ export class ReadingTask {
         this.hints.get(unit)?.remove();
         this.hints.delete(unit);
         this.pending--;
-        if (reply && 'error' in reply && (reply.error === 'auth' || reply.error === 'permission')) {
+        if (reply && 'error' in reply && (reply.error === 'auth' || reply.error === 'quota' || reply.error === 'permission')) {
+          this.issue = { code: reply.error, modelId: this.selection.model.modelId };
           this.failed++;
           this.cancel();
           return;

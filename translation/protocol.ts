@@ -22,6 +22,7 @@ export type TaskAction = 'pause' | 'resume' | 'cancel';
 export type TaskProgress = {
   phase: 'running' | 'paused' | 'finished' | 'cancelled';
   waiting: boolean;
+  issue?: { code: 'auth' | 'quota' | 'permission'; modelId: string };
   completed: number;
   failed: number;
   pending: number;
