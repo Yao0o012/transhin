@@ -21,16 +21,30 @@ function request(input: TranslationRequest, signal: AbortSignal) {
   });
 }
 
+function wait(delay: number, signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(finish, Math.min(delay, 2_147_483_647));
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    signal.addEventListener('abort', finish);
+  });
+}
+
 export class ReadingTask {
   private controller = new AbortController();
   private outputs = new Set<HTMLElement>();
   private hints = new Map<ReadingUnit, HTMLElement>();
-  private queue: ReadingUnit[] = [];
+  private queue: { unit: ReadingUnit; retries: number }[] = [];
+  private nextRequest = 0;
   private running = false;
   private pending = 0;
   private paused = false;
   private activation = 0;
   private failed = 0;
+  private issue?: TaskProgress['issue'];
 
   constructor(
     private language: InterfaceLanguage,
@@ -42,6 +56,8 @@ export class ReadingTask {
     return {
       phase: this.controller.signal.aborted ? 'cancelled'
         : !this.pending ? 'finished' : this.paused ? 'paused' : 'running',
+      waiting: this.nextRequest > Date.now(),
+      issue: this.issue,
       completed: this.outputs.size,
       failed: this.failed,
       pending: this.pending,
@@ -52,7 +68,7 @@ export class ReadingTask {
   async run() {
     const units = await filterUnits(readDocument(), this.selection.target);
     if (!units.length || this.controller.signal.aborted) return false;
-    this.queue = units;
+    this.queue = units.map(unit => ({ unit, retries: 0 }));
     this.pending = units.length;
     this.publish();
     void this.drain();
@@ -80,21 +96,43 @@ export class ReadingTask {
     this.running = true;
     try {
       while (this.queue.length && this.canDispatch) {
+        const delay = this.nextRequest - Date.now();
+        if (delay > 0) {
+          this.publish();
+          await wait(delay, signal);
+          if (signal.aborted) return;
+          this.publish();
+          continue;
+        }
         const activation = this.activation;
-        const unit = this.queue.shift()!;
+        const { unit, retries } = this.queue.shift()!;
         const paragraphs = [{ id: unit.id, text: unit.text }];
         const reply = isCurrent(unit) ? await request({ ...this.selection, paragraphs }, signal) : undefined;
         if (signal.aborted) return;
         if (reply && 'inactive' in reply) {
-          this.queue.unshift(unit);
+          this.queue.unshift({ unit, retries });
           // Don't miss a reactivation that crossed the inactive reply in transit.
           if (activation === this.activation) return;
           continue;
         }
+        if (reply && 'waitUntil' in reply) {
+          this.nextRequest = reply.waitUntil;
+          this.queue.unshift({ unit, retries });
+          continue;
+        }
+        if (reply && 'error' in reply && (reply.error === 'network' || reply.error === 'rate')) {
+          const backoff = (reply.error === 'rate' ? 1000 : 500) * 2 ** retries;
+          this.nextRequest = Math.max(reply.retryAt ?? 0, Date.now() + backoff);
+          if (retries < 2) {
+            this.queue.unshift({ unit, retries: retries + 1 });
+            continue;
+          }
+        }
         this.hints.get(unit)?.remove();
         this.hints.delete(unit);
         this.pending--;
-        if (reply && 'error' in reply && (reply.error === 'auth' || reply.error === 'permission')) {
+        if (reply && 'error' in reply && (reply.error === 'auth' || reply.error === 'quota' || reply.error === 'permission')) {
+          this.issue = { code: reply.error, modelId: this.selection.model.modelId };
           this.failed++;
           this.cancel();
           return;
@@ -118,7 +156,7 @@ export class ReadingTask {
       if (this.controller.signal.aborted) return;
       this.failed--;
       this.pending++;
-      this.queue.unshift(unit);
+      this.queue.unshift({ unit, retries: 0 });
       this.publish();
       void this.drain();
     }));

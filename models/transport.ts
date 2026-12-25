@@ -1,9 +1,10 @@
+import { classifyFailure, retryAfter } from './failure';
 import { accessFor, normalizeBaseUrl, type Connection, type QueryError } from './profile';
 import { usesModelStudio } from './providers';
 import type { StoredProfile } from './service';
 
 export class ModelError extends Error {
-  constructor(readonly code: QueryError) {
+  constructor(readonly code: QueryError, readonly retryAt?: number) {
     super(code);
   }
 }
@@ -22,9 +23,15 @@ async function request(profile: Connection, url: string, body?: string, signal?:
     credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   }).catch(() => { throw new ModelError('network'); });
-  if (response.status === 401 || response.status === 403) throw new ModelError('auth');
-  if (!response.ok) throw new ModelError('invalid');
-  return response.json().catch(() => null);
+  const data = await response.json().catch(error => {
+    if (response.ok && !(error instanceof SyntaxError)) throw new ModelError('network');
+    return null;
+  });
+  if (!response.ok || data?.error) {
+    const code = classifyFailure(response.status, data);
+    throw new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));
+  }
+  return data;
 }
 
 export async function listModels(connection: Connection): Promise<string[]> {

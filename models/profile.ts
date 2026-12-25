@@ -38,7 +38,7 @@ export async function requestCatalog(message: ModelRequest): Promise<Catalog | u
   return chrome.runtime.sendMessage(message).catch(() => undefined);
 }
 
-export type QueryError = 'permission' | 'network' | 'invalid' | 'auth';
+export type QueryError = 'permission' | 'network' | 'invalid' | 'auth' | 'quota' | 'rate';
 export type ProbeResult = { text: string } | { error: QueryError };
 export type Connection = Pick<Draft, 'id' | 'provider' | 'baseUrl' | 'apiKey'>;
 export type ListResult = { ids: string[] } | { error: QueryError };

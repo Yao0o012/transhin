@@ -40,13 +40,18 @@ export function TaskControls({ tabId, pending, onRestore }: Props) {
   </section>;
 }
 
-function Progress({ phase, completed, failed, pending }: TaskProgress) {
+function Progress({ phase, waiting, issue, completed, failed, pending }: TaskProgress) {
   const { t } = usePreferences();
   const title = {
-    running: t('Translating', '正在翻译'),
+    running: waiting ? t('Waiting to retry', '正在等待重试') : t('Translating', '正在翻译'),
     paused: t('Paused', '已暂停'),
     finished: t('Finished', '翻译结束'),
-    cancelled: t('Cancelled', '已取消'),
+    cancelled: issue ? t('Stopped', '已停止') : t('Cancelled', '已取消'),
+  };
+  const advice = {
+    auth: t('Check your API key and model permissions.', '请检查 API 密钥和模型访问权限。'),
+    quota: t('Check your balance and usage quota.', '请检查账户余额和使用额度。'),
+    permission: t('Allow access to the model service.', '请允许访问模型服务。'),
   };
   const processed = completed + failed;
   const total = processed + pending;
@@ -55,6 +60,9 @@ function Progress({ phase, completed, failed, pending }: TaskProgress) {
       <h2>{title[phase]}</h2>
       <span className="text-xs text-muted">{processed} / {total}</span>
     </div>
+    {issue && <p role="alert" className="rounded-lg bg-tint px-3 py-2 text-xs leading-relaxed wrap-anywhere">
+      <strong>{issue.modelId}</strong> · {advice[issue.code]} {t('Test again in Settings.', '请在设置中重新试译。')}
+    </p>}
     {total > 0 && <div role="progressbar" aria-label={t('Paragraphs processed', '已处理段落')}
       aria-valuenow={processed} aria-valuemin={0} aria-valuemax={total}
       className="h-1.5 overflow-hidden rounded-full bg-tint">
