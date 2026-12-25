@@ -9,7 +9,8 @@ export default defineConfig({
   vite: () => ({ plugins: [tailwindcss()], build: { modulePreload: false } }),
   manifest: {
     name: 'Transhin',
-    permissions: ['storage'],
+    permissions: ['storage', 'activeTab', 'scripting'],
+    // Chrome match patterns cannot express 127.0.0.0/8. Only request HTTP for a single validated loopback host.
     optional_host_permissions: ['https://*/*', 'http://*/*'],
   },
   hooks: {

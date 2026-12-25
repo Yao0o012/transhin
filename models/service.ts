@@ -1,5 +1,6 @@
-import { chat, ModelError } from './transport';
-import { isLoopback, normalizeBaseUrl, type Catalog, type Draft, type ModelRequest, type ProbeResult, type Profile } from './profile';
+import { chat, listModels, ModelError } from './transport';
+import { baseUrls } from './providers';
+import { isLoopback, normalizeBaseUrl, type Catalog, type Connection, type Draft, type ListResult, type ModelRequest, type ProbeResult, type Profile } from './profile';
 
 export type StoredProfile = Required<Draft>;
 type StoredModels = { profiles: StoredProfile[]; defaultId?: string };
@@ -17,22 +18,28 @@ function publicCatalog({ profiles, defaultId }: StoredModels): Catalog {
   };
 }
 
-async function save(draft: Draft) {
-  const { profiles, defaultId } = await loadModels();
+function resolveConnection(draft: Connection, profiles: StoredProfile[]) {
   const previous = profiles.find(item => item.id === draft.id);
-  if (draft.id && !previous) return;
+  if (draft.id !== undefined && !previous) return;
   const baseUrl = normalizeBaseUrl(draft.baseUrl);
   const keepKey = previous?.baseUrl === baseUrl && previous?.provider === draft.provider;
   const apiKey = draft.apiKey.trim() || (keepKey ? previous.apiKey : '');
+  if (!Object.hasOwn(baseUrls, draft.provider) || !baseUrl || /\s/.test(apiKey)) return;
+  if (!apiKey && !isLoopback(new URL(baseUrl))) return;
+  return { baseUrl, apiKey, provider: draft.provider };
+}
+
+async function save(draft: Draft) {
+  const { profiles, defaultId } = await loadModels();
+  const connection = resolveConnection(draft, profiles);
   const name = draft.name.trim();
   const modelId = draft.modelId.trim();
-  if (draft.provider !== 'custom' || !baseUrl || !name || !modelId || /\s/.test(apiKey)) return;
-  if (!apiKey && !isLoopback(new URL(baseUrl))) return;
+  if (!connection || !name || !modelId) return;
 
-  const id = previous?.id ?? crypto.randomUUID();
-  const profile = { id, provider: draft.provider, name, baseUrl, modelId, apiKey };
+  const id = draft.id ?? crypto.randomUUID();
+  const profile = { id, name, modelId, ...connection };
   return persist({
-    profiles: previous ? profiles.map(item => item.id === id ? profile : item) : [...profiles, profile],
+    profiles: draft.id ? profiles.map(item => item.id === id ? profile : item) : [...profiles, profile],
     defaultId: profiles.length ? defaultId : id,
   });
 }
@@ -52,10 +59,20 @@ async function persist(next: StoredModels) {
   return publicCatalog(next);
 }
 
+async function list(draft: Connection): Promise<ListResult> {
+  const connection = resolveConnection(draft, (await loadModels()).profiles);
+  if (!connection) return { error: 'invalid' };
+  try {
+    return { ids: await listModels(connection) };
+  } catch (error) {
+    return { error: error instanceof ModelError ? error.code : 'network' };
+  }
+}
+
 async function probe(profile: Profile): Promise<ProbeResult> {
   const models = await loadModels();
   const stored = models.profiles.find(item => item.id === profile.id);
-  if (!stored || stored.baseUrl !== profile.baseUrl || stored.modelId !== profile.modelId) {
+  if (!stored || stored.baseUrl !== profile.baseUrl || stored.provider !== profile.provider || stored.modelId !== profile.modelId) {
     return { error: 'invalid' };
   }
   try {
@@ -69,7 +86,9 @@ async function probe(profile: Profile): Promise<ProbeResult> {
   }
 }
 
-export async function handleModels(message: ModelRequest | { type: 'model.test'; profile: Profile }, sender: chrome.runtime.MessageSender) {
+type OptionsRequest = { type: 'model.test'; profile: Profile } | { type: 'model.list'; connection: Connection };
+
+export async function handleModels(message: ModelRequest | OptionsRequest, sender: chrome.runtime.MessageSender) {
   if (sender.id !== chrome.runtime.id || !sender.url || (sender.frameId ?? 0) !== 0) return;
   const page = sender.url.split(/[?#]/)[0];
   const options = page === chrome.runtime.getURL('options.html');
@@ -77,6 +96,7 @@ export async function handleModels(message: ModelRequest | { type: 'model.test';
     return publicCatalog(await loadModels());
   }
   if (options && message.type === 'model.test') return probe(message.profile);
+  if (options && message.type === 'model.list') return list(message.connection);
   if (options && (message.type === 'model.default' || message.type === 'model.delete')) {
     return update(message.type, message.id);
   }

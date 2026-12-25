@@ -8,6 +8,21 @@ const ollama = {
   modelId: 'local-chat:latest',
 };
 
+test('A04 · loading a local model list does not reuse the saved cloud key', async ({ extension }) => {
+  const settings = await openSettings(extension);
+  await saveModel(settings);
+  const requests: unknown[] = [];
+  extension.mockModel(ollama.baseUrl, request => {
+    requests.push([request.method, request.url, request.headers.get('authorization')]);
+    return Response.json({ data: [{ id: 'local-chat:latest' }] });
+  });
+  await settings.getByLabel('Base URL', { exact: true }).fill(ollama.baseUrl);
+  await settings.getByRole('button', { name: 'Load models' }).click();
+  await extension.answerPermission(true);
+  await expect(settings.getByLabel('Available models')).toContainText('local-chat:latest');
+  expect(requests).toEqual([['GET', 'http://localhost:11434/v1/models', null]]);
+});
+
 test('A04 · changing the local port requires a fresh key if the new service asks for one', async ({ extension }) => {
   const settings = await openSettings(extension);
   await saveModel(settings, {

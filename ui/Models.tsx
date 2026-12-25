@@ -1,9 +1,70 @@
 import { useState, type FormEvent } from 'react';
-import { isLoopback, normalizeBaseUrl, requestCatalog, testTranslation, type Catalog, type Draft, type ProbeResult, type Profile } from '../models/profile';
+import { isLoopback, normalizeBaseUrl, requestCatalog, requestModelList, testTranslation, type Catalog, type Draft, type ListResult, type ProbeResult, type Profile } from '../models/profile';
+import { baseUrls, type Provider } from '../models/providers';
 import { useModels } from './useModels';
 import { usePreferences } from './preferences';
 
 const field = 'mt-2 w-full rounded-xl border border-line bg-canvas px-3.5 py-2.5 font-normal text-ink placeholder:text-muted/70';
+
+function ModelPicker({ id, baseUrl, provider, modelId, onSelect }: {
+  id?: string;
+  baseUrl: string;
+  provider: Provider;
+  modelId: string;
+  onSelect: (value: string) => void;
+}) {
+  const { t } = usePreferences();
+  const [result, setResult] = useState<ListResult>();
+  const [loading, setLoading] = useState(false);
+  const ids = result && 'ids' in result ? result.ids : [];
+  const errors = {
+    permission: t('Allow access to this address to load models.', '请允许访问此地址以获取模型列表。'),
+    auth: t('Check your API key and model list permissions.', '请检查 API 密钥和模型列表访问权限。'),
+    network: t('Unable to connect to this service.', '无法连接此服务。'),
+    invalid: t('Model list unavailable. Check the Base URL.', '模型列表不可用，请检查服务地址。'),
+    empty: t('No models returned.', '服务未返回任何模型。'),
+  };
+
+  async function load(form: HTMLFormElement) {
+    const input = form.elements.namedItem('apiKey') as HTMLInputElement;
+    if (!input.reportValidity()) return;
+    setLoading(true);
+    setResult(undefined);
+    setResult(await requestModelList({ id, provider, baseUrl, apiKey: input.value }));
+    setLoading(false);
+  }
+
+  return (
+    <div className="min-w-0 sm:col-span-2">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="min-w-40 flex-1 font-medium">{t('Model ID', '模型 ID')}
+          <input className={field} name="modelId" value={modelId} onChange={event => onSelect(event.target.value)}
+            placeholder="example-chat" spellCheck={false} required />
+        </label>
+        <button type="button" disabled={loading} onClick={event => load(event.currentTarget.form!)}
+          className="rounded-xl border border-line px-4 py-2.5 font-semibold text-accent hover:bg-tint disabled:opacity-60">
+          {loading ? t('Loading…', '正在获取…') : t('Load models', '获取模型列表')}
+        </button>
+      </div>
+      {result && (ids.length ? (
+        <>
+          <select aria-label={t('Available models', '可选模型')} className={field}
+            value={ids.includes(modelId) ? modelId : ''} onChange={event => onSelect(event.target.value)}>
+            <option disabled value="">{t('Choose a model or enter an ID above', '选择模型或在上方输入 ID')}</option>
+            {ids.map(value => <option key={value} value={value}>{value}</option>)}
+          </select>
+          <p role="status" className="mt-2 text-xs leading-relaxed text-muted">
+            {t('Models loaded. Test translation separately to confirm access.', '已获取模型列表。请单独试译以确认模型能否翻译。')}
+          </p>
+        </>
+      ) : (
+        <p role="alert" className="mt-2 leading-relaxed text-muted">
+          {errors['error' in result ? result.error : 'empty']} {t('You can enter a model ID manually.', '仍可手动输入模型 ID。')}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
   const { t } = usePreferences();
@@ -157,21 +218,30 @@ function ModelEditor({ profile, saved, onSave }: {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [baseUrl, setBaseUrl] = useState(profile?.baseUrl ?? '');
+  const [provider, setProvider] = useState<Provider>(profile?.provider ?? 'custom');
+  const [modelId, setModelId] = useState(profile?.modelId ?? '');
+  const [keyRevision, setKeyRevision] = useState(0);
   const normalized = normalizeBaseUrl(baseUrl);
   const local = normalized && isLoopback(new URL(normalized));
-  const changed = profile && normalized !== profile.baseUrl;
+  const changed = profile && (normalized !== profile.baseUrl || provider !== profile.provider);
   const keepKey = profile?.hasKey && !changed;
+
+  function chooseProvider(value: Provider) {
+    setProvider(value);
+    setBaseUrl(baseUrls[value]);
+    setModelId('');
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
     const draft: Draft = {
-      id: profile?.id, provider: 'custom', name: String(data.get('name')), baseUrl,
-      modelId: String(data.get('modelId')), apiKey: String(data.get('apiKey')),
+      id: profile?.id, provider, name: String(data.get('name')), baseUrl,
+      modelId, apiKey: String(data.get('apiKey')),
     };
     setSaving(true);
-    const result = normalizeBaseUrl(draft.baseUrl) && await requestCatalog({ type: 'model.save', draft });
+    const result = normalized && await requestCatalog({ type: 'model.save', draft });
     setSaving(false);
     if (!result) return setNotice('failed');
     onSave(result);
@@ -186,31 +256,52 @@ function ModelEditor({ profile, saved, onSave }: {
           <label className="font-medium">{t('Display name', '显示名称')}
             <input className={field} name="name" defaultValue={profile?.name} placeholder={t('Reading', '日常阅读')} required />
           </label>
-          <label className="font-medium">{t('Model ID', '模型 ID')}
-            <input className={field} name="modelId" defaultValue={profile?.modelId} placeholder="example-chat" spellCheck={false} required />
-          </label>
-          <label className="font-medium sm:col-span-2">{t('Base URL', '服务地址（Base URL）')}
-            <input className={field} name="baseUrl" type="url" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://api.example.com/v1" spellCheck={false} required />
+          <label className="font-medium">{t('Provider', '服务商')}
+            <select className={field} value={provider} onChange={event => chooseProvider(event.target.value as Provider)}>
+              <option value="custom">{t('Custom', '自定义')}</option>
+              <option value="openai">OpenAI</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="gemini">Gemini</option>
+              <option value="qwen">{t('Qwen', '通义千问')}</option>
+            </select>
           </label>
           <div className="sm:col-span-2">
+            <label className="font-medium">{t('Base URL', '服务地址（Base URL）')}
+              <input className={field} name="baseUrl" type="url" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://api.example.com/v1" spellCheck={false} required />
+            </label>
+            {provider === 'custom' && <p className="mt-2 flex flex-wrap gap-x-5 text-xs leading-relaxed text-muted">
+              <span>Ollama · http://localhost:11434/v1</span>
+              <span>LM Studio · http://localhost:1234/v1</span>
+            </p>}
+            {provider === 'qwen' && <p className="mt-2 text-xs leading-relaxed text-muted">
+              {t('The preset uses Beijing. For another region or workspace, use its compatible Base URL and matching API key.',
+                '预设使用北京地域。其他地域或业务空间请填写对应的兼容模式地址和密钥。')}
+            </p>}
+          </div>
+          <div className="sm:col-span-2">
             <label className="font-medium">{t('API key', 'API 密钥')}
-              <input className={field} name="apiKey" key={baseUrl} type="password" autoComplete="new-password"
+              <input className={field} name="apiKey" key={provider + baseUrl} type="password" autoComplete="new-password"
+                onChange={() => setKeyRevision(value => value + 1)}
                 placeholder={keepKey ? '••••••••••••' : ''} required={!keepKey && !local} />
             </label>
             {local && !keepKey && <p className="mt-2 text-xs leading-relaxed text-muted">
               {t('Optional for local services that allow access without a key.', '本机服务允许免密访问时可留空。')}
             </p>}
-            {changed && <p className="mt-2 text-accent">
-              {t('Enter the key again to use it at this address.', '服务地址已更改，请重新输入密钥。')}
+            {changed && profile.hasKey && <p className="mt-2 text-accent">
+              {provider !== profile.provider
+                ? t('Enter the key again for this provider.', '服务商已更改，请重新输入密钥。')
+                : t('Enter the key again to use it at this address.', '服务地址已更改，请重新输入密钥。')}
             </p>}
             <p className="mt-2 text-xs leading-relaxed text-muted">
               {t('Your key is stored unencrypted in this Chrome profile and never synced.', '密钥以未加密形式保存在本机 Chrome 配置中，不会同步。')}
             </p>
           </div>
+          <ModelPicker key={provider + baseUrl + ':' + keyRevision}
+            id={profile?.id} baseUrl={baseUrl} provider={provider} modelId={modelId} onSelect={setModelId} />
         </fieldset>
         <div className="mt-6 flex flex-wrap items-center justify-end gap-4">
           {notice === 'saved' && <span role="status" className="text-accent">{t('Model saved', '模型已保存')}</span>}
-          {notice === 'failed' && <span role="alert">{t('Check the HTTPS address and all fields.', '请检查 HTTPS 地址和所有字段。')}</span>}
+          {notice === 'failed' && <span role="alert">{t('Check all fields. Remote services require HTTPS.', '请检查所有字段。远程服务必须使用 HTTPS。')}</span>}
           <button className="primary" disabled={saving}>{t('Save model', '保存模型')}</button>
         </div>
       </form>
