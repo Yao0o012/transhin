@@ -18,6 +18,8 @@ function ModelPicker({ id, baseUrl, provider, modelId, onSelect }: {
   const [loading, setLoading] = useState(false);
   const ids = result && 'ids' in result ? result.ids : [];
   const errors = {
+    rate: t('Rate limit reached. Try again later.', '请求过于频繁，请稍后重试。'),
+    quota: t('Check your balance and usage quota.', '请检查账户余额和使用额度。'),
     permission: t('Allow access to this address to load models.', '请允许访问此地址以获取模型列表。'),
     auth: t('Check your API key and model list permissions.', '请检查 API 密钥和模型列表访问权限。'),
     network: t('Unable to connect to this service.', '无法连接此服务。'),
@@ -81,6 +83,8 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
   const endpoint = new URL(profile.baseUrl);
   const host = endpoint.host;
   const errors = {
+    rate: t('Rate limit reached. Try again later.', '请求过于频繁，请稍后重试。'),
+    quota: t('Check your balance and usage quota.', '请检查账户余额和使用额度。'),
     permission: t(`Allow access to ${host} to test this model.`, `请允许访问 ${host} 后再试译。`),
     auth: profile.hasKey
       ? t('Check your API key and model permissions.', '请检查 API 密钥和模型访问权限。')
