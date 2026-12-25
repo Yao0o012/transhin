@@ -1,7 +1,7 @@
 import { isCurrent, readDocument, render, type ReadingUnit } from './document';
 import { filterUnits } from './language';
 import { showFailure } from './failure';
-import type { InterfaceLanguage, Selection, TranslationReply, TranslationRequest } from './protocol';
+import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply, TranslationRequest } from './protocol';
 
 function request(input: TranslationRequest, signal: AbortSignal) {
   return new Promise<TranslationReply>(resolve => {
@@ -35,43 +35,67 @@ function wait(delay: number, signal: AbortSignal) {
 
 export class ReadingTask {
   private controller = new AbortController();
-  private outputs = new Map<ReadingUnit, HTMLElement>();
+  private outputs = new Set<HTMLElement>();
+  private hints = new Map<ReadingUnit, HTMLElement>();
   private queue: { unit: ReadingUnit; retries: number }[] = [];
   private nextRequest = 0;
   private running = false;
+  private pending = 0;
+  private paused = false;
+  private failed = 0;
 
-  constructor(private language: InterfaceLanguage) {}
+  constructor(
+    private language: InterfaceLanguage,
+    readonly selection: Selection,
+    private publish: () => void,
+  ) {}
+
+  get progress(): TaskProgress {
+    return {
+      phase: !this.pending ? 'finished' : this.paused ? 'paused' : 'running',
+      completed: this.outputs.size,
+      failed: this.failed,
+      pending: this.pending,
+    };
+  }
 
   // Acknowledge startup after local filtering, without waiting for the first model response.
-  async run(selection: Selection) {
-    const units = await filterUnits(readDocument(), selection.target);
+  async run() {
+    const units = await filterUnits(readDocument(), this.selection.target);
     if (!units.length || this.controller.signal.aborted) return false;
     this.queue = units.map(unit => ({ unit, retries: 0 }));
-    void this.drain(selection);
+    this.pending = units.length;
+    this.publish();
+    void this.drain();
     return true;
   }
 
-  private async drain(selection: Selection) {
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    this.publish();
+    if (!paused) void this.drain();
+  }
+
+  private get canDispatch() {
+    return !this.controller.signal.aborted && !this.paused;
+  }
+
+  private async drain() {
     const { signal } = this.controller;
-    if (this.running || signal.aborted) return;
+    if (this.running || !this.canDispatch) return;
     this.running = true;
     try {
-      while (this.queue.length && !signal.aborted) {
+      while (this.queue.length && this.canDispatch) {
         const delay = this.nextRequest - Date.now();
         if (delay > 0) {
           await wait(delay, signal);
           continue;
         }
         const { unit, retries } = this.queue.shift()!;
-        if (!isCurrent(unit)) {
-          this.clearOutput(unit);
-          continue;
-        }
-
         const paragraphs = [{ id: unit.id, text: unit.text }];
-        const reply = await request({ ...selection, paragraphs }, signal);
+        const reply = isCurrent(unit) ? await request({ ...this.selection, paragraphs }, signal) : undefined;
         if (signal.aborted) return;
-        if ('error' in reply && (reply.error === 'network' || reply.error === 'rate')) {
+        if (reply && 'error' in reply && (reply.error === 'network' || reply.error === 'rate')) {
           const backoff = (reply.error === 'rate' ? 1000 : 500) * 2 ** retries;
           this.nextRequest = Math.max(reply.retryAt ?? 0, Date.now() + backoff);
           if (retries < 2) {
@@ -79,33 +103,43 @@ export class ReadingTask {
             continue;
           }
         }
-        this.clearOutput(unit);
-        if ('error' in reply && (reply.error === 'auth' || reply.error === 'permission')) {
+        this.hints.get(unit)?.remove();
+        this.hints.delete(unit);
+        this.pending--;
+        if (reply && 'error' in reply && (reply.error === 'auth' || reply.error === 'permission')) {
           this.controller.abort();
           return;
         }
-        if (!isCurrent(unit)) continue;
-        const match = 'translations' in reply && reply.translations.find(item => item.id === unit.id);
-        const output = match ? render(unit, match.text) : undefined;
-        this.outputs.set(unit, output ?? showFailure(unit, this.language, () => {
-          this.queue.unshift({ unit, retries: 0 });
-          void this.drain(selection);
-        }));
+        if (reply && isCurrent(unit)) {
+          const match = 'translations' in reply && reply.translations.find(item => item.id === unit.id);
+          const output = match ? render(unit, match.text) : undefined;
+          if (output) this.outputs.add(output);
+          else this.showRetry(unit);
+        }
+        this.publish();
       }
     } finally {
       this.running = false;
     }
   }
 
-  private clearOutput(unit: ReadingUnit) {
-    this.outputs.get(unit)?.remove();
-    this.outputs.delete(unit);
+  private showRetry(unit: ReadingUnit) {
+    this.failed++;
+    this.hints.set(unit, showFailure(unit, this.language, () => {
+      this.failed--;
+      this.pending++;
+      this.queue.unshift({ unit, retries: 0 });
+      this.publish();
+      void this.drain();
+    }));
   }
 
   restore() {
     this.controller.abort();
     this.queue.length = 0;
-    for (const output of this.outputs.values()) output.remove();
+    for (const hint of this.hints.values()) hint.remove();
+    this.hints.clear();
+    for (const output of this.outputs) output.remove();
     this.outputs.clear();
   }
 }

@@ -13,3 +13,11 @@ export type PageCommand =
   | { type: 'start'; selection: Selection; language: InterfaceLanguage }
   | { type: 'status' | 'restore' };
 export type PageStatus = { active: boolean; empty?: boolean };
+
+export type TaskAction = 'pause' | 'resume';
+export type TaskProgress = {
+  phase: 'running' | 'paused' | 'finished';
+  completed: number;
+  failed: number;
+  pending: number;
+};
