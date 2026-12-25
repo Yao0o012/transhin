@@ -40,7 +40,8 @@ export class ReadingTask {
       if (signal.aborted || 'error' in reply) return;
       const match = reply.translations.find(item => item?.id === unit.id);
       if (typeof match?.text === 'string' && match.text.trim() && isCurrent(unit)) {
-        this.outputs.push(render(unit, match.text));
+        const output = render(unit, match.text);
+        if (output) this.outputs.push(output);
       }
     }
   }

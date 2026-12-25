@@ -42,6 +42,9 @@ importers:
       '@wxt-dev/module-react':
         specifier: ^1.2.2
         version: 1.2.2(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))(wxt@0.21.5(rolldown@1.6.0)(typescript@6.0.3)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0)))
+      linkedom:
+        specifier: 0.18.15
+        version: 0.18.15
       tailwindcss:
         specifier: ^4.1.0
         version: 4.3.5
