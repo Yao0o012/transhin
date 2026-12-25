@@ -9,7 +9,7 @@ export default defineConfig({
   vite: () => ({ plugins: [tailwindcss()], build: { modulePreload: false } }),
   manifest: {
     name: 'Transhin',
-    permissions: ['storage'],
+    permissions: ['storage', 'activeTab', 'scripting'],
     optional_host_permissions: ['https://*/*'],
   },
   hooks: {

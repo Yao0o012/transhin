@@ -1,3 +1,4 @@
+import { ReadingPanel } from '../../ui/ReadingPanel';
 import { useModels } from '../../ui/useModels';
 import { createRoot } from 'react-dom/client';
 import languages from '../../assets/languages.svg';
@@ -15,14 +16,7 @@ function Popup() {
         <Brand />
       </header>
       {error && <p role="alert" className="p-5">{t('Unable to load models.', '模型加载失败。')}</p>}
-      {profile && <main className="p-5">
-        <h1 className="text-sm text-muted">{t('Default model', '默认模型')}</h1>
-        <p className="mt-1 text-lg font-semibold wrap-anywhere">{profile.name}</p>
-        <p className="mt-1 text-xs text-muted wrap-anywhere">{profile.baseUrl}</p>
-        <button className="primary mt-5 w-full" onClick={() => chrome.runtime.openOptionsPage()}>
-          {t('Settings', '设置')}
-        </button>
-      </main>}
+      {profile && <ReadingPanel profile={profile} />}
       {catalog && catalog.profiles.length > 0 && !profile && <main className="p-5">
         <h1 className="text-lg font-semibold">{t('Choose a default model', '请选择默认模型')}</h1>
         <p className="mt-2 leading-relaxed text-muted">
