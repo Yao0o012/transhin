@@ -1,4 +1,5 @@
-import { accessFor, normalizeBaseUrl, type QueryError } from './profile';
+import { accessFor, normalizeBaseUrl, type Connection, type QueryError } from './profile';
+import { usesModelStudio } from './providers';
 import type { StoredProfile } from './service';
 
 export class ModelError extends Error {
@@ -7,24 +8,53 @@ export class ModelError extends Error {
   }
 }
 
+async function request(profile: Connection, url: string, body?: string, signal?: AbortSignal) {
+  const base = normalizeBaseUrl(profile.baseUrl);
+  if (!base || new URL(url).origin !== new URL(base).origin || !await chrome.permissions.contains(accessFor(base))) {
+    throw new ModelError('permission');
+  }
+  const timeout = AbortSignal.timeout(25_000);
+  const headers = new Headers({ Authorization: 'Bearer ' + profile.apiKey });
+  if (body) headers.set('Content-Type', 'application/json');
+  const response = await fetch(url, {
+    method: body ? 'POST' : 'GET', headers, body,
+    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  }).catch(() => { throw new ModelError('network'); });
+  if (response.status === 401 || response.status === 403) throw new ModelError('auth');
+  if (!response.ok) throw new ModelError('invalid');
+  return response.json().catch(() => null);
+}
+
+export async function listModels(connection: Connection): Promise<string[]> {
+  const { baseUrl, provider, apiKey } = connection;
+  const paged = usesModelStudio(provider, baseUrl);
+  const timeout = AbortSignal.timeout(25_000);
+  const ids = new Set<string>();
+  for (let page = 1; ; page++) {
+    const url = paged
+      ? new URL(baseUrl).origin + `/api/v1/models?capabilities=TG&page_no=${page}&page_size=20`
+      : baseUrl + '/models';
+    const result = await request(connection, url, undefined, timeout);
+    const entries = paged ? result?.output?.models : result?.data;
+    if (!Array.isArray(entries)) throw new ModelError('invalid');
+    const before = ids.size;
+    for (const item of entries) {
+      const id = paged ? item?.model : item?.id;
+      if (typeof id === 'string' && id.trim() && !id.includes(apiKey)) ids.add(id.trim());
+    }
+    if (!paged || ids.size === before || !(result.output.total > page * 20)) break;
+  }
+  return [...ids];
+}
+
 export async function chat(
   profile: StoredProfile,
   messages: { role: 'user' | 'system'; content: string }[],
   signal?: AbortSignal,
 ): Promise<string> {
-  const base = normalizeBaseUrl(profile.baseUrl);
-  if (!base || !await chrome.permissions.contains(accessFor(base))) throw new ModelError('permission');
-  const timeout = AbortSignal.timeout(25_000);
-  const response = await fetch(base + '/chat/completions', {
-    method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: { Authorization: 'Bearer ' + profile.apiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: profile.modelId, stream: false, messages }),
-  }).catch(() => { throw new ModelError('network'); });
-  if (response.status === 401 || response.status === 403) throw new ModelError('auth');
-  if (!response.ok) throw new ModelError('invalid');
-
-  const data = await response.json().catch(() => null);
+  const body = JSON.stringify({ model: profile.modelId, stream: false, messages });
+  const data = await request(profile, profile.baseUrl + '/chat/completions', body, signal);
   const choice = data?.choices?.[0];
   const value = choice?.message?.content;
   if (typeof value !== 'string' || !value.trim() || value.includes(profile.apiKey)
