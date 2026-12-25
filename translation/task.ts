@@ -1,0 +1,45 @@
+import { isCurrent, readDocument, render } from './document';
+import type { Selection, TranslationReply, TranslationRequest } from './protocol';
+
+function request(input: TranslationRequest, signal: AbortSignal) {
+  return new Promise<TranslationReply>(resolve => {
+    const port = chrome.runtime.connect({ name: 'translation' });
+    function finish(reply: TranslationReply) {
+      signal.removeEventListener('abort', cancel);
+      port.disconnect();
+      resolve(reply);
+    }
+    function cancel() {
+      finish({ error: 'network' });
+    }
+    port.onMessage.addListener(finish);
+    port.onDisconnect.addListener(cancel);
+    signal.addEventListener('abort', cancel);
+    port.postMessage(input);
+  });
+}
+
+export class ReadingTask {
+  private controller = new AbortController();
+  private outputs: HTMLElement[] = [];
+
+  async run(selection: Selection) {
+    const { signal } = this.controller;
+    for (const unit of readDocument()) {
+      if (!isCurrent(unit)) continue;
+      const paragraphs = [{ id: unit.id, text: unit.text }];
+      const reply = await request({ ...selection, paragraphs }, signal);
+      if (signal.aborted || 'error' in reply) return;
+      const match = reply.translations.find(item => item?.id === unit.id);
+      if (typeof match?.text === 'string' && match.text.trim() && isCurrent(unit)) {
+        this.outputs.push(render(unit, match.text));
+      }
+    }
+  }
+
+  restore() {
+    this.controller.abort();
+    for (const output of this.outputs) output.remove();
+    this.outputs.length = 0;
+  }
+}
