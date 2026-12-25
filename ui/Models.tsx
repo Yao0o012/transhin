@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { isLoopback, normalizeBaseUrl, requestCatalog, requestModelList, testTranslation, type Catalog, type Draft, type ListResult, type ProbeResult, type Profile } from '../models/profile';
 import { baseUrls, type Provider } from '../models/providers';
 import { useModels } from './useModels';
+import { modelAdvice } from './modelAdvice';
 import { usePreferences } from './preferences';
 
 const field = 'mt-2 w-full rounded-xl border border-line bg-canvas px-3.5 py-2.5 font-normal text-ink placeholder:text-muted/70';
@@ -17,9 +18,9 @@ function ModelPicker({ id, baseUrl, provider, modelId, onSelect }: {
   const [result, setResult] = useState<ListResult>();
   const [loading, setLoading] = useState(false);
   const ids = result && 'ids' in result ? result.ids : [];
+  const { rate, quota } = modelAdvice(t);
   const errors = {
-    rate: t('Rate limit reached. Try again later.', '请求过于频繁，请稍后重试。'),
-    quota: t('Check your balance and usage quota.', '请检查账户余额和使用额度。'),
+    rate, quota,
     permission: t('Allow access to this address to load models.', '请允许访问此地址以获取模型列表。'),
     auth: t('Check your API key and model list permissions.', '请检查 API 密钥和模型列表访问权限。'),
     network: t('Unable to connect to this service.', '无法连接此服务。'),
@@ -82,12 +83,12 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
 
   const endpoint = new URL(profile.baseUrl);
   const host = endpoint.host;
+  const { auth, rate, quota } = modelAdvice(t);
   const errors = {
-    rate: t('Rate limit reached. Try again later.', '请求过于频繁，请稍后重试。'),
-    quota: t('Check your balance and usage quota.', '请检查账户余额和使用额度。'),
+    rate, quota,
     permission: t(`Allow access to ${host} to test this model.`, `请允许访问 ${host} 后再试译。`),
     auth: profile.hasKey
-      ? t('Check your API key and model permissions.', '请检查 API 密钥和模型访问权限。')
+      ? auth
       : t('Access denied. Enter an API key and save the model before trying again.', '访问被拒绝。请补充 API 密钥并保存模型后重试。'),
     network: isLoopback(endpoint)
       ? t(`Could not connect. Check that your local server is running at ${host}.`, `连接失败。请确认本机服务已在 ${host} 启动。`)

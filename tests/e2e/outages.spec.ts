@@ -1,4 +1,4 @@
-import { openArticle, type Paragraph } from './reading';
+import { completion, openArticle, translated, translationRequest, type Paragraph } from './reading';
 import { expect, test, type Extension } from './extension';
 import { customModel, openSettings, saveModel } from './models';
 
@@ -14,21 +14,22 @@ test('A11 · the settings page distinguishes rate limits from exhausted credit w
   await settings.getByRole('button', { name: 'Load models' }).click();
   await extension.answerPermission(true);
   await expect(settings.getByRole('alert')).toContainText(/rate limit/i);
+  // The saved connection's default one-second cooldown applies to the sample too.
+  await new Promise(resolve => setTimeout(resolve, 1100));
   await settings.getByRole('button', { name: 'Test translation' }).click();
   await expect(settings.getByRole('alert').filter({ hasText: /quota/i })).toBeVisible();
   await expect(settings.locator('body')).not.toContainText(customModel.apiKey);
 });
 
 function reply(id: string, text: string) {
-  const content = JSON.stringify({ translations: [{ id, text }] });
-  return Response.json({ choices: [{ message: { content } }] });
+  return translated([{ id, text }]);
 }
 
 async function start(extension: Extension, html: string, respond: (paragraph: Paragraph) => Response) {
   const article = await openArticle(extension, html);
   extension.mockModel(customModel.baseUrl, async request => {
-    const body = await request.json();
-    return respond(JSON.parse(body.messages[1].content).paragraphs[0]);
+    const { paragraphs } = await translationRequest(request);
+    return respond(paragraphs[0]!);
   });
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
@@ -120,7 +121,7 @@ for (const [status, code, advice] of [
     extension.mockModel(customModel.baseUrl, async request => {
       const body = await request.json();
       const input = body.messages[1].content;
-      if (input === 'Good morning.') return Response.json({ choices: [{ message: { content: '早上好。' } }] });
+      if (input === 'Good morning.') return completion('早上好。');
       return reply(JSON.parse(input).paragraphs[0].id, '服务已恢复。');
     });
     await settings.getByRole('button', { name: 'Test translation' }).click();
@@ -155,3 +156,92 @@ test('A10/A11/A12 · switching tabs holds the retry and cancel stops the next ba
   expect(times).toHaveLength(2);
   await expect(article.getByRole('button', { name: 'Retry' })).toHaveCount(0);
 });
+
+test('A11 · a late 401 cannot block a replacement key after its successful sample', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Start reading.</p>');
+  const gate = Promise.withResolvers<void>();
+  const keys: (string | null)[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    keys.push(request.headers.get('authorization'));
+    if (keys.length === 1) {
+      await gate.promise;
+      return new Response(null, { status: 401 });
+    }
+    const input = (await request.json()).messages[1].content;
+    if (input === 'Good morning.') return completion('早安。');
+    return reply(JSON.parse(input).paragraphs[0].id, '开始阅读。');
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => keys.length).toBe(1);
+  await popup.close();
+  const settings = await openSettings(extension, article);
+  await saveModel(settings, { ...customModel, apiKey: 'synthetic-new-key' });
+  await settings.getByRole('button', { name: 'Test translation' }).click();
+  await expect(settings.getByText('早安。')).toBeVisible();
+  gate.resolve();
+  await settings.close();
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByText('Stopped', { exact: true })).toBeVisible();
+  await reopened.getByRole('button', { name: 'Retranslate' }).click();
+  await expect(article.getByText('开始阅读。')).toBeVisible();
+  expect(keys).toEqual(['Bearer ' + customModel.apiKey, 'Bearer synthetic-new-key', 'Bearer synthetic-new-key']);
+});
+
+test('A11 · overlapping 401 and 429 stop page requests and preserve the sample cooldown', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>First.</p>');
+  const release = Promise.withResolvers<void>();
+  const sent: string[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const sample = (await request.json()).messages[1].content === 'Good morning.';
+    sent.push(sample ? 'sample' : 'article');
+    if (!sample) {
+      await release.promise;
+      return new Response(null, { status: 401 });
+    }
+    release.resolve();
+    return new Response(null, { status: 429, headers: { 'Retry-After': '120' } });
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => sent).toEqual(['article']);
+  await popup.close();
+  const settings = await openSettings(extension, article);
+  const probe = settings.getByRole('button', { name: 'Test translation' });
+  await probe.click();
+  await expect(settings.getByRole('alert')).toContainText('Rate limit');
+  await probe.click();
+  await expect(settings.getByRole('alert')).toContainText('Rate limit');
+  await settings.close();
+
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByRole('alert')).toContainText('API key');
+  await reopened.getByRole('button', { name: 'Restore original' }).click();
+  await reopened.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(reopened.getByRole('alert')).toContainText('API key');
+  expect(sent).toEqual(['article', 'sample']);
+});
+
+for (const first of ['GET', 'POST']) {
+  test(`A11 · a ${first} cooldown applies to both lists and translations on that same connection`, async ({ extension }) => {
+    const settings = await openSettings(extension);
+    await saveModel(settings);
+    const methods: string[] = [];
+    extension.mockModel(customModel.baseUrl, request => {
+      methods.push(request.method);
+      return new Response(null, { status: 429, headers: { 'Retry-After': '120' } });
+    });
+    const list = settings.getByRole('button', { name: 'Load models' });
+    const probe = settings.getByRole('button', { name: 'Test translation' });
+    const [start, other] = first === 'GET' ? [list, probe] : [probe, list];
+    await start.click();
+    await extension.answerPermission(true);
+    const alerts = settings.getByRole('alert').filter({ hasText: 'Rate limit' });
+    await expect(alerts).toHaveCount(1);
+    await other.click();
+    await expect(alerts).toHaveCount(2);
+    expect(methods).toEqual([first]);
+  });
+}

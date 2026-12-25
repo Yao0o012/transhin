@@ -52,3 +52,9 @@ test('A09 · invisible Unicode formatting alone does not count as a translation'
   ] });
   expect(alignTranslations(paragraphs, content)).toEqual([{ id: 'second', text: '\u200fשלום' }]);
 });
+
+test('A07/A09 · restoring a marker alone cannot count as translating surrounding prose', () => {
+  const input = [{ id: 'cmd', text: 'Run [[CODE_0]] now.' }];
+  const content = JSON.stringify({ translations: [{ id: 'cmd', text: '[[CODE_0]]。' }] });
+  expect(alignTranslations(input, content)).toEqual([]);
+});

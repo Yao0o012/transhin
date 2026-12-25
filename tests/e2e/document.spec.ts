@@ -54,9 +54,14 @@ test('A07/A08/A12 · excludes private text, inherits live typography and preserv
     </div>
     <form><input aria-label="Name"><p>Private form</p></form>
     <div role="menu"><p>Private choice</p></div><pre><code>Private block</code></pre>
-    <details><summary>Private disclosure</summary><p>Private details</p></details>
+    <details><summary>Private disclosure</summary>Private direct text<p>Private details</p></details>
+    <p style="content-visibility:hidden">Private contents</p>
+    <p style="height:0;overflow:hidden">Private clipped text</p>
+    <p style="clip-path:inset(50%)">Private screen reader text</p>
+    <p style="font-size:0">Private zero font</p>
     <div hidden>Private hidden</div><p>2026-02-05</p><p>199.95</p>
-    <p>End of page.</p>
+    <p>End <span style="content-visibility:hidden">Private inline</span><span
+      style="display:contents;visibility:hidden">Private span</span><span role="BUTTON">Private button</span>of page.</p>
     <script>
       document.querySelector('p a').addEventListener('click', event => {
         event.preventDefault();
@@ -110,4 +115,32 @@ test('A07/A08/A12 · excludes private text, inherits live typography and preserv
   await expect(name).toHaveValue('New private name');
   await link.click();
   await expect(article).toHaveTitle('ClickedClickedClicked');
+});
+
+test('A05/A08 · flex and grid headings place the translation below the original link', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <style>h2 { font: 700 26px/32px Georgia; color: #425777 } .dark h2 { color: #eee }</style>
+    <h2 style="display:flex"><a href="/guide">Getting started</a></h2>
+    <h2 style="display:grid;grid-template-columns:1fr 1fr"><a href="/api">API reference</a></h2>`);
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) =>
+    ({ id, text: 'Result ' + text })));
+  const original = await article.locator('body').innerHTML();
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(popup.getByText('Finished', { exact: true })).toBeVisible();
+  for (const [index, title] of ['Getting started', 'API reference'].entries()) {
+    const heading = article.getByRole('heading').nth(index);
+    const link = article.getByRole('link', { name: title, exact: true });
+    const result = article.getByText('Result ' + title, { exact: true });
+    const rect = (await link.boundingBox())!;
+    expect((await result.boundingBox())!.y).toBeGreaterThanOrEqual(rect.y + rect.height);
+    await article.evaluate(() => document.body.classList.toggle('dark'));
+    for (const property of ['font-family', 'font-size', 'line-height', 'font-weight', 'color']) {
+      const value = await heading.evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property);
+      await expect(result).toHaveCSS(property, value);
+    }
+  }
+  await popup.getByRole('button', { name: 'Restore original' }).click();
+  await expect.poll(() => article.locator('body').innerHTML()).toBe(original);
 });

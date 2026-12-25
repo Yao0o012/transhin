@@ -32,12 +32,16 @@ function script(text: string) {
 }
 
 async function detect(text: string, target?: string) {
-  const language = script(text);
+  // A parenthetical gloss can be longer than the title it explains.
+  const heading = text.replace(/\s*[（(][^()（）]*[）)]\s*[.。]?$/u, '');
+  const primary = /\p{L}/u.test(heading) ? heading : text;
+  const language = script(primary);
   if (language || (target && ['zh-Hans', 'zh-Hant', 'ja', 'ko'].includes(target))) return language;
   // Chrome's compact language detector runs locally, without downloading a model.
-  const result = await globalThis.chrome?.i18n?.detectLanguage?.(text).catch(() => undefined);
+  const result = await globalThis.chrome?.i18n?.detectLanguage?.(primary).catch(() => undefined);
   const best = result?.languages[0];
-  if (best && best.percentage > 50 && best.language !== 'und') return best.language;
+  // Chrome may report 100% for a short word while explicitly marking it unreliable.
+  if (result?.isReliable && best && best.percentage > 50 && best.language !== 'und') return best.language;
 }
 
 export async function filterUnits<T extends { text: string }>(units: T[], target: string): Promise<T[]> {
@@ -48,6 +52,11 @@ export async function filterUnits<T extends { text: string }>(units: T[], target
   return units.filter((_, index) => {
     const text = texts[index]!;
     let language = languages[index];
+    if (!language && code === 'en' && text.length <= 40 && /^[A-Za-z][A-Za-z0-9\s.,!?&'():/-]*$/.test(text)) {
+      // Borrow a nearby English passage only for undetected short Latin text.
+      const neighbors = [languages[index - 1], languages[index + 1]];
+      if (neighbors.includes('en') && neighbors.every(item => !item || item === 'en')) language = 'en';
+    }
     if (language === 'zh' && /^\p{Script=Han}{1,6}$/u.test(text)) {
       // Short headings written only in kanji can belong to a Japanese passage.
       const neighbors = [languages[index - 1], languages[index + 1]];

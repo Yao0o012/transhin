@@ -120,6 +120,9 @@ test('A09 · changed paragraphs cannot receive stale translations or send replac
   await extension.answerPermission(true);
   await expect(article.getByText(script, { exact: true })).toBeVisible();
   await expect(article.getByText('过期。')).toHaveCount(0);
+  await expect(popup.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '3');
+  await expect(popup.getByText('2 skipped')).toBeVisible();
+  await expect(popup.getByText('1 completed')).toBeVisible();
   expect(sent).toEqual(['Old introduction.', 'Conclusion.']);
   expect(extension.requests.some(url => url.includes('wrong.test'))).toBe(false);
 });
@@ -171,4 +174,28 @@ test('A05/A12 · an HTTP article keeps translating after closing the popup and s
   await expect(reopened.getByRole('button', { name: 'Translate this page' })).toBeEnabled();
   await expect(article.locator('body')).toHaveText('New article.');
   expect(sent).toEqual(paragraphs.slice(0, 31));
+});
+
+test('A07 · changing ancestor visibility before dispatch keeps hidden text local', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <p>First.</p>
+    <section><p>Newly private.</p></section>
+    <div contenteditable><p contenteditable="false">Private editor.</p></div>
+    <p style="clip-path:inset(100%)">Private clipped paragraph.</p>
+    <p style="position:absolute;clip:rect(0,0,0,0)">Private hidden label.</p>
+    <p contenteditable="false">Read-only prose.</p>`);
+  const sent: string[] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    if (!sent.length) await article.locator('section').evaluate(node => node.style.clipPath = 'inset(50%)');
+    return paragraphs.map(({ id, text }) => {
+      sent.push(text);
+      return { id, text: 'Result ' + text };
+    });
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(popup.getByText('Finished', { exact: true })).toBeVisible();
+  expect(sent).toEqual(['First.', 'Read-only prose.']);
+  await expect(article.getByText('Result Read-only prose.')).toBeVisible();
 });

@@ -1,11 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { requestAccess, type Catalog } from '../models/profile';
-import { sameSelection, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
+import { modelRef, requestAccess, type Catalog } from '../models/profile';
+import { sameSelection, type DocumentAddress, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
 import { TargetLanguage, targetLabel } from './TargetLanguage';
 import { TaskControls } from './TaskControls';
 import { usePreferences } from './preferences';
-
-type DocumentAddress = { tabId: number; documentId: string };
 
 function send({ tabId, documentId }: DocumentAddress, command: PageCommand): Promise<PageStatus> {
   return chrome.tabs.sendMessage(tabId, command, { documentId });
@@ -22,9 +20,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   const profile = profiles.find(item => item.id === status?.choice.profileId)
     ?? profiles.find(item => item.id === defaultId);
   const target = status?.choice.target ?? defaultTarget;
-  const selection = profile && {
-    model: { id: profile.id, baseUrl: profile.baseUrl, modelId: profile.modelId }, target,
-  };
+  const selection = profile && { model: modelRef(profile), target };
   const changed = status?.active && selection && !sameSelection(status.active, selection);
 
   useEffect(() => {
@@ -134,6 +130,6 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
       title={`${active.model.baseUrl} · ${active.model.modelId} → ${targetLabel(active.target, t)}`}>
       {t('Current task', '当前任务')} · {new URL(active.model.baseUrl).host} → {targetLabel(active.target, t)}
     </p>}
-    {active && page && <TaskControls tabId={page.tabId} pending={pending} onRestore={restore} />}
+    {active && page && <TaskControls page={page} pending={pending} onRestore={restore} />}
   </main>;
 }

@@ -9,8 +9,10 @@ test('A06 · Simplified Chinese keeps foreign titles and traditional text, skipp
     { text: '中文示例' },
     { text: 'この設定を変更します。' },
     { text: 'Read the 中文版 for details.' },
+    { text: 'Release notes（项目更新说明）' },
+    { text: '查看更新说明（Release notes）。' },
   ];
-  expect(await filterUnits(units, 'Simplified Chinese')).toEqual([units[1], units[2], units[4], units[5]]);
+  expect(await filterUnits(units, 'Simplified Chinese')).toEqual([units[1], units[2], units[4], units[5], units[6]]);
 });
 
 test('A06 · Traditional Chinese skips traditional and shared characters, keeping simplified prose', async () => {

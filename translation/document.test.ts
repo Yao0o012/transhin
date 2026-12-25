@@ -52,8 +52,13 @@ test('keeps numbers, dates and standalone code local while preserving dated pros
     <p><time datetime="2024-01-01">Last year</time></p>
     <pre><code>echo "private"</code></pre><p><code>pnpm start</code></p>
     <p><a href="#"><code>key</code></a> / <kbd>Tab</kbd></p>
+    <p>Monday, January 1, 2024</p><p>Jan 21st, 2026</p><p>October 2nd</p>
+    <p>2025年2月3日 星期一</p><p>Tuesday, 23rd Sep 2025</p>
+    <p>We ship on Monday, January 1, 2024.</p>
     <p>Updated on December 31, 2026.</p><p>January</p>`);
-  expect(units.map(unit => unit.text)).toEqual(['Updated on December 31, 2026.', 'January']);
+  expect(units.map(unit => unit.text)).toEqual([
+    'We ship on Monday, January 1, 2024.', 'Updated on December 31, 2026.', 'January',
+  ]);
 });
 
 test('keeps article blocks and linked stories separate inside custom and legacy containers', () => {

@@ -9,7 +9,17 @@ export type Draft = {
   apiKey: string;
 };
 
-export type Profile = Omit<Required<Draft>, 'apiKey'> & { hasKey: boolean };
+export type ModelRef = Pick<Required<Draft>, 'id' | 'baseUrl' | 'provider' | 'modelId'> & { revision: number };
+export type Profile = ModelRef & { name: string; hasKey: boolean };
+
+export function modelRef({ id, baseUrl, provider, modelId, revision }: ModelRef): ModelRef {
+  return { id, baseUrl, provider, modelId, revision };
+}
+
+export function sameModel(a: ModelRef, b: ModelRef) {
+  return a.id === b.id && a.revision === b.revision && a.provider === b.provider
+    && a.baseUrl === b.baseUrl && a.modelId === b.modelId;
+}
 export type Catalog = { profiles: Profile[]; defaultId?: string };
 
 export function isLoopback({ hostname }: URL) {

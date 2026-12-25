@@ -1,18 +1,11 @@
 import { expect, test } from './extension';
-import { customModel, openSettings, saveModel } from './models';
-
-const second = {
-  name: 'Notes',
-  baseUrl: 'https://notes.test/v1',
-  apiKey: 'synthetic-notes-key',
-  modelId: 'notes-chat',
-};
+import { customModel, notes, openSettings, saveModel } from './models';
 
 test('A02 · editing one of two saved models keeps sample requests and keys separate', async ({ extension }) => {
   const settings = await openSettings(extension);
   await saveModel(settings);
   await settings.getByRole('button', { name: 'Add model' }).click();
-  await saveModel(settings, second);
+  await saveModel(settings, notes);
   await settings.getByRole('button', { name: 'Edit Reading' }).click();
   await expect(settings.getByLabel('Display name')).toHaveValue('Reading');
   await settings.getByLabel('Display name').fill('Books');
@@ -20,7 +13,7 @@ test('A02 · editing one of two saved models keeps sample requests and keys sepa
   await expect(settings.getByRole('button', { name: 'Edit Books' })).toBeVisible();
 
   const calls: unknown[] = [];
-  for (const url of [customModel.baseUrl, second.baseUrl]) {
+  for (const url of [customModel.baseUrl, notes.baseUrl]) {
     extension.mockModel(url, async request => {
       calls.push([request.url, request.headers.get('authorization'), (await request.json()).model]);
       return Response.json({ choices: [{ message: { content: '早上好。' } }] });
@@ -47,7 +40,7 @@ test('A01/A02 · a new default survives a restart without starting a translation
   const settings = await openSettings(extension);
   await saveModel(settings);
   await settings.getByRole('button', { name: 'Add model' }).click();
-  await saveModel(settings, second);
+  await saveModel(settings, notes);
   const initial = await extension.openPopup(settings);
   await expect(initial.getByRole('combobox', { name: 'Model' }).locator('option:checked')).toHaveText('Reading');
   await initial.close();
@@ -70,7 +63,7 @@ test('A02 · deleting the default requires an explicit choice until the last mod
   const settings = await openSettings(extension);
   await saveModel(settings);
   await settings.getByRole('button', { name: 'Add model' }).click();
-  await saveModel(settings, second);
+  await saveModel(settings, notes);
   settings.on('dialog', dialog => dialog.accept());
   await settings.getByRole('button', { name: 'Delete Reading' }).click();
   await expect(settings.getByText('Choose a default model')).toBeVisible();
@@ -92,4 +85,23 @@ test('A02 · deleting the default requires an explicit choice until the last mod
   const empty = await extension.openPopup(settings);
   await expect(empty.getByRole('button', { name: 'Set up a model' })).toBeVisible();
   expect(extension.requests).toEqual([]);
+});
+
+test('A02 · concurrent deletion and changing the default both survive reopening', async ({ extension }) => {
+  const settings = await openSettings(extension);
+  await saveModel(settings);
+  await settings.getByRole('button', { name: 'Add model' }).click();
+  await saveModel(settings, notes);
+  settings.on('dialog', dialog => dialog.accept());
+  const remove = settings.getByRole('button', { name: 'Delete Reading' });
+  const choose = settings.getByRole('button', { name: 'Set Notes as default' });
+  await remove.evaluate((button, other) => {
+    (button as HTMLButtonElement).click();
+    (other as HTMLButtonElement).click();
+  }, await choose.elementHandle());
+  await expect(remove).toHaveCount(0);
+  await expect(choose).toHaveCount(0);
+  await settings.reload();
+  await expect(settings.getByLabel('Display name')).toHaveValue('Notes');
+  await expect(settings.getByRole('button', { name: 'Edit Reading' })).toHaveCount(0);
 });

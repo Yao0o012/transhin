@@ -1,6 +1,6 @@
 import { expect, test } from './extension';
 import { customModel, openSettings } from './models';
-import { mockTranslations, openArticle } from './reading';
+import { completion, mockTranslations, openArticle, translationRequest } from './reading';
 
 test('A09 · only a reader-selected failure retries, leaving other results and links intact', async ({ extension }) => {
   const article = await openArticle(extension, `
@@ -45,12 +45,11 @@ test('A09 · malformed JSON gets a localized retry without interrupting the next
   await settings.getByRole('combobox', { name: 'Interface language' }).selectOption({ label: '简体中文' });
   await settings.close();
   extension.mockModel(customModel.baseUrl, async request => {
-    const body = await request.json();
-    const { paragraphs } = JSON.parse(body.messages[1].content);
-    const [{ id, text }] = paragraphs;
+    const { paragraphs } = await translationRequest(request);
+    const { id, text } = paragraphs[0]!;
     const content = text === 'Bad response.' ? '{"translations":['
       : JSON.stringify({ translations: [{ id, text: '正常。' }] });
-    return Response.json({ choices: [{ message: { content } }] });
+    return completion(content);
   });
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: '翻译此页' }).click();
@@ -63,11 +62,10 @@ test('A09 · malformed JSON gets a localized retry without interrupting the next
 test('A09 · an escaped credential echoed in model JSON cannot reach the page', async ({ extension }) => {
   const article = await openArticle(extension, '<p>Check the answer.</p>');
   extension.mockModel(customModel.baseUrl, async request => {
-    const body = await request.json();
-    const { paragraphs } = JSON.parse(body.messages[1].content);
-    const content = JSON.stringify({ translations: [{ id: paragraphs[0].id, text: customModel.apiKey }] })
+    const { paragraphs } = await translationRequest(request);
+    const content = JSON.stringify({ translations: [{ id: paragraphs[0]!.id, text: customModel.apiKey }] })
       .replace('synthetic', '\\u0073ynthetic');
-    return Response.json({ choices: [{ message: { content } }] });
+    return completion(content);
   });
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
@@ -141,6 +139,8 @@ test('A09/A12 · retries cannot overwrite edits, replaced nodes or a restored pa
   await expect(article.getByText('Retrying…')).toHaveCount(1);
   await expect(retry).toHaveCount(1);
   const reopened = await extension.openPopup(article);
+  await expect(reopened.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '4');
+  await expect(reopened.getByText('2 skipped')).toBeVisible();
   await reopened.getByRole('button', { name: 'Restore original' }).click();
   await stopped.promise;
   release.resolve();

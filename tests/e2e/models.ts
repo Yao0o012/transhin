@@ -8,6 +8,13 @@ export const customModel = {
   modelId: 'example-chat',
 };
 
+export const notes = {
+  name: 'Notes',
+  baseUrl: 'https://notes.test/v1',
+  apiKey: 'synthetic-notes-key',
+  modelId: 'notes-chat',
+};
+
 export async function openSettings(extension: Extension, article?: Page) {
   const tab = article ?? extension.context.pages()[0]!;
   if (tab.url() === 'about:blank') await tab.goto('data:text/html,<p>Private article.</p>');

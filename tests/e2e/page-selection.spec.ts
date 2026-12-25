@@ -1,14 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
-import { customModel, openSettings, saveModel } from './models';
-import { mockTranslations, openArticle } from './reading';
-
-const notes = {
-  name: 'Notes',
-  baseUrl: 'https://notes.test/v1',
-  apiKey: 'synthetic-notes-key',
-  modelId: 'notes-chat',
-};
+import { customModel, notes, openSettings, saveModel } from './models';
+import { mockTranslations, openArticle, translated } from './reading';
 
 async function addModel(extension: Extension, page: Page) {
   const settings = await openSettings(extension, page);
@@ -85,7 +78,7 @@ test('A10/A12 · a new model and language replace the old task only after explic
         await late.promise;
       }
       const translations = [{ id, text: target + ' / ' + text }];
-      return Response.json({ choices: [{ message: { content: JSON.stringify({ translations }) } }] });
+      return translated(translations);
     });
   }
   const initial = await extension.openPopup(article);
@@ -160,4 +153,31 @@ test('A12 · a page can still be restored after its only model is deleted', asyn
   await expect(article.locator('body')).toHaveText('First paragraph.');
   await expect(reopened.getByRole('button', { name: 'Set up a model' })).toBeVisible();
   expect(extension.requests.filter(request => request.startsWith('POST'))).toHaveLength(1);
+});
+
+test('A10 · a key change stops the old task before another account can be charged', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>First.</p><p>Second.</p>');
+  const keys: (string | null)[] = [];
+  const gate = Promise.withResolvers<void>();
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    keys.push(request.headers.get('authorization'));
+    if (keys.length === 1) await gate.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: 'Result ' + text }));
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => keys.length).toBe(1);
+  await popup.close();
+  const settings = await openSettings(extension, article);
+  await saveModel(settings, { ...customModel, apiKey: 'synthetic-new-key' });
+  gate.resolve();
+  await settings.close();
+
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByText('Stopped', { exact: true })).toBeVisible();
+  expect(keys).toEqual(['Bearer ' + customModel.apiKey]);
+  await reopened.getByRole('button', { name: 'Retranslate' }).click();
+  await expect(article.getByText('Result Second.')).toBeVisible();
+  expect(keys.slice(1)).toEqual(['Bearer synthetic-new-key', 'Bearer synthetic-new-key']);
 });

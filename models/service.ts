@@ -1,15 +1,17 @@
 import { clearRestriction, recordFailure, restriction } from './availability';
 import { chat, listModels, ModelError } from './transport';
 import { baseUrls } from './providers';
-import { isLoopback, normalizeBaseUrl, type Catalog, type Connection, type Draft, type ListResult, type ModelRequest, type ProbeResult, type Profile } from './profile';
+import { sameModel, isLoopback, normalizeBaseUrl, type Catalog, type Connection, type Draft, type ListResult, type ModelRequest, type ProbeResult, type Profile } from './profile';
 
-export type StoredProfile = Required<Draft>;
+export type StoredProfile = Required<Draft> & { revision: number };
 type StoredModels = { profiles: StoredProfile[]; defaultId?: string };
 
 export async function loadModels(): Promise<StoredModels> {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
   const { models } = await chrome.storage.local.get<{ models?: StoredModels }>('models');
-  return models ?? { profiles: [] };
+  if (!models) return { profiles: [] };
+  for (const profile of models.profiles) profile.revision ??= 0;
+  return models;
 }
 
 function publicCatalog({ profiles, defaultId }: StoredModels): Catalog {
@@ -38,23 +40,25 @@ async function save(draft: Draft) {
   if (!connection || !name || !modelId) return;
 
   const id = draft.id ?? crypto.randomUUID();
-  const profile = { id, name, modelId, ...connection };
+  const previous = profiles.find(item => item.id === id);
+  const profile = { id, name, modelId, revision: previous?.revision ?? 0, ...connection };
+  if (previous && (previous.apiKey !== profile.apiKey || !sameModel(previous, profile))) profile.revision++;
   const next = await persist({
     profiles: draft.id ? profiles.map(item => item.id === id ? profile : item) : [...profiles, profile],
     defaultId: profiles.length ? defaultId : id,
   });
-  const previous = profiles.find(item => item.id === id);
-  if (previous && (previous.apiKey !== profile.apiKey || previous.baseUrl !== profile.baseUrl || previous.modelId !== modelId)) {
-    await clearRestriction(id);
+  if (previous && previous.revision !== profile.revision) {
+    await clearRestriction(previous);
   }
   return next;
 }
 
 async function update(type: 'model.default' | 'model.delete', id: string) {
   const { profiles, defaultId } = await loadModels();
-  if (!profiles.some(profile => profile.id === id)) return;
+  const previous = profiles.find(profile => profile.id === id);
+  if (!previous) return;
   if (type === 'model.default') return persist({ profiles, defaultId: id });
-  await clearRestriction(id);
+  await clearRestriction(previous);
   return persist({
     profiles: profiles.filter(profile => profile.id !== id),
     defaultId: id === defaultId ? undefined : defaultId,
@@ -67,11 +71,23 @@ async function persist(next: StoredModels) {
 }
 
 async function list(draft: Connection): Promise<ListResult> {
-  const connection = resolveConnection(draft, (await loadModels()).profiles);
+  const { profiles } = await loadModels();
+  const connection = resolveConnection(draft, profiles);
   if (!connection) return { error: 'invalid' };
+  const saved = profiles.find(item => item.id === draft.id && item.provider === connection.provider
+    && item.baseUrl === connection.baseUrl && item.apiKey === connection.apiKey);
+  if (saved) {
+    const block = await restriction(saved);
+    if (block.waitUntil) return { error: 'rate' };
+    if (block.stop) return { error: block.stop.code };
+  }
   try {
     return { ids: await listModels(connection) };
   } catch (error) {
+    // Missing list permissions do not imply the account cannot translate.
+    if (saved && error instanceof ModelError && (error.code === 'rate' || error.code === 'network')) {
+      await recordFailure(saved, error);
+    }
     return { error: error instanceof ModelError ? error.code : 'network' };
   }
 }
@@ -79,21 +95,21 @@ async function list(draft: Connection): Promise<ListResult> {
 async function probe(profile: Profile): Promise<ProbeResult> {
   const models = await loadModels();
   const stored = models.profiles.find(item => item.id === profile.id);
-  if (!stored || stored.baseUrl !== profile.baseUrl || stored.provider !== profile.provider || stored.modelId !== profile.modelId) {
+  if (!stored || !sameModel(stored, profile)) {
     return { error: 'invalid' };
   }
   // A reader-initiated sample can check whether the account has been repaired.
-  const block = await restriction(stored.id);
-  if (block && 'waitUntil' in block) return { error: 'rate' };
+  const block = await restriction(stored);
+  if (block.waitUntil) return { error: 'rate' };
   try {
     const text = await chat(stored, [
       { role: 'system', content: 'Translate into Simplified Chinese. Return only the translation.' },
       { role: 'user', content: 'Good morning.' },
     ]);
-    if (block) await clearRestriction(stored.id);
+    if (block.stop) await clearRestriction(stored, block.stop.token);
     return { text };
   } catch (error) {
-    await recordFailure(stored.id, error);
+    await recordFailure(stored, error);
     return { error: error instanceof ModelError ? error.code : 'network' };
   }
 }
@@ -110,7 +126,10 @@ export async function handleModels(message: ModelRequest | OptionsRequest, sende
   if (options && message.type === 'model.test') return probe(message.profile);
   if (options && message.type === 'model.list') return list(message.connection);
   if (options && (message.type === 'model.default' || message.type === 'model.delete')) {
-    return update(message.type, message.id);
+    const { type, id } = message;
+    return navigator.locks.request('catalog', () => update(type, id));
   }
-  if (options && message.type === 'model.save') return save(message.draft);
+  if (options && message.type === 'model.save') {
+    return navigator.locks.request('catalog', () => save(message.draft));
+  }
 }

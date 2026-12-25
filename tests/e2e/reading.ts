@@ -14,10 +14,21 @@ export async function openArticle(extension: Extension, html: string) {
   return page;
 }
 
+export async function translationRequest(request: Request): Promise<TranslationRequest> {
+  const body = await request.clone().json();
+  return JSON.parse(body.messages[1].content);
+}
+
+export function completion(content: string) {
+  return Response.json({ choices: [{ message: { content } }] });
+}
+
+export function translated(paragraphs: Paragraph[]) {
+  return completion(JSON.stringify({ translations: paragraphs }));
+}
+
 export function mockTranslations(extension: Extension, translate: (input: TranslationRequest, request: Request) => Paragraph[] | Promise<Paragraph[]>) {
   extension.mockModel(customModel.baseUrl, async request => {
-    const body = await request.clone().json();
-    const translations = await translate(JSON.parse(body.messages[1].content), request);
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ translations }) } }] });
+    return translated(await translate(await translationRequest(request), request));
   });
 }

@@ -1,8 +1,8 @@
 import { prose, protect, protectMarkers, restoreCode } from './code';
 
 const excluded = [
-  '[hidden]', '[aria-hidden="true"]', '[inert]', '[contenteditable]', '[data-transhin]',
-  '.sr-only', '.visually-hidden', '.screen-reader-text', 'summary',
+  '[hidden]', '[aria-hidden="true"]', '[inert]', '[contenteditable]:not([contenteditable="false" i])', '[data-transhin]',
+  '.sr-only', '.visually-hidden', '.screen-reader-text', 'summary', 'details:not([open])',
   'nav', 'menu', 'form', 'button', 'input', 'select', 'textarea', 'label', 'output', 'datalist',
   'script', 'style', 'template', 'noscript', 'pre', 'svg', 'canvas', 'iframe',
   'math', 'mjx-container', '.katex', '.MathJax', '.mwe-math-element',
@@ -13,7 +13,7 @@ const excluded = [
     'navigation', 'menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
     'button', 'toolbar', 'tablist', 'tab', 'checkbox', 'radio', 'switch', 'slider',
     'form', 'search', 'searchbox', 'textbox', 'combobox', 'spinbutton', 'listbox', 'math',
-  ].map(role => `[role~="${role}"]`),
+  ].map(role => `[role~="${role}" i]`),
 ].join(',');
 
 const literalElements = 'code,kbd,samp,time,[role="code"]';
@@ -23,14 +23,39 @@ const blocks = [
   'ol', 'ul', 'dl', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'figure', 'aside', 'header', 'footer',
 ].join(',');
 
+function clipped(node: Element, style: CSSStyleDeclaration) {
+  // Fully cropped labels are commonly used for screen readers. Do not cull by viewport.
+  if (style.clip.startsWith('rect(')) {
+    const [top, right, bottom, left] = style.clip.slice(5, -1).split(',').map(parseFloat);
+    if (bottom! <= top! || right! <= left!) return true;
+  }
+  if (!style.clipPath.startsWith('inset(')) return false;
+  const edges = style.clipPath.slice(6, -1).split(' ');
+  const [top = '', right = top, bottom = top, left = right] = edges;
+  const { width, height } = node.getBoundingClientRect();
+  const pixels = (edge: string, size: number) =>
+    edge.endsWith('%') ? parseFloat(edge) * size / 100 : parseFloat(edge);
+  return pixels(top, height) + pixels(bottom, height) >= height
+    || pixels(right, width) + pixels(left, width) >= width;
+}
+
 function visible(node: Element): boolean {
-  if (node.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false) return true;
+  if (!node.checkVisibility) return true;
+  const style = getComputedStyle(node);
+  // checkVisibility accounts for ancestors but can miss the node's own hidden contents.
+  if (style.contentVisibility === 'hidden' || style.visibility !== 'visible'
+    || clipped(node, style) || style.opacity === '0') return false;
   // display:contents has no box of its own, but its children can still be readable.
-  return getComputedStyle(node).display === 'contents' && !!node.parentElement && visible(node.parentElement);
+  if (style.display === 'contents') return true;
+  if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  return !(style.height === '0px' && /^(hidden|clip)$/.test(style.overflowY))
+    && !(style.width === '0px' && /^(hidden|clip)$/.test(style.overflowX));
 }
 
 function readingText(child: ChildNode, code?: string[]): string {
   if (child.nodeType === child.TEXT_NODE) {
+    const parent = child.parentElement;
+    if (parent?.checkVisibility && getComputedStyle(parent).fontSize === '0px') return '';
     const text = child.textContent ?? '';
     return code ? protectMarkers(text, code) : text;
   }
@@ -45,14 +70,16 @@ function readingText(child: ChildNode, code?: string[]): string {
   return Array.from(element.childNodes, part => readingText(part, code)).join('');
 }
 
+const weekday = /\b(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i;
 const month = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i;
 
 function translatable(text: string) {
   const words = prose(text).trim();
   if (!/\p{L}/u.test(words)) return false;
   if (/^\d{4}-\d\d-\d\dT[\d:.+-]+Z?$/i.test(words)) return false;
-  if (/^(?:\d{4}年)?\d{1,2}月(?:\d{1,2}[日号號])?$|^\d{4}年$/.test(words)) return false;
-  return !(/\d/.test(words) && /^[\s\d.,-]+$/.test(words.replace(month, ' ')));
+  if (/^(?:\d{4}年)?\d{1,2}月(?:\d{1,2}[日号號])?(?:\s*(?:星期|週|周)[一二三四五六日天])?$|^\d{4}年$/.test(words)) return false;
+  const numericDate = words.replace(weekday, ' ').replace(month, ' ').replace(/(\d)(st|nd|rd|th)\b/i, '$1');
+  return !(/\d/.test(words) && /^[\s\d.,/-]+$/.test(numericDate));
 }
 
 type Passage = { node: HTMLElement; end: ChildNode; text: string; code: string[] };
@@ -93,16 +120,23 @@ export function readDocument(doc = document): ReadingUnit[] {
   // Content scripts on HTTP pages cannot use crypto.randomUUID().
   const task = crypto.getRandomValues(new Uint32Array(2)).join('-');
   const units: ReadingUnit[] = [];
-  if (doc.body && !doc.body.isContentEditable && !doc.body.closest(excluded)) {
+  if (doc.body && readable(doc.body)) {
     passages(doc.body, passage => units.push({ ...passage, id: `${task}-${units.length}` }), true);
   }
   return units;
 }
 
+function readable(node: HTMLElement) {
+  if (node.isContentEditable || node.closest(excluded)) return false;
+  for (let ancestor: Element | null = node; ancestor; ancestor = ancestor.parentElement) {
+    if (!visible(ancestor)) return false;
+  }
+  return true;
+}
+
 export function isCurrent(unit: ReadingUnit) {
   const { node, end, text } = unit;
-  if (node.ownerDocument !== document || !node.isConnected || node.isContentEditable
-    || node.closest(excluded) || !visible(node)) return false;
+  if (node.ownerDocument !== document || !node.isConnected || !readable(node)) return false;
   let current = false;
   passages(node, passage => {
     if (passage.end === end && passage.text === text && passage.code.length === unit.code.length
@@ -111,8 +145,27 @@ export function isCurrent(unit: ReadingUnit) {
   return current;
 }
 
+// A flex item needs a new line while remaining inside the original heading, list or cell.
+// Scope wrapping to rows with our direct child and leave the site's inline styles intact.
+export function prepareLayout() {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(':has(> span[data-transhin="row"]) { flex-wrap: wrap !important }');
+  document.adoptedStyleSheets.push(sheet);
+  return () => {
+    const index = document.adoptedStyleSheets.indexOf(sheet);
+    if (index >= 0) document.adoptedStyleSheets.splice(index, 1);
+  };
+}
+
 export function insertOutput(unit: ReadingUnit, output: HTMLElement) {
   output.dataset.transhin = '';
+  const style = unit.node.ownerDocument.defaultView?.getComputedStyle?.(unit.node);
+  if (style?.display.endsWith('flex') && style.flexDirection.startsWith('row')) {
+    output.dataset.transhin = 'row';
+    output.style.setProperty('flex', '0 0 100%', 'important');
+  } else if (style?.display.endsWith('grid')) {
+    output.style.setProperty('grid-column', '1 / -1', 'important');
+  }
   unit.end.after(output);
 }
 

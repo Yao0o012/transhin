@@ -1,4 +1,4 @@
-import { isCurrent, readDocument, render, type ReadingUnit } from './document';
+import { isCurrent, prepareLayout, readDocument, render, type ReadingUnit } from './document';
 import { filterUnits } from './language';
 import { showFailure } from './failure';
 import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply, TranslationRequest } from './protocol';
@@ -35,12 +35,14 @@ function wait(delay: number, signal: AbortSignal) {
 
 export class ReadingTask {
   private controller = new AbortController();
+  private resetLayout?: () => void;
   private outputs = new Set<HTMLElement>();
   private hints = new Map<ReadingUnit, HTMLElement>();
   private queue: { unit: ReadingUnit; retries: number }[] = [];
   private nextRequest = 0;
   private running = false;
-  private pending = 0;
+  private total = 0;
+  private skipped = 0;
   private paused = false;
   private activation = 0;
   private failed = 0;
@@ -53,14 +55,18 @@ export class ReadingTask {
   ) {}
 
   get progress(): TaskProgress {
+    const completed = this.outputs.size;
+    const pending = this.total - completed - this.failed - this.skipped;
     return {
       phase: this.controller.signal.aborted ? 'cancelled'
-        : !this.pending ? 'finished' : this.paused ? 'paused' : 'running',
+        : !pending ? 'finished' : this.paused ? 'paused' : 'running',
       waiting: this.nextRequest > Date.now(),
       issue: this.issue,
-      completed: this.outputs.size,
+      total: this.total,
+      completed,
       failed: this.failed,
-      pending: this.pending,
+      skipped: this.skipped,
+      pending,
     };
   }
 
@@ -68,8 +74,9 @@ export class ReadingTask {
   async run() {
     const units = await filterUnits(readDocument(), this.selection.target);
     if (!units.length || this.controller.signal.aborted) return false;
+    this.resetLayout = prepareLayout();
     this.queue = units.map(unit => ({ unit, retries: 0 }));
-    this.pending = units.length;
+    this.total = units.length;
     this.publish();
     void this.drain();
     return true;
@@ -128,26 +135,32 @@ export class ReadingTask {
             continue;
           }
         }
-        this.hints.get(unit)?.remove();
-        this.hints.delete(unit);
-        this.pending--;
-        if (reply && 'error' in reply && (reply.error === 'auth' || reply.error === 'quota' || reply.error === 'permission')) {
-          this.issue = { code: reply.error, modelId: this.selection.model.modelId };
-          this.failed++;
-          this.cancel();
-          return;
-        }
-        if (reply && isCurrent(unit)) {
-          const match = 'translations' in reply && reply.translations.find(item => item.id === unit.id);
-          const output = match ? render(unit, match.text) : undefined;
-          if (output) this.outputs.add(output);
-          else this.showRetry(unit);
-        }
-        this.publish();
+        this.finishUnit(unit, reply);
       }
     } finally {
       this.running = false;
     }
+  }
+
+  private finishUnit(unit: ReadingUnit, reply?: TranslationReply) {
+    this.hints.get(unit)?.remove();
+    this.hints.delete(unit);
+    const error = reply && 'error' in reply ? reply.error : undefined;
+    if (error === 'auth' || error === 'quota' || error === 'permission' || error === 'changed') {
+      this.issue = { code: error, modelId: this.selection.model.modelId };
+      if (error !== 'changed') this.failed++;
+      this.cancel();
+      return;
+    }
+    if (!reply || !isCurrent(unit)) {
+      this.skipped++;
+    } else {
+      const match = 'translations' in reply && reply.translations.find(item => item.id === unit.id);
+      const output = match ? render(unit, match.text) : undefined;
+      if (output) this.outputs.add(output);
+      else this.showRetry(unit);
+    }
+    this.publish();
   }
 
   private showRetry(unit: ReadingUnit) {
@@ -155,7 +168,6 @@ export class ReadingTask {
     this.hints.set(unit, showFailure(unit, this.language, () => {
       if (this.controller.signal.aborted) return;
       this.failed--;
-      this.pending++;
       this.queue.unshift({ unit, retries: 0 });
       this.publish();
       void this.drain();
@@ -178,5 +190,6 @@ export class ReadingTask {
     this.stop();
     for (const output of this.outputs) output.remove();
     this.outputs.clear();
+    this.resetLayout?.();
   }
 }

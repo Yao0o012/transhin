@@ -70,8 +70,13 @@ test('A06 · an entirely matching page stays intact with no request and an expla
 
 test('A06 · an English target skips English prose and still translates French on the same page', async ({ extension }) => {
   const article = await openArticle(extension, `<meta charset="utf-8">
-    <p>Overview</p>
+    <h1>Setup</h1>
     <p>This chapter explains how to use your browser to explore the files in a project.</p>
+    <h2>Overview</h2><h2>Install</h2>
+    <p>This page explains how you can install the tools on your computer.</p>
+    <h2>Usage</h2><p>Hello world!</p>
+    <p>This is an example of a simple program for your computer.</p>
+    <h2>Paramètres</h2>
     <p>Les paramètres de ce projet sont disponibles dans le menu principal.</p>
     <p>下一节</p>`);
   const settings = await openSettings(extension, article);
@@ -88,5 +93,5 @@ test('A06 · an English target skips English prose and still translates French o
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
   await expect(article.getByText('Next section')).toBeVisible();
-  expect(sent).toEqual(['English: Les paramètres de ce projet sont disponibles dans le menu principal.', 'English: 下一节']);
+  expect(sent).toEqual(['English: Paramètres', 'English: Les paramètres de ce projet sont disponibles dans le menu principal.', 'English: 下一节']);
 });

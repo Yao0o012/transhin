@@ -9,11 +9,15 @@ export class ModelError extends Error {
   }
 }
 
-async function request(profile: Connection, url: string, body?: string, signal?: AbortSignal) {
+type Dispatch = { signal?: AbortSignal; beforeSend?: () => Promise<void> };
+
+async function request(profile: Connection, url: string, body?: string, dispatch: Dispatch = {}) {
   const base = normalizeBaseUrl(profile.baseUrl);
   if (!base || new URL(url).origin !== new URL(base).origin || !await chrome.permissions.contains(accessFor(base))) {
     throw new ModelError('permission');
   }
+  const { signal, beforeSend } = dispatch;
+  if (beforeSend) await beforeSend();
   const timeout = AbortSignal.timeout(25_000);
   const headers = new Headers();
   if (profile.apiKey) headers.set('Authorization', 'Bearer ' + profile.apiKey);
@@ -43,7 +47,7 @@ export async function listModels(connection: Connection): Promise<string[]> {
     const url = paged
       ? new URL(baseUrl).origin + `/api/v1/models?capabilities=TG&page_no=${page}&page_size=20`
       : baseUrl + '/models';
-    const result = await request(connection, url, undefined, timeout);
+    const result = await request(connection, url, undefined, { signal: timeout });
     const entries = paged ? result?.output?.models : result?.data;
     if (!Array.isArray(entries)) throw new ModelError('invalid');
     const before = ids.size;
@@ -59,10 +63,10 @@ export async function listModels(connection: Connection): Promise<string[]> {
 export async function chat(
   profile: StoredProfile,
   messages: { role: 'user' | 'system'; content: string }[],
-  signal?: AbortSignal,
+  dispatch?: Dispatch,
 ): Promise<string> {
   const body = JSON.stringify({ model: profile.modelId, stream: false, messages });
-  const data = await request(profile, profile.baseUrl + '/chat/completions', body, signal);
+  const data = await request(profile, profile.baseUrl + '/chat/completions', body, dispatch);
   const choice = data?.choices?.[0];
   const value = choice?.message?.content;
   if (typeof value !== 'string' || !value.trim() || (profile.apiKey && value.includes(profile.apiKey))
