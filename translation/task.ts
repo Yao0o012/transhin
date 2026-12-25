@@ -29,6 +29,7 @@ export class ReadingTask {
   private running = false;
   private pending = 0;
   private paused = false;
+  private activation = 0;
   private failed = 0;
 
   constructor(
@@ -39,7 +40,8 @@ export class ReadingTask {
 
   get progress(): TaskProgress {
     return {
-      phase: !this.pending ? 'finished' : this.paused ? 'paused' : 'running',
+      phase: this.controller.signal.aborted ? 'cancelled'
+        : !this.pending ? 'finished' : this.paused ? 'paused' : 'running',
       completed: this.outputs.size,
       failed: this.failed,
       pending: this.pending,
@@ -63,8 +65,13 @@ export class ReadingTask {
     if (!paused) void this.drain();
   }
 
+  activate() {
+    this.activation++;
+    void this.drain();
+  }
+
   private get canDispatch() {
-    return !this.controller.signal.aborted && !this.paused;
+    return !this.controller.signal.aborted && !this.paused && !document.hidden;
   }
 
   private async drain() {
@@ -73,15 +80,23 @@ export class ReadingTask {
     this.running = true;
     try {
       while (this.queue.length && this.canDispatch) {
+        const activation = this.activation;
         const unit = this.queue.shift()!;
         const paragraphs = [{ id: unit.id, text: unit.text }];
         const reply = isCurrent(unit) ? await request({ ...this.selection, paragraphs }, signal) : undefined;
         if (signal.aborted) return;
+        if (reply && 'inactive' in reply) {
+          this.queue.unshift(unit);
+          // Don't miss a reactivation that crossed the inactive reply in transit.
+          if (activation === this.activation) return;
+          continue;
+        }
         this.hints.get(unit)?.remove();
         this.hints.delete(unit);
         this.pending--;
         if (reply && 'error' in reply && (reply.error === 'auth' || reply.error === 'permission')) {
-          this.controller.abort();
+          this.failed++;
+          this.cancel();
           return;
         }
         if (reply && isCurrent(unit)) {
@@ -100,6 +115,7 @@ export class ReadingTask {
   private showRetry(unit: ReadingUnit) {
     this.failed++;
     this.hints.set(unit, showFailure(unit, this.language, () => {
+      if (this.controller.signal.aborted) return;
       this.failed--;
       this.pending++;
       this.queue.unshift(unit);
@@ -108,11 +124,20 @@ export class ReadingTask {
     }));
   }
 
-  restore() {
+  private stop() {
     this.controller.abort();
     this.queue.length = 0;
     for (const hint of this.hints.values()) hint.remove();
     this.hints.clear();
+  }
+
+  cancel() {
+    this.stop();
+    this.publish();
+  }
+
+  restore() {
+    this.stop();
     for (const output of this.outputs) output.remove();
     this.outputs.clear();
   }

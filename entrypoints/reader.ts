@@ -10,7 +10,13 @@ export default defineUnlistedScript(() => {
   let task: ReadingTask | undefined;
   let popup: chrome.runtime.Port | undefined;
   function publish() {
-    if (task && popup) popup.postMessage(task.progress);
+    if (!task || !popup) return;
+    try {
+      popup.postMessage(task.progress);
+    } catch {
+      // Closing the popup can disconnect the port before onDisconnect arrives.
+      popup = undefined;
+    }
   }
 
   chrome.runtime.onConnect.addListener(port => {
@@ -20,6 +26,7 @@ export default defineUnlistedScript(() => {
     port.onMessage.addListener((action: TaskAction) => {
       if (action === 'pause') task?.setPaused(true);
       if (action === 'resume') task?.setPaused(false);
+      if (action === 'cancel') task?.cancel();
     });
     port.onDisconnect.addListener(() => {
       if (popup === port) popup = undefined;
@@ -32,8 +39,16 @@ export default defineUnlistedScript(() => {
     task = undefined;
   }
   window.addEventListener('pagehide', restore);
-  chrome.runtime.onMessage.addListener((message: PageCommand, sender, reply) => {
-    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) task?.activate();
+  });
+  chrome.runtime.onMessage.addListener((message: PageCommand | { type: 'activate' }, sender, reply) => {
+    if (sender.id !== chrome.runtime.id) return;
+    if (message.type === 'activate') {
+      task?.activate();
+      return;
+    }
+    if (sender.url !== chrome.runtime.getURL('popup.html')) return;
     if (message.type === 'start' && !task) {
       const current = new ReadingTask(message.language, message.selection, publish);
       task = current;
