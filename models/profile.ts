@@ -24,6 +24,7 @@ export function normalizeBaseUrl(raw: string) {
 
 export type ModelRequest =
   | { type: 'model.read' }
+  | { type: 'model.default' | 'model.delete'; id: string }
   | { type: 'model.save'; draft: Draft };
 
 export async function requestCatalog(message: ModelRequest): Promise<Catalog | undefined> {
