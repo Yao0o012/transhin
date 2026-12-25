@@ -7,7 +7,7 @@ test('A02 · saving a model selects it in the panel without sending a request', 
   await expect(settings.getByText(/unencrypted/)).toBeVisible();
   await saveModel(settings);
   const popup = await extension.openPopup(settings);
-  await expect(popup.getByText(customModel.name, { exact: true })).toBeVisible();
+  await expect(popup.getByRole('combobox', { name: 'Model' }).locator('option:checked')).toHaveText(customModel.name);
   await expect(popup.locator('body')).not.toContainText(customModel.apiKey);
   expect(extension.requests).toEqual([]);
 });

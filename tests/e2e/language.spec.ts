@@ -22,7 +22,7 @@ test('A06 · a custom target survives reopening, leaving the interface language 
   await settings.close();
 
   const popup = await extension.openPopup(article);
-  await expect(popup.getByText('Dutch', { exact: true })).toBeVisible();
+  await expect(popup.getByRole('textbox', { name: 'Custom language' })).toHaveValue('Dutch');
   expect(sent).toEqual([]);
   await expect(article.locator('body')).toHaveText('Dit hoofdstuk legt uit hoe u de bestanden op uw computer kunt bekijken.A quiet morning.');
   await popup.getByRole('button', { name: 'Translate this page' }).click();

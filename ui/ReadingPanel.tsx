@@ -1,20 +1,29 @@
-import { useEffect, useState } from 'react';
-import { requestAccess, type Profile } from '../models/profile';
-import type { PageCommand, PageStatus } from '../translation/protocol';
-import { targetLabel } from './TargetLanguage';
+import { useEffect, useState, type ReactNode } from 'react';
+import { requestAccess, type Catalog } from '../models/profile';
+import { sameSelection, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
+import { TargetLanguage, targetLabel } from './TargetLanguage';
 import { usePreferences } from './preferences';
 
-function send(tabId: number, command: PageCommand, documentId?: string): Promise<PageStatus> {
-  return chrome.tabs.sendMessage(tabId, command, documentId ? { documentId } : { frameId: 0 });
+type DocumentAddress = { tabId: number; documentId: string };
+
+function send({ tabId, documentId }: DocumentAddress, command: PageCommand): Promise<PageStatus> {
+  return chrome.tabs.sendMessage(tabId, command, { documentId });
 }
 
-export function ReadingPanel({ profile }: { profile: Profile }) {
-  const { t, target, language } = usePreferences();
-  const host = new URL(profile.baseUrl).host;
+export function ReadingPanel({ catalog, children }: { catalog: Catalog; children: ReactNode }) {
+  const { t, target: defaultTarget, language } = usePreferences();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<'page' | 'permission'>();
-  const [tabId, setTabId] = useState<number>();
+  const [page, setPage] = useState<DocumentAddress>();
   const [status, setStatus] = useState<PageStatus>();
+  const { profiles, defaultId } = catalog;
+  const profile = profiles.find(item => item.id === status?.choice.profileId)
+    ?? profiles.find(item => item.id === defaultId);
+  const target = status?.choice.target ?? defaultTarget;
+  const selection = profile && {
+    model: { id: profile.id, baseUrl: profile.baseUrl, modelId: profile.modelId }, target,
+  };
+  const changed = status?.active && selection && !sameSelection(status.active, selection);
 
   useEffect(() => {
     chrome.tabs.query({ active: true, currentWindow: true }).then(async ([current]) => {
@@ -24,30 +33,34 @@ export function ReadingPanel({ profile }: { profile: Profile }) {
         setError('page');
         return;
       }
-      setTabId(current.id);
-      // A document without an injected reader has no active translation.
-      setStatus(await send(current.id, { type: 'status' }).catch(() => ({ active: false })));
+      // Only install the listener. Reading begins on an explicit start command.
+      const tabId = current.id;
+      const [frame] = await chrome.scripting.executeScript({ target: { tabId }, files: ['reader.js'] });
+      if (!frame?.documentId) throw new Error();
+      const address = { tabId, documentId: frame.documentId };
+      setStatus(await send(address, { type: 'status' }));
+      setPage(address);
     }).catch(() => setError('page'));
   }, []);
 
+  function choose(change: PageChoice) {
+    if (!page || !status) return;
+    const choice = { ...status.choice, ...change };
+    setStatus({ ...status, choice, empty: false });
+    setError(undefined);
+    send(page, { type: 'choose', choice }).catch(() => setError('page'));
+  }
+
   async function start() {
-    if (tabId == null || pending || status?.active) return;
+    if (!page || !selection || pending || (status?.active && !changed)) return;
     setPending(true);
     setError(undefined);
     try {
-      const [allowed, frames] = await Promise.all([
-        requestAccess(profile.baseUrl),
-        chrome.scripting.executeScript({ target: { tabId }, files: ['reader.js'] }),
-      ]);
-      if (!allowed) {
+      if (!await requestAccess(selection.model.baseUrl)) {
         setError('permission');
         return;
       }
-      const documentId = frames[0]?.documentId;
-      if (!documentId) throw new Error();
-      const { id, baseUrl, modelId } = profile;
-      const selection = { model: { id, baseUrl, modelId }, target };
-      const result = await send(tabId, { type: 'start', selection, language }, documentId);
+      const result = await send(page, { type: changed ? 'retranslate' : 'start', selection, language });
       if (!result.active && !result.empty) setError('page');
       setStatus(result);
     } catch {
@@ -58,10 +71,10 @@ export function ReadingPanel({ profile }: { profile: Profile }) {
   }
 
   async function restore() {
-    if (tabId == null) return;
+    if (!page) return;
     setPending(true);
     try {
-      setStatus(await send(tabId, { type: 'restore' }));
+      setStatus(await send(page, { type: 'restore' }));
     } catch {
       setError('page');
     } finally {
@@ -69,23 +82,37 @@ export function ReadingPanel({ profile }: { profile: Profile }) {
     }
   }
 
-  return <main className="p-5">
-    <div className="flex items-center justify-between gap-2">
-      <h1 className="text-xs font-medium text-muted">{t('Default model', '默认模型')}</h1>
-      <button className="text-xs font-semibold text-accent hover:underline" onClick={() => chrome.runtime.openOptionsPage()}>
+  if (!status && !error) return null;
+  if (!profile && !status?.active) return children;
+
+  const host = profile && new URL(profile.baseUrl).host;
+  const active = status?.active;
+  return <main className="px-5 py-4">
+    {profile ? <fieldset disabled={!page || pending} className="mb-4 min-w-0">
+      <div className="mb-2 flex items-center justify-between">
+        <label htmlFor="model" className="font-semibold">{t('Model', '模型')}</label>
+        <span className="text-xs text-muted">{t('This page only', '仅当前页面')}</span>
+      </div>
+      <select id="model" className="min-h-10 w-full rounded-xl border border-line bg-surface px-3 font-medium"
+        value={profile.id} onChange={event => choose({ profileId: event.target.value })}>
+        {profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+      <p title={profile.baseUrl} className="mt-1.5 truncate text-xs text-muted">{profile.baseUrl}</p>
+      <div className="mt-4 grid grid-cols-[auto_16px_minmax(0,1fr)] items-start gap-2.5">
+        <span className="pt-2.5 text-[13px] font-medium">{t('Auto-detect', '自动识别')}</span>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" className="mt-3 text-accent"
+          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 12h15m-6-6 6 6-6 6" />
+        </svg>
+        <TargetLanguage label={t('Target language', '目标语言')} value={target}
+          onChange={target => choose({ target })} />
+      </div>
+    </fieldset> : <p className="mb-3 text-muted">
+      {t('The model is no longer available.', '此模型已不可用。')}
+      {!profiles.length && <button className="ml-1 text-accent hover:underline" onClick={() => chrome.runtime.openOptionsPage()}>
         {t('Settings', '设置')}
-      </button>
-    </div>
-    <p className="mt-1 text-lg font-semibold wrap-anywhere">{profile.name}</p>
-    <p className="text-xs text-muted wrap-anywhere">{profile.baseUrl}</p>
-    <div className="my-4 flex items-center justify-between gap-2 rounded-xl bg-tint px-3 py-3 text-[13px] font-medium">
-      <span className="shrink-0">{t('Auto-detect', '自动识别')}</span>
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" className="text-accent"
-        stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 12h15m-6-6 6 6-6 6" />
-      </svg>
-      <span className="text-right wrap-anywhere">{targetLabel(target, t)}</span>
-    </div>
+      </button>}
+    </p>}
     {status?.empty && !pending && !error && <p role="status" className="mb-3 text-sm text-muted">
       {t('No text needs translation.', '没有需要翻译的内容。')}
     </p>}
@@ -94,9 +121,13 @@ export function ReadingPanel({ profile }: { profile: Profile }) {
         '无法访问此页面。请打开普通网页并允许 Transhin 读取当前页面。')
       : t(`Allow access to ${host} to translate this page.`, `请允许访问 ${host} 后再翻译此页。`)
     }</p>}
-    <button disabled={!status || pending || status.active} className="primary w-full" onClick={start}>
-      {t('Translate this page', '翻译此页')}
-    </button>
+    {profile && (!status?.active || changed) && <button disabled={!status || pending} className="primary w-full" onClick={start}>
+      {changed ? t('Retranslate', '重新翻译') : t('Translate this page', '翻译此页')}
+    </button>}
+    {active && changed && <p className="mt-3 truncate text-xs text-muted"
+      title={`${active.model.baseUrl} · ${active.model.modelId} → ${targetLabel(active.target, t)}`}>
+      {t('Current task', '当前任务')} · {new URL(active.model.baseUrl).host} → {targetLabel(active.target, t)}
+    </p>}
     {status?.active && <button className="mt-3 w-full rounded-xl border border-line p-2 font-medium hover:bg-tint"
       disabled={pending} onClick={restore}>{t('Restore original', '恢复原文')}</button>}
   </main>;

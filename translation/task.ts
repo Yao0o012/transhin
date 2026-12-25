@@ -27,18 +27,18 @@ export class ReadingTask {
   private queue: ReadingUnit[] = [];
   private running = false;
 
-  constructor(private language: InterfaceLanguage) {}
+  constructor(private language: InterfaceLanguage, readonly selection: Selection) {}
 
   // Acknowledge startup after local filtering, without waiting for the first model response.
-  async run(selection: Selection) {
-    const units = await filterUnits(readDocument(), selection.target);
+  async run() {
+    const units = await filterUnits(readDocument(), this.selection.target);
     if (!units.length || this.controller.signal.aborted) return false;
     this.queue = units;
-    void this.drain(selection);
+    void this.drain();
     return true;
   }
 
-  private async drain(selection: Selection) {
+  private async drain() {
     const { signal } = this.controller;
     if (this.running || signal.aborted) return;
     this.running = true;
@@ -51,7 +51,7 @@ export class ReadingTask {
         }
 
         const paragraphs = [{ id: unit.id, text: unit.text }];
-        const reply = await request({ ...selection, paragraphs }, signal);
+        const reply = await request({ ...this.selection, paragraphs }, signal);
         if (signal.aborted) return;
         this.clearOutput(unit);
         if ('error' in reply && (reply.error === 'auth' || reply.error === 'permission')) {
@@ -63,7 +63,7 @@ export class ReadingTask {
         const output = match ? render(unit, match.text) : undefined;
         this.outputs.set(unit, output ?? showFailure(unit, this.language, () => {
           this.queue.unshift(unit);
-          void this.drain(selection);
+          void this.drain();
         }));
       }
     } finally {

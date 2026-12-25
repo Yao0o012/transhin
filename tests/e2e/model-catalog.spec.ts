@@ -49,14 +49,14 @@ test('A01/A02 · a new default survives a restart without starting a translation
   await settings.getByRole('button', { name: 'Add model' }).click();
   await saveModel(settings, second);
   const initial = await extension.openPopup(settings);
-  await expect(initial.getByText('Reading', { exact: true })).toBeVisible();
+  await expect(initial.getByRole('combobox', { name: 'Model' }).locator('option:checked')).toHaveText('Reading');
   await initial.close();
 
   await settings.getByRole('button', { name: 'Set Notes as default' }).click();
   await expect(settings.getByRole('button', { name: 'Set Reading as default' })).toBeVisible();
   await extension.restart();
   const popup = await extension.openPopup();
-  await expect(popup.getByText('Notes', { exact: true })).toBeVisible();
+  await expect(popup.getByRole('combobox', { name: 'Model' }).locator('option:checked')).toHaveText('Notes');
   await expect(popup.getByText('https://notes.test/v1', { exact: true })).toBeVisible();
   await popup.close();
   const reopened = await openSettings(extension);
@@ -83,7 +83,7 @@ test('A02 · deleting the default requires an explicit choice until the last mod
   await settings.getByRole('button', { name: 'Set Notes as default' }).click();
   await expect(settings.getByText('Choose a default model')).toHaveCount(0);
   const selected = await extension.openPopup(settings);
-  await expect(selected.getByText('Notes', { exact: true })).toBeVisible();
+  await expect(selected.getByRole('combobox', { name: 'Model' }).locator('option:checked')).toHaveText('Notes');
   await selected.close();
 
   await settings.getByRole('button', { name: 'Delete Notes' }).click();

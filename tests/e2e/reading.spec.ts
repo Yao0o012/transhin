@@ -10,9 +10,9 @@ test('A05 · a single click translates rendered paragraphs down to the end of th
     return { id, text: text === 'First paragraph.' ? '第一段。' : '文章结束。' };
   }));
   const popup = await extension.openPopup(article);
-  await expect(popup.getByText(customModel.name, { exact: true })).toBeVisible();
+  await expect(popup.getByRole('combobox', { name: 'Model' }).locator('option:checked')).toHaveText(customModel.name);
   await expect(popup.getByText('Auto-detect')).toBeVisible();
-  await expect(popup.getByText('Simplified Chinese')).toBeVisible();
+  await expect(popup.getByRole('combobox', { name: 'Target language' })).toHaveValue('Simplified Chinese');
   expect(sent).toEqual([]);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
