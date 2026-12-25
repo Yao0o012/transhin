@@ -1,0 +1,22 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Resvg } from '@resvg/resvg-js';
+import tailwindcss from '@tailwindcss/vite';
+import { defineConfig } from 'wxt';
+
+export default defineConfig({
+  modules: ['@wxt-dev/module-react'],
+  vite: () => ({ plugins: [tailwindcss()], build: { modulePreload: false } }),
+  manifest: { name: 'Transhin' },
+  hooks: {
+    'build:publicAssets'({ config }, files) {
+      const svg = readFileSync('assets/mark.svg');
+      for (const value of [16, 24, 32, 48, 128]) {
+        const absoluteSrc = join(config.wxtDir, `icon-${value}.png`);
+        const image = new Resvg(svg, { fitTo: { mode: 'width', value } });
+        writeFileSync(absoluteSrc, image.render().asPng());
+        files.push({ absoluteSrc, relativeDest: `icon/${value}.png` });
+      }
+    },
+  },
+});

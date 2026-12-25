@@ -1,0 +1,60 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium, test as base, type BrowserContext, type Page } from '@playwright/test';
+
+// A native toolbar popup is attached by Chromium as an 'other' target.
+process.env.PW_CHROMIUM_ATTACH_TO_OTHER = '1';
+const path = resolve('.output/chrome-mv3');
+
+type Extension = {
+  context: BrowserContext;
+  requests: string[];
+  openPopup(tab?: Page): Promise<Page>;
+};
+
+export const test = base.extend<{ extension: Extension }>({
+  extension: async ({ locale, colorScheme }, use) => {
+    const profile = await mkdtemp(join(tmpdir(), 'transhin-'));
+    const context = await chromium.launchPersistentContext(profile, {
+      channel: 'chromium',
+      headless: true,
+      viewport: null,
+      ignoreDefaultArgs: ['--disable-extensions'],
+      locale,
+      colorScheme,
+      args: ['--enable-unsafe-extension-debugging'],
+    });
+    try {
+      const requests: string[] = [];
+      context.on('request', request => {
+        if (/^https?:/.test(request.url())) requests.push(`${request.method()} ${request.url()}`);
+      });
+      const browser = await context.browser()!.newBrowserCDPSession();
+      const { id } = await browser.send('Extensions.loadUnpacked', { path });
+      await use({
+        context,
+        requests,
+        async openPopup(tab = context.pages()[0]!) {
+          await tab.bringToFront();
+          // A toolbar click targets the browser tab, not its page or renderer.
+          const { targetInfos } = await browser.send('Target.getTargets', {
+            filter: [{ type: 'tab' }, { exclude: true }],
+          });
+          const active = targetInfos.find(target => target.embedderData?.tabActive);
+          if (!active) throw new Error('No active tab');
+          const [popup] = await Promise.all([
+            context.waitForEvent('page', page => page.url() === `chrome-extension://${id}/popup.html`),
+            browser.send('Extensions.triggerAction', { id, targetId: active.targetId }),
+          ]);
+          return popup;
+        },
+      });
+    } finally {
+      await context.close();
+      await rm(profile, { recursive: true, force: true });
+    }
+  },
+});
+
+export { expect } from '@playwright/test';

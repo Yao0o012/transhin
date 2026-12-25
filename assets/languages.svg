@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="224" height="108" viewBox="0 0 224 108" fill="none">
+  <defs>
+    <linearGradient id="sheet" x2=".3" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#eff0ff"/>
+    </linearGradient>
+    <linearGradient id="cover" x2=".8" y2="1">
+      <stop stop-color="#8482ff"/><stop offset=".65" stop-color="#4f46e5"/><stop offset="1" stop-color="#3d32b8"/>
+    </linearGradient>
+    <filter id="shadow" x="-.5" y="-.5" width="2" height="2">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#342e87" flood-opacity=".18"/>
+    </filter>
+    <path id="spark" d="M0-8Q1-1 8 0Q1 1 0 8Q-1 1-8 0Q-1-1 0-8"/>
+  </defs>
+  <ellipse cx="111" cy="54" rx="94" ry="29" transform="rotate(-10 111 54)" stroke="#a7a6ed" stroke-dasharray="3 4"/>
+  <use href="#spark" x="49" y="23" fill="#706bfa"/>
+  <use href="#spark" x="179" y="79" fill="#41bdae"/>
+  <circle cx="29" cy="49" r="3" fill="#69d2c5"/>
+  <circle cx="194" cy="25" r="3" fill="#9189fc"/>
+  <g filter="url(#shadow)">
+    <g transform="rotate(-12 90 47)">
+      <rect x="61" y="16" width="59" height="62" rx="12" fill="url(#sheet)" stroke="#cacafd"/>
+      <path d="M76 58 87 30h4l11 28M80 49h18" stroke="#4746b7" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+    <g transform="rotate(10 136 59)">
+      <rect x="106" y="28" width="59" height="62" rx="12" fill="url(#cover)" stroke="#7978fa"/>
+      <path d="m133 42 4 5m-17 5h31m-7 1q-4 15-22 23m5-19q5 12 21 18" stroke="white" stroke-width="4.5" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>
