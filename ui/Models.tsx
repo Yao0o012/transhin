@@ -17,11 +17,16 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
     setTesting(false);
   }
 
-  const host = new URL(profile.baseUrl).host;
+  const endpoint = new URL(profile.baseUrl);
+  const host = endpoint.host;
   const errors = {
     permission: t(`Allow access to ${host} to test this model.`, `请允许访问 ${host} 后再试译。`),
-    auth: t('Check your API key and model permissions.', '请检查 API 密钥和模型访问权限。'),
-    network: t('Could not connect. Check the address and your network.', '连接失败。请检查地址和网络。'),
+    auth: profile.hasKey
+      ? t('Check your API key and model permissions.', '请检查 API 密钥和模型访问权限。')
+      : t('Access denied. Enter an API key and save the model before trying again.', '访问被拒绝。请补充 API 密钥并保存模型后重试。'),
+    network: isLoopback(endpoint)
+      ? t(`Could not connect. Check that your local server is running at ${host}.`, `连接失败。请确认本机服务已在 ${host} 启动。`)
+      : t('Could not connect. Check the address and your network.', '连接失败。请检查地址和网络。'),
     invalid: t('No complete translation. Check the address and model ID.', '未收到完整译文，请检查地址和模型 ID。'),
   };
 
