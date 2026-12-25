@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Brand } from '../../ui/Brand';
+import { TargetLanguage } from '../../ui/TargetLanguage';
 import { Models } from '../../ui/Models';
 import { PreferencesProvider, usePreferences } from '../../ui/preferences';
 import '../../ui/styles.css';
@@ -32,7 +33,7 @@ function Privacy() {
 }
 
 function Preferences() {
-  const { t, interfaceLanguage, theme, setPreference } = usePreferences();
+  const { t, target, interfaceLanguage, theme, setPreference } = usePreferences();
   const themes = [
     { value: 'system', name: t('System', '跟随系统'), icon: 'M3 4h18v13H3z M8 21h8 M12 17v4' },
     { value: 'light', name: t('Light', '浅色'), icon: 'M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0 M12 1v2m0 18v2 M1 12h2m18 0h2 M4 4l1.5 1.5m13 13L20 20 M20 4l-1.5 1.5m-13 13L4 20' },
@@ -52,6 +53,16 @@ function Preferences() {
           <option value="en" lang="en">English</option>
           <option value="zh-CN" lang="zh-CN">简体中文</option>
         </select>
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-4 border-t border-line py-6">
+        <div>
+          <p className="font-semibold">{t('Default target language', '默认目标语言')}</p>
+          <p className="mt-1 text-muted">{t('Each paragraph’s language is detected automatically.', '自动识别每个段落的原文语言。')}</p>
+        </div>
+        <div className="w-48">
+          <TargetLanguage label={t('Default target language', '默认目标语言')} value={target}
+            onChange={value => setPreference('target', value)} />
+        </div>
       </div>
       <div className="border-t border-line py-6">
         <fieldset className="@container">
