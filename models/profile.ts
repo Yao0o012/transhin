@@ -1,0 +1,49 @@
+export type Draft = {
+  id?: string;
+  name: string;
+  provider: 'custom';
+  baseUrl: string;
+  modelId: string;
+  apiKey: string;
+};
+
+export type Profile = Omit<Required<Draft>, 'apiKey'> & { hasKey: boolean };
+export type Catalog = { profiles: Profile[]; defaultId?: string };
+
+export function normalizeBaseUrl(raw: string) {
+  const text = raw.trim();
+  if (!/^https:\/\/[^/]/i.test(text) || /[\\?#\s]/.test(text)) return;
+  try {
+    const url = new URL(text);
+    if (url.username || url.password || url.hostname.includes('*')) return;
+    return url.href.replace(/\/+$/, '');
+  } catch {
+    return;
+  }
+}
+
+export type ModelRequest =
+  | { type: 'model.read' }
+  | { type: 'model.save'; draft: Draft };
+
+export async function requestCatalog(message: ModelRequest): Promise<Catalog | undefined> {
+  return chrome.runtime.sendMessage(message).catch(() => undefined);
+}
+
+export type QueryError = 'permission' | 'network' | 'invalid' | 'auth';
+export type ProbeResult = { text: string } | { error: QueryError };
+
+export function accessFor(baseUrl: string) {
+  return { origins: [new URL(baseUrl).origin + '/*'] };
+}
+
+export async function requestAccess(baseUrl: string) {
+  if (!normalizeBaseUrl(baseUrl)) return false;
+  return chrome.permissions.request(accessFor(baseUrl)).catch(() => false);
+}
+
+export async function testTranslation(profile: Profile): Promise<ProbeResult> {
+  if (!(await requestAccess(profile.baseUrl))) return { error: 'permission' };
+  return await chrome.runtime.sendMessage({ type: 'model.test', profile }).catch(() => null)
+    ?? { error: 'invalid' };
+}

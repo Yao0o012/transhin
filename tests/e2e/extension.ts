@@ -1,3 +1,5 @@
+import { mockModels, type ModelHandler } from './mockModel';
+import { answerPermission } from './permission';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -7,10 +9,11 @@ import { chromium, test as base, type BrowserContext, type Page } from '@playwri
 process.env.PW_CHROMIUM_ATTACH_TO_OTHER = '1';
 const path = resolve('.output/chrome-mv3');
 
-type Extension = {
+export type Extension = {
   readonly context: BrowserContext;
   readonly id: string;
-  readonly profile: string;
+  mockModel(baseUrl: string, handler: ModelHandler): void;
+  answerPermission(allow: boolean): Promise<void>;
   requests: string[];
   openPopup(tab?: Page): Promise<Page>;
   restart(): Promise<void>;
@@ -19,6 +22,7 @@ type Extension = {
 export const test = base.extend<{ extension: Extension }>({
   extension: async ({ locale, colorScheme }, use) => {
     const profile = await mkdtemp(join(tmpdir(), 'transhin-'));
+    const models = await mockModels(profile);
     const requests: string[] = [];
     async function launch() {
       const context = await chromium.launchPersistentContext(profile, {
@@ -28,7 +32,12 @@ export const test = base.extend<{ extension: Extension }>({
         ignoreDefaultArgs: ['--disable-extensions'],
         locale,
         colorScheme,
-        args: ['--enable-unsafe-extension-debugging'],
+        args: [
+          ...models.args,
+          '--enable-unsafe-extension-debugging',
+          '--enable-ui-devtools=0',
+          '--enable-features=ui-debug-tools-enable-synthetic-events',
+        ],
       });
       try {
         context.on('request', request => {
@@ -51,7 +60,8 @@ export const test = base.extend<{ extension: Extension }>({
         get context() { return session.context; },
         get id() { return session.id; },
         requests,
-        profile,
+        mockModel: models.mockModel,
+        answerPermission: allow => answerPermission(profile, allow),
         async restart() {
           await session.context.close();
           session = await launch();
@@ -74,6 +84,7 @@ export const test = base.extend<{ extension: Extension }>({
       });
     } finally {
       await session.context.close();
+      models.close();
       await rm(profile, { recursive: true, force: true });
     }
   },

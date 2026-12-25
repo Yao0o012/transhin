@@ -7,7 +7,11 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   vite: () => ({ plugins: [tailwindcss()], build: { modulePreload: false } }),
-  manifest: { name: 'Transhin' },
+  manifest: {
+    name: 'Transhin',
+    permissions: ['storage'],
+    optional_host_permissions: ['https://*/*'],
+  },
   hooks: {
     'build:publicAssets'({ config }, files) {
       const svg = readFileSync('assets/mark.svg');

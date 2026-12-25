@@ -1,25 +1,9 @@
 import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Brand } from '../../ui/Brand';
-import languages from '../../assets/languages.svg';
+import { Models } from '../../ui/Models';
 import { PreferencesProvider, usePreferences } from '../../ui/preferences';
 import '../../ui/styles.css';
-
-function Models() {
-  const { t } = usePreferences();
-  return (
-    <div className="panel px-8 py-10 text-center">
-      <img className="mx-auto" src={languages} width="224" height="108" alt="" />
-      <h2 className="mt-3 text-lg font-semibold">{t('No models configured', '尚未配置模型')}</h2>
-      <p className="mx-auto mt-2 max-w-sm leading-relaxed text-muted">
-        {t(
-          'To connect a model, you’ll need its service URL, model ID and an API key if your provider requires one.',
-          '准备好服务地址和模型 ID。如果服务商要求身份验证，还需要 API 密钥。',
-        )}
-      </p>
-    </div>
-  );
-}
 
 function Privacy() {
   const { t } = usePreferences();
