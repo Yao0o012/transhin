@@ -18,7 +18,7 @@ function publicCatalog({ profiles, defaultId }: StoredModels): Catalog {
 }
 
 async function save(draft: Draft) {
-  const { profiles } = await loadModels();
+  const { profiles, defaultId } = await loadModels();
   const previous = profiles.find(item => item.id === draft.id);
   if (draft.id && !previous) return;
   const baseUrl = normalizeBaseUrl(draft.baseUrl);
@@ -30,7 +30,23 @@ async function save(draft: Draft) {
 
   const id = previous?.id ?? crypto.randomUUID();
   const profile = { id, provider: draft.provider, name, baseUrl, modelId, apiKey };
-  const next = { profiles: [profile], defaultId: id };
+  return persist({
+    profiles: previous ? profiles.map(item => item.id === id ? profile : item) : [...profiles, profile],
+    defaultId: profiles.length ? defaultId : id,
+  });
+}
+
+async function update(type: 'model.default' | 'model.delete', id: string) {
+  const { profiles, defaultId } = await loadModels();
+  if (!profiles.some(profile => profile.id === id)) return;
+  if (type === 'model.default') return persist({ profiles, defaultId: id });
+  return persist({
+    profiles: profiles.filter(profile => profile.id !== id),
+    defaultId: id === defaultId ? undefined : defaultId,
+  });
+}
+
+async function persist(next: StoredModels) {
   await chrome.storage.local.set({ models: next });
   return publicCatalog(next);
 }
@@ -60,5 +76,8 @@ export async function handleModels(message: ModelRequest | { type: 'model.test';
     return publicCatalog(await loadModels());
   }
   if (options && message.type === 'model.test') return probe(message.profile);
+  if (options && (message.type === 'model.default' || message.type === 'model.delete')) {
+    return update(message.type, message.id);
+  }
   if (options && message.type === 'model.save') return save(message.draft);
 }

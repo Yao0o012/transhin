@@ -17,7 +17,16 @@ function Popup() {
       </header>
       {error && <p role="alert" className="p-5">{t('Unable to load models.', '模型加载失败。')}</p>}
       {profile && <ReadingPanel profile={profile} />}
-      {catalog && !profile && <main className="bg-linear-to-b from-tint/60 to-surface px-6 pt-4 pb-6 text-center">
+      {catalog && catalog.profiles.length > 0 && !profile && <main className="p-5">
+        <h1 className="text-lg font-semibold">{t('Choose a default model', '请选择默认模型')}</h1>
+        <p className="mt-2 leading-relaxed text-muted">
+          {t('Select a saved model in Settings to start translating.', '请先在设置中将一项已保存的模型设为默认模型。')}
+        </p>
+        <button className="primary mt-5 w-full" onClick={() => chrome.runtime.openOptionsPage()}>
+          {t('Settings', '设置')}
+        </button>
+      </main>}
+      {catalog?.profiles.length === 0 && <main className="bg-linear-to-b from-tint/60 to-surface px-6 pt-4 pb-6 text-center">
         <img className="mx-auto" src={languages} width="224" height="108" alt="" />
         <h1 className="mt-2 text-xl font-bold tracking-tight">{t('Read in two languages', '双语对照阅读')}</h1>
         <p className="mt-2 leading-relaxed text-muted">
