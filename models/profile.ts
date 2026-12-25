@@ -10,12 +10,17 @@ export type Draft = {
 export type Profile = Omit<Required<Draft>, 'apiKey'> & { hasKey: boolean };
 export type Catalog = { profiles: Profile[]; defaultId?: string };
 
+export function isLoopback({ hostname }: URL) {
+  return hostname === 'localhost' || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
 export function normalizeBaseUrl(raw: string) {
   const text = raw.trim();
-  if (!/^https:\/\/[^/]/i.test(text) || /[\\?#\s]/.test(text)) return;
+  if (!/^https?:\/\/[^/]/i.test(text) || /[\\?#\s]/.test(text)) return;
   try {
     const url = new URL(text);
     if (url.username || url.password || url.hostname.includes('*')) return;
+    if (url.protocol === 'http:' && !isLoopback(url)) return;
     return url.href.replace(/\/+$/, '');
   } catch {
     return;

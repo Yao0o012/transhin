@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { normalizeBaseUrl, requestCatalog, testTranslation, type Catalog, type Draft, type ProbeResult, type Profile } from '../models/profile';
+import { isLoopback, normalizeBaseUrl, requestCatalog, testTranslation, type Catalog, type Draft, type ProbeResult, type Profile } from '../models/profile';
 import { useModels } from './useModels';
 import { usePreferences } from './preferences';
 
@@ -152,7 +152,9 @@ function ModelEditor({ profile, saved, onSave }: {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [baseUrl, setBaseUrl] = useState(profile?.baseUrl ?? '');
-  const changed = profile && normalizeBaseUrl(baseUrl) !== profile.baseUrl;
+  const normalized = normalizeBaseUrl(baseUrl);
+  const local = normalized && isLoopback(new URL(normalized));
+  const changed = profile && normalized !== profile.baseUrl;
   const keepKey = profile?.hasKey && !changed;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -188,8 +190,11 @@ function ModelEditor({ profile, saved, onSave }: {
           <div className="sm:col-span-2">
             <label className="font-medium">{t('API key', 'API 密钥')}
               <input className={field} name="apiKey" key={baseUrl} type="password" autoComplete="new-password"
-                placeholder={keepKey ? '••••••••••••' : ''} required={!keepKey} />
+                placeholder={keepKey ? '••••••••••••' : ''} required={!keepKey && !local} />
             </label>
+            {local && !keepKey && <p className="mt-2 text-xs leading-relaxed text-muted">
+              {t('Optional for local services that allow access without a key.', '本机服务允许免密访问时可留空。')}
+            </p>}
             {changed && <p className="mt-2 text-accent">
               {t('Enter the key again to use it at this address.', '服务地址已更改，请重新输入密钥。')}
             </p>}

@@ -10,7 +10,7 @@ export default defineConfig({
   manifest: {
     name: 'Transhin',
     permissions: ['storage'],
-    optional_host_permissions: ['https://*/*'],
+    optional_host_permissions: ['https://*/*', 'http://*/*'],
   },
   hooks: {
     'build:publicAssets'({ config }, files) {

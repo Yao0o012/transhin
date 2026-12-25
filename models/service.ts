@@ -1,5 +1,5 @@
 import { chat, ModelError } from './transport';
-import { normalizeBaseUrl, type Catalog, type Draft, type ModelRequest, type ProbeResult, type Profile } from './profile';
+import { isLoopback, normalizeBaseUrl, type Catalog, type Draft, type ModelRequest, type ProbeResult, type Profile } from './profile';
 
 export type StoredProfile = Required<Draft>;
 type StoredModels = { profiles: StoredProfile[]; defaultId?: string };
@@ -23,10 +23,11 @@ async function save(draft: Draft) {
   if (draft.id && !previous) return;
   const baseUrl = normalizeBaseUrl(draft.baseUrl);
   const keepKey = previous?.baseUrl === baseUrl && previous?.provider === draft.provider;
-  const apiKey = draft.apiKey.trim() || (keepKey && previous?.apiKey);
+  const apiKey = draft.apiKey.trim() || (keepKey ? previous.apiKey : '');
   const name = draft.name.trim();
   const modelId = draft.modelId.trim();
-  if (draft.provider !== 'custom' || !baseUrl || !name || !modelId || !apiKey || /\s/.test(apiKey)) return;
+  if (draft.provider !== 'custom' || !baseUrl || !name || !modelId || /\s/.test(apiKey)) return;
+  if (!apiKey && !isLoopback(new URL(baseUrl))) return;
 
   const id = previous?.id ?? crypto.randomUUID();
   const profile = { id, provider: draft.provider, name, baseUrl, modelId, apiKey };
