@@ -12,4 +12,4 @@ export type InterfaceLanguage = 'en' | 'zh-CN';
 export type PageCommand =
   | { type: 'start'; selection: Selection; language: InterfaceLanguage }
   | { type: 'status' | 'restore' };
-export type PageStatus = { active: boolean };
+export type PageStatus = { active: boolean; empty?: boolean };

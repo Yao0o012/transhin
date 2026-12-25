@@ -1,9 +1,12 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 
+import { targets } from '../translation/targets';
+
 function readPreferences() {
   const language = localStorage.getItem('interfaceLanguage');
   const theme = localStorage.getItem('theme');
   return {
+    target: localStorage.getItem('target')?.trim() || targets[0].name,
     theme: theme === 'light' || theme === 'dark' ? theme : 'system',
     interfaceLanguage: language === 'en' || language === 'zh-CN' ? language : 'browser',
     browserLanguage: navigator.language,
@@ -11,7 +14,7 @@ function readPreferences() {
 }
 
 function usePagePreferences() {
-  const [{ theme, interfaceLanguage, browserLanguage }, refresh] = useState(readPreferences);
+  const [{ target, theme, interfaceLanguage, browserLanguage }, refresh] = useState(readPreferences);
   useEffect(() => {
     const update = () => refresh(readPreferences());
     window.addEventListener('storage', update);
@@ -34,7 +37,8 @@ function usePagePreferences() {
     t: (en: string, zh: string) => language === 'zh-CN' ? zh : en,
     interfaceLanguage,
     theme,
-    setPreference(key: 'interfaceLanguage' | 'theme', value: string) {
+    target,
+    setPreference(key: 'interfaceLanguage' | 'theme' | 'target', value: string) {
       localStorage.setItem(key, value);
       refresh(readPreferences());
     },

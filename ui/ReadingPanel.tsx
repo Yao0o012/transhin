@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { requestAccess, type Profile } from '../models/profile';
 import type { PageCommand, PageStatus } from '../translation/protocol';
+import { targetLabel } from './TargetLanguage';
 import { usePreferences } from './preferences';
 
 function send(tabId: number, command: PageCommand, documentId?: string): Promise<PageStatus> {
@@ -8,7 +9,7 @@ function send(tabId: number, command: PageCommand, documentId?: string): Promise
 }
 
 export function ReadingPanel({ profile }: { profile: Profile }) {
-  const { t, language } = usePreferences();
+  const { t, target, language } = usePreferences();
   const host = new URL(profile.baseUrl).host;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<'page' | 'permission'>();
@@ -45,8 +46,10 @@ export function ReadingPanel({ profile }: { profile: Profile }) {
       const documentId = frames[0]?.documentId;
       if (!documentId) throw new Error();
       const { id, baseUrl, modelId } = profile;
-      const selection = { model: { id, baseUrl, modelId }, target: 'Simplified Chinese' };
-      setStatus(await send(tabId, { type: 'start', selection, language }, documentId));
+      const selection = { model: { id, baseUrl, modelId }, target };
+      const result = await send(tabId, { type: 'start', selection, language }, documentId);
+      if (!result.active && !result.empty) setError('page');
+      setStatus(result);
     } catch {
       setError('page');
     } finally {
@@ -75,14 +78,17 @@ export function ReadingPanel({ profile }: { profile: Profile }) {
     </div>
     <p className="mt-1 text-lg font-semibold wrap-anywhere">{profile.name}</p>
     <p className="text-xs text-muted wrap-anywhere">{profile.baseUrl}</p>
-    <div className="my-4 flex items-center justify-between rounded-xl bg-tint px-3 py-3 text-[13px] font-medium">
-      <span>{t('Auto-detect', '自动识别')}</span>
+    <div className="my-4 flex items-center justify-between gap-2 rounded-xl bg-tint px-3 py-3 text-[13px] font-medium">
+      <span className="shrink-0">{t('Auto-detect', '自动识别')}</span>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" className="text-accent"
         stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M4 12h15m-6-6 6 6-6 6" />
       </svg>
-      <span>{t('Simplified Chinese', '简体中文')}</span>
+      <span className="text-right wrap-anywhere">{targetLabel(target, t)}</span>
     </div>
+    {status?.empty && !pending && !error && <p role="status" className="mb-3 text-sm text-muted">
+      {t('No text needs translation.', '没有需要翻译的内容。')}
+    </p>}
     {error && <p role="alert" className="mb-3 text-sm">{error === 'page'
       ? t('Cannot access this page. Open a regular webpage and allow Transhin to read it.',
         '无法访问此页面。请打开普通网页并允许 Transhin 读取当前页面。')

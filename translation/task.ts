@@ -1,4 +1,5 @@
 import { isCurrent, readDocument, render, type ReadingUnit } from './document';
+import { filterUnits } from './language';
 import { showFailure } from './failure';
 import type { InterfaceLanguage, Selection, TranslationReply, TranslationRequest } from './protocol';
 
@@ -28,9 +29,13 @@ export class ReadingTask {
 
   constructor(private language: InterfaceLanguage) {}
 
-  run(selection: Selection) {
-    this.queue = readDocument();
-    return this.drain(selection);
+  // Acknowledge startup after local filtering, without waiting for the first model response.
+  async run(selection: Selection) {
+    const units = await filterUnits(readDocument(), selection.target);
+    if (!units.length || this.controller.signal.aborted) return false;
+    this.queue = units;
+    void this.drain(selection);
+    return true;
   }
 
   private async drain(selection: Selection) {
