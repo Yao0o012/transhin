@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'wxt';
@@ -15,6 +15,11 @@ export default defineConfig({
   },
   hooks: {
     'build:publicAssets'({ config }, files) {
+      files.push(
+        { absoluteSrc: resolve('LICENSE'), relativeDest: 'LICENSE' },
+        { absoluteSrc: resolve('node_modules/react/LICENSE'), relativeDest: 'react-react-dom-scheduler-license.txt' },
+        { absoluteSrc: resolve('node_modules/tailwindcss/LICENSE'), relativeDest: 'tailwindcss-license.txt' },
+      );
       const svg = readFileSync('assets/mark.svg');
       for (const value of [16, 24, 32, 48, 128]) {
         const absoluteSrc = join(config.wxtDir, `icon-${value}.png`);
