@@ -88,7 +88,7 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
 
   return (
     <section className="panel mt-5 space-y-3 p-6 sm:p-7">
-      <h2 className="text-base font-semibold">{t('Sample translation', '试译示例')}</h2>
+      <h2 className="text-base font-semibold wrap-anywhere">{t('Sample translation', '试译示例')} · {profile.name}</h2>
       <p className="leading-relaxed text-muted">
         {t('Send “Good morning.” to the saved service below. Your provider may charge for this request.',
           '将示例 “Good morning.” 发往以下已保存的服务。本次试译可能产生费用。')}
@@ -109,14 +109,98 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
 export function Models() {
   const { t } = usePreferences();
   const { catalog, setCatalog, error } = useModels();
+  const [selected, setSelected] = useState<string | null>();
+  const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   if (error) return <p role="alert">{t('Unable to load models. Reopen settings.', '模型加载失败，请重新打开设置。')}</p>;
   if (!catalog) return null;
-  const profile = catalog.profiles[0];
-  return <ModelEditor key={revision} profile={profile} saved={revision > 0} onSave={value => {
+  const activeId = selected === undefined ? catalog.defaultId : selected;
+  const profile = catalog.profiles.find(item => item.id === activeId);
+
+  function edit(id: string | null) {
+    if (id === activeId) return;
+    setSelected(id);
+    setRevision(0);
+  }
+
+  async function update(type: 'model.default' | 'model.delete', item: Profile) {
+    if (type === 'model.delete' && !window.confirm(t(
+      `Delete “${item.name}” and its saved credentials?`,
+      `删除「${item.name}」及其保存的凭据？`,
+    ))) return;
+    const next = await requestCatalog({ type, id: item.id });
+    setFailed(!next);
+    if (next) {
+      if (type === 'model.delete' && item.id === activeId) {
+        setSelected(undefined);
+        setRevision(0);
+      } else {
+        setSelected(activeId);
+      }
+      setCatalog(next);
+    }
+  }
+
+  function saved(value: Catalog) {
     setCatalog(value);
+    setSelected(profile?.id ?? value.profiles.at(-1)?.id);
     setRevision(revision + 1);
-  }} />;
+  }
+
+  return (
+    <>
+      {catalog.profiles.length > 0 && <section className="panel mb-5 p-4">
+        <div className="mb-3 flex items-center justify-between gap-3 pl-3">
+          <h2 className="font-semibold">{t('Saved models', '已保存的模型')}</h2>
+          <button className="flex items-center gap-1.5 rounded-lg px-3 py-2 font-semibold text-accent hover:bg-tint"
+            onClick={() => edit(null)}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none"
+              stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M8 2v12 M2 8h12" /></svg>
+            {t('Add model', '新增模型')}
+          </button>
+        </div>
+        {!catalog.defaultId && <p role="status" className="mb-3 rounded-lg bg-tint px-3 py-2.5 font-medium text-accent">
+          {t('Choose a default model', '请选择默认模型')}
+        </p>}
+        <ul className="space-y-1">
+          {catalog.profiles.map(item => (
+            <li key={item.id} className="flex items-center gap-1">
+              <button aria-pressed={item.id === activeId} aria-label={t(`Edit ${item.name}`, `编辑 ${item.name}`)}
+                onClick={() => edit(item.id)}
+                className="grid min-w-0 flex-1 gap-1 rounded-xl px-3 py-2.5 text-left hover:bg-canvas aria-pressed:bg-tint aria-pressed:text-accent">
+                <span className="truncate font-semibold">{item.name}</span>
+                <span className="truncate text-xs text-muted">{item.modelId} · {new URL(item.baseUrl).host}</span>
+              </button>
+              {item.id === catalog.defaultId
+                ? <span className="flex w-28 items-center justify-center gap-1.5 text-xs font-semibold text-accent">
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none"
+                      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M2 7l3 3 7-7" />
+                    </svg>
+                    {t('Default', '默认模型')}
+                  </span>
+                : <button className="w-28 rounded-lg py-2.5 text-xs font-semibold text-muted hover:bg-tint hover:text-accent"
+                    aria-label={t(`Set ${item.name} as default`, `将 ${item.name} 设为默认模型`)}
+                    onClick={() => update('model.default', item)}>
+                    {t('Set as default', '设为默认')}
+                  </button>}
+              <button className="rounded-lg p-2.5 text-muted hover:bg-tint hover:text-accent"
+                title={t(`Delete ${item.name}`, `删除 ${item.name}`)}
+                onClick={() => update('model.delete', item)}>
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7" />
+                </svg>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {failed && <p role="alert">{t('Could not update models. Reopen settings.', '模型更新失败，请重新打开设置。')}</p>}
+      </section>}
+      {(profile || !catalog.profiles.length || selected === null) &&
+        <ModelEditor key={`${profile?.id}:${revision}`} profile={profile} saved={revision > 0} onSave={saved} />}
+    </>
+  );
 }
 
 function ModelEditor({ profile, saved, onSave }: {
