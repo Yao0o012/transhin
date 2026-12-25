@@ -8,7 +8,8 @@ export type Paragraph = { id: string; text: string };
 export type TranslationRequest = Selection & { paragraphs: Paragraph[] };
 export type TranslationReply = { translations: Paragraph[] } | { error: QueryError };
 
+export type InterfaceLanguage = 'en' | 'zh-CN';
 export type PageCommand =
-  | { type: 'start'; selection: Selection }
+  | { type: 'start'; selection: Selection; language: InterfaceLanguage }
   | { type: 'status' | 'restore' };
 export type PageStatus = { active: boolean };

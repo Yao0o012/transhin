@@ -16,7 +16,7 @@ export default defineUnlistedScript(() => {
   chrome.runtime.onMessage.addListener((message: PageCommand, sender, reply) => {
     if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
     if (message.type === 'start' && !task) {
-      task = new ReadingTask();
+      task = new ReadingTask(message.language);
       void task.run(message.selection);
     }
     if (message.type === 'restore') restore();
