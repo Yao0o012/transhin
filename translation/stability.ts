@@ -29,7 +29,7 @@ export function samePosition(position: ReturnType<typeof positionOf>, unit: Read
 }
 
 export function sameText(a: ReadingUnit, b: ReadingUnit) {
-  return a.text === b.text && a.code.length === b.code.length
+  return a.text === b.text && a.breaks?.join() === b.breaks?.join() && a.code.length === b.code.length
     && a.code.every((literal, index) => literal === b.code[index]);
 }
 

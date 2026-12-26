@@ -74,6 +74,10 @@ export function Glossary() {
   return <div className="space-y-5">
     <p className="text-muted">{t('Your glossary stays in this Chrome profile. Translations are filled in locally.',
       '术语表保存在当前 Chrome 个人资料中。指定译法在本机填回。')}</p>
+    <p className="text-muted">{t(
+      'Matching is case-sensitive. Latin letters, digits and underscores form a word, so “port” skips “portal”. At each position, the longest match wins, such as “port number” over “port”.',
+      '匹配区分大小写。拉丁字母、数字和下划线组成的词不能拆开，例如 port 不匹配 portal。从左到右匹配，同一起点取最长词条，例如 port number 优先于 port。',
+    )}</p>
     <div className="flex flex-wrap items-end gap-3">
       <label className="min-w-0 flex-1">{t('Search terms and translations', '搜索原词或指定译法')}
         <input type="search" className={field} value={query} onChange={event => setQuery(event.target.value)} />
