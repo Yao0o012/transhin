@@ -24,6 +24,7 @@ flowchart LR
 | [工具栏面板](../entrypoints/popup/main.tsx) | [页面选择](../ui/ReadingPanel.tsx)、[任务控制](../ui/TaskControls.tsx) | React 根据当前标签页建立文档连接。打开面板可以安装监听器，只有显式启动才提取正文。面板关闭不销毁任务。 |
 | [独立设置页](../entrypoints/options/main.tsx) | [模型编辑器](../ui/Models.tsx)、[偏好](../ui/preferences.tsx) | 持久配置、获取列表与固定短句试译彼此独立。切换语言或外观不改变网页。 |
 | [内容脚本](../entrypoints/reader.ts) | [任务](../translation/task.ts)、[阅读单元](../translation/document.ts) | 当前文档持有页面选择、任务、队列和插入节点。重复注入用同一隔离环境中的标记避免重复注册。 |
+| [整页快捷键](../translation/commands.ts) | [文档连接](../translation/reader.ts)、[页面选择](../ui/ReadingPanel.tsx) | 自 v0.2.0 起，Chrome 命令使用触发时的活动标签页。已有任务直接恢复。新任务需有可确认的偏好、有效模型及服务访问权，缺失时通过面板引导修复，不重放。 |
 | [后台入口](../entrypoints/background.ts) | [模型目录](../models/service.ts)、[翻译请求](../translation/service.ts)、[传输](../models/transport.ts) | 校验发送方，按模型配置找到凭据和请求地址。标签页激活时只唤醒已有脚本。 |
 
 构建使用 Manifest V3、WXT、TypeScript、React 与 Tailwind CSS。网页部分用原生 DOM。[WXT 配置](../wxt.config.ts)定义权限、图标生成和打包许可。[工程配置](../package.json)定义 Node.js、pnpm 和可执行命令。
@@ -35,7 +36,7 @@ flowchart LR
 | 通道 | 方向与用途 | 收到消息后 |
 | --- | --- | --- |
 | `model.*` | 面板或设置页 → 后台，单次消息 | 两者可 `model.read`。仅设置页可 `save`、`delete`、`default`、`list`、`test`。后台检查扩展 ID、页面地址和主框架。 |
-| `status`、`choose`、`start`、`retranslate`、`restore` | 面板 → 当前文档 | 注入 `reader.js` 后保存 `tabId + documentId`。自 v0.2.0 起，`status` 还返回文档内的文章编号 `articleId`。后续命令携带此编号，避免服务授权期间换文章后误发。 |
+| `status`、`choose`、`start`、`retranslate`、`restore` | 面板或后台 → 当前文档 | 核对活动标签页的顶层文档，按 `tabId + documentId` 注入 `reader.js` 并发送后续命令。自 v0.2.0 起，`status` 还返回文档内的文章编号 `articleId`。后续命令携带此编号，避免服务授权期间换文章后误发。 |
 | `progress:<articleId>` | 面板 ↔ 当前文章，面板存活期间的连接 | 重开面板时立即发布现有任务进度。反向传递 `pause`、`resume`、`cancel`。换文章时断开旧连接，仍打开的面板重新读取状态。 |
 | `translation` | 内容脚本 ↔ 后台，每次请求新建一个连接 | 要求同扩展、HTTP(S) 顶层文档和有效标签页。后台按配置版本、权限、限流和激活状态决定能否派发。断开连接触发中止。 |
 | `activate` | 后台 → 被激活的标签页主框架 | 和文档可见性变化一起唤醒队列，仍尊重手动暂停和取消。 |
