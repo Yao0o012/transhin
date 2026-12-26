@@ -198,7 +198,13 @@ export function createSelectionReader(choice: () => PageChoice) {
     });
   }
 
-  document.addEventListener('selectionchange', update);
-  update();
-  return { translate, close, stopAccount, revoke };
+  function enable() {
+    document.addEventListener('selectionchange', update);
+    update();
+  }
+  function disable() {
+    document.removeEventListener('selectionchange', update);
+    close();
+  }
+  return { translate, close, stopAccount, revoke, enable, disable };
 }

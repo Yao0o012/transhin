@@ -199,3 +199,35 @@ test('B10 · crossing origins loses temporary page access and requires a fresh i
   await expect(article.getByRole('dialog')).toContainText('Result: Second source.');
   expect(sent).toEqual(['First source.', 'Second source.']);
 });
+
+test('B10 · blocking the site stops the existing reader in the same document', async ({ extension }) => {
+  // Chromium exposes site-wide blocking in the experimental extension menu.
+  const flags = extension.context.pages()[0]!;
+  await flags.goto('chrome://flags/#extensions-menu-access-control');
+  await flags.locator('#extensions-menu-access-control select').first().selectOption({ label: 'Enabled' });
+  await extension.restart();
+  const article = await selectionArticle(extension, '<main><p>Visible before blocking.</p></main>');
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    sent.push(text);
+    return { id, text: 'Received.' };
+  }));
+  await extension.shortcut('Y');
+  await expect(article.getByText('Received.')).toBeVisible();
+  const original = await article.evaluate(() => performance.timeOrigin);
+  const sites = await extension.context.newPage();
+  await sites.goto('chrome://extensions/sitePermissions');
+  const add = sites.getByRole('button', { name: /^(添加|Add)$/ });
+  await add.first().click();
+  await sites.getByRole('textbox').fill('https://reader.test');
+  await add.last().click();
+  await expect(sites.getByText('https://reader.test')).toBeVisible();
+  await article.bringToFront();
+  await article.locator('main').evaluate(main => main.insertAdjacentHTML('beforeend', '<p>Private text.</p>'));
+  await article.waitForTimeout(1800);
+  await article.locator('p').last().selectText();
+  await article.waitForTimeout(250);
+  expect(await article.evaluate(() => performance.timeOrigin)).toBe(original);
+  expect(sent).toEqual(['Visible before blocking.']);
+  await expect(selectionButton(article)).toHaveCount(0);
+});

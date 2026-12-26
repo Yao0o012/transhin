@@ -1,6 +1,6 @@
 import { showCommandPanel, togglePage, translateSelection } from '../translation/commands';
 import { resolveSelection } from '../selection/settings';
-import { handleTranslation, isReader } from '../translation/service';
+import { handleTranslation, hasPageAccess, isReader } from '../translation/service';
 import { handleModels } from '../models/service';
 import { loadPreferences } from '../preferences';
 
@@ -48,6 +48,10 @@ export default defineBackground(() => {
     void chrome.tabs.sendMessage(tabId, { type: 'activate' }, { frameId: 0 }).catch(() => {});
   });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message?.type === 'page.access' && isReader(sender)) {
+      hasPageAccess(sender).then(reply);
+      return true;
+    }
     if (message?.type === 'selection.settings' && isReader(sender)) {
       resolveSelection(message.choice).then(reply, () => reply(null));
       return true;

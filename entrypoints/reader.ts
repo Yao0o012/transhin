@@ -27,6 +27,7 @@ export default defineUnlistedScript(() => {
 
   let choice: PageChoice = {};
   let articleId = 0;
+  let blocked = true;
   const selection = createSelectionReader(() => choice);
   let task: ReadingTask | undefined;
   let popup: chrome.runtime.Port | undefined;
@@ -74,6 +75,12 @@ export default defineUnlistedScript(() => {
     popup?.disconnect();
     popup = undefined;
   }
+  function blockPage() {
+    if (blocked) return;
+    blocked = true;
+    selection.disable();
+    leaveArticle();
+  }
   window.addEventListener('pagehide', leaveArticle);
   // Committed same-document navigations include pushState and replaceState.
   let article = articleURL();
@@ -87,13 +94,20 @@ export default defineUnlistedScript(() => {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) task?.activate();
   });
-  chrome.runtime.onMessage.addListener((message: PageCommand | AccountStop | { type: 'access.removed'; origins: string[] } | { type: 'activate' }, sender, reply) => {
+  chrome.runtime.onMessage.addListener((message: PageCommand | AccountStop | { type: 'access.removed'; origins: string[] } | { type: 'activate' } | { type: 'page.blocked' }, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
-    if (message.type === 'activate') {
-      task?.activate();
+    const background = sender.url === chrome.runtime.getURL('background.js');
+    if (message.type === 'page.blocked' || message.type === 'activate') {
+      if (!background || blocked) return;
+      if (message.type === 'page.blocked') return blockPage();
+      const current = articleId;
+      void chrome.runtime.sendMessage({ type: 'page.access' }).then(allowed => {
+        if (current !== articleId) return;
+        if (allowed) task?.activate();
+        else blockPage();
+      });
       return;
     }
-    const background = sender.url === chrome.runtime.getURL('background.js');
     if (message.type === 'access.removed') {
       if (!background) return;
       selection.revoke(message.origins);
@@ -111,6 +125,12 @@ export default defineUnlistedScript(() => {
       return;
     }
     if (!background && sender.url !== chrome.runtime.getURL('popup.html')) return;
+    // Only an explicit invocation that passed connectReader can re-enable this page.
+    if (blocked) {
+      if (message.type !== 'status') return;
+      blocked = false;
+      selection.enable();
+    }
     // A permission prompt can outlive the article even when documentId is unchanged.
     if (message.type === 'status' || message.articleId !== articleId) {
       reply(status());

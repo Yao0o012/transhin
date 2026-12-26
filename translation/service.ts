@@ -19,7 +19,18 @@ type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: numb
 
 class InactiveTab extends Error {}
 
-async function translate(input: DispatchRequest, tabId: number, signal: AbortSignal): Promise<TranslationReply> {
+// A content script may survive Chrome blocking the site. Ask Chrome about
+// this exact top-level document, without reading any text or injecting a reader.
+export async function hasPageAccess(sender: Reader) {
+  const { documentId, tab: { id: tabId } } = sender;
+  const [frame] = await chrome.scripting.executeScript({
+    target: { tabId, documentIds: [documentId] }, func: () => true,
+  }).catch(() => []);
+  return frame?.documentId === documentId && frame.frameId === 0 && frame.result === true;
+}
+
+async function translate(input: DispatchRequest, sender: Reader, signal: AbortSignal): Promise<TranslationReply> {
+  const tabId = sender.tab.id;
   const { model, target, retries } = input;
   if (![0, 1, 2].includes(retries)) return { error: 'invalid' };
   const { profiles } = await loadModels();
@@ -35,6 +46,10 @@ async function translate(input: DispatchRequest, tabId: number, signal: AbortSig
     signal,
     async beforeSend() {
       // The connection's sender is a snapshot taken before storage and permission checks.
+      if (!await hasPageAccess(sender)) {
+        await chrome.tabs.sendMessage(tabId, { type: 'page.blocked' }, { documentId: sender.documentId }).catch(() => {});
+        throw new Error('Cannot access page');
+      }
       if (!(await chrome.tabs.get(tabId)).active) throw new InactiveTab();
     },
   }).catch(async error => {
@@ -65,12 +80,11 @@ export function handleTranslation(port: chrome.runtime.Port) {
     return;
   }
   // The port belongs to one request. Closing the document releases the connection.
-  const tabId = sender.tab.id;
   const controller = new AbortController();
   port.onDisconnect.addListener(() => controller.abort());
   const receive = (input: DispatchRequest) => {
     port.onMessage.removeListener(receive);
-    translate(input, tabId, controller.signal)
+    translate(input, sender, controller.signal)
       .catch((error): TranslationReply => {
         if (error instanceof InactiveTab) return { inactive: true };
         if (error instanceof ModelError) return { error: error.code, retryAt: error.retryAt };
