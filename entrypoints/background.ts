@@ -1,11 +1,38 @@
-import { showCommandPanel, togglePage } from '../translation/commands';
+import { showCommandPanel, togglePage, translateSelection } from '../translation/commands';
 import { resolveSelection } from '../selection/settings';
 import { handleTranslation, isReader } from '../translation/service';
 import { handleModels } from '../models/service';
+import { loadPreferences } from '../preferences';
+
+const menuId = 'translate-selection';
+
+async function menuTitle() {
+  const preferences = await loadPreferences();
+  const language = preferences?.language ?? navigator.language;
+  return /^zh(?:-|$)/i.test(language) ? '翻译选中文本' : 'Translate selected text';
+}
 
 export default defineBackground(() => {
+  // Chrome persists the item across service worker restarts.
+  chrome.runtime.onInstalled.addListener(async () => {
+    await chrome.contextMenus.removeAll();
+    chrome.contextMenus.create({ id: menuId, contexts: ['selection'], title: await menuTitle() });
+  });
+  async function refreshMenu() {
+    await chrome.contextMenus.update(menuId, { title: await menuTitle() });
+  }
+  chrome.runtime.onStartup.addListener(refreshMenu);
+  chrome.storage.local.onChanged.addListener(changes => {
+    if (changes.interfaceLanguage) void refreshMenu();
+  });
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId !== menuId || info.frameId || info.editable || !info.selectionText?.trim()) return;
+    if (info.pageUrl && tab?.url && info.pageUrl !== tab.url) return;
+    void translateSelection(tab, info.selectionText).catch(() => showCommandPanel(tab));
+  });
   chrome.commands.onCommand.addListener((command, tab) => {
     if (command === 'toggle-page') void togglePage(tab).catch(() => showCommandPanel(tab));
+    if (command === 'translate-selection') void translateSelection(tab).catch(() => showCommandPanel(tab));
   });
   chrome.runtime.onConnect.addListener(handleTranslation);
   chrome.tabs.onActivated.addListener(({ tabId }) => {

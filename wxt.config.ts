@@ -14,8 +14,12 @@ export default defineConfig({
         suggested_key: { default: 'Ctrl+Shift+Y', mac: 'Command+Shift+Y' },
         description: 'Translate this page or restore original',
       },
+      'translate-selection': {
+        suggested_key: { default: 'Ctrl+Shift+U', mac: 'Command+Shift+U' },
+        description: 'Translate selected text',
+      },
     },
-    permissions: ['storage', 'activeTab', 'scripting'],
+    permissions: ['storage', 'activeTab', 'scripting', 'contextMenus'],
     // Chrome match patterns cannot express 127.0.0.0/8. Only request HTTP for a single validated loopback host.
     optional_host_permissions: ['https://*/*', 'http://*/*'],
   },

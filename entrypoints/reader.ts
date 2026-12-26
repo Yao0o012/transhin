@@ -98,6 +98,7 @@ export default defineUnlistedScript(() => {
       reply(status());
       return;
     }
+    if (message.type === 'translate-selection' && background) selection.translate(message.menuText);
     if (message.type === 'choose') choice = message.choice;
     if (message.type === 'retranslate' && task && !sameSelection(task.selection, message.selection)) {
       restore();

@@ -3,6 +3,11 @@ import { loadModels } from '../models/service';
 import { loadPreferences } from '../preferences';
 import { connectReader, send } from './reader';
 
+export async function translateSelection(tab: chrome.tabs.Tab | undefined, menuText?: string) {
+  const { address, status } = await connectReader(tab);
+  await send(address, { type: 'translate-selection', articleId: status.articleId, menuText });
+}
+
 export async function togglePage(tab: chrome.tabs.Tab | undefined) {
   const { address, status } = await connectReader(tab);
   // Restoration must remain available after a model is changed, removed or revoked.
