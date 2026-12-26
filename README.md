@@ -69,7 +69,7 @@
 
 服务只报告总数时列为「未拆分」。缺少可靠数字时，输入和输出分别标出已计入的本机估算量。未收到输出文本和用量时按发送前的预估计入，可能偏高。实际费用以服务账单为准。同一篇中恢复原文或更换模型，已用 Token 继续累计。换文章或刷新页面后，本页重新计数。
 
-**整页额度**　在「用量与性能」可分别修改或关闭单页和每日上限，默认 50,000 和 200,000 Token，包含输入和输出。关闭仍计量，重开按已用计算。面板分列已用和在途预留。额度不足时保留进度和译文，调整后请点「继续」重新核对剩余正文。已发请求的结算量可能超出上限。
+**整页额度**　在「用量与性能」可分别修改或关闭单页和每日上限，默认 50,000 和 200,000 Token，包含输入和输出。关闭仍计量，重开按已用计算。面板分列已用和在途预留。若其他请求暂时占用了所需额度，面板显示「等待用量结算」。结算后仍在活动标签页运行的任务会自动复核。已用额度导致暂停时，保留进度和译文，调整后请点「继续」重新核对剩余正文。已发请求的结算量可能超出上限。
 
 **划词和试译**　同篇文章的划词、整页翻译、重译和新增正文共用两项额度。试译只受每日额度限制。若剩余额度不足，浮窗或试译结果会提示受限范围。检查「用量与性能」后，请主动点「重试」或「测试翻译」。调整额度或恢复授权不会自动补发，也不会解除模型服务的限流或账户限制。
 
@@ -151,7 +151,7 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 
 A total without a breakdown appears as **Unsplit**. Input and output counts show how many tokens were estimated locally when reliable figures were missing. If neither the output text nor its count arrives, the estimate made before sending may be high. Check your provider's bill for actual charges. Restoring the original or switching models keeps the count for this article. Opening another article or refreshing the page starts a new page count.
 
-**Page translation limits**　Under **Usage and performance**, change or turn off either limit. The defaults are 50,000 tokens per page and 200,000 per day, including input and output. Usage still counts while a limit is off. The panel shows reserved tokens separately from usage. If a limit pauses translation, your progress and translations remain. After adjusting the limits, click **Resume** to recheck the remaining text. Actual usage can exceed the reserved amount and the limit.
+**Page translation limits**　Under **Usage and performance**, change or turn off either limit. The defaults are 50,000 tokens per page and 200,000 per day, including input and output. Usage still counts while a limit is off. The panel shows reserved tokens separately from usage. When other requests temporarily reserve the tokens a page needs, the panel shows **Waiting for token settlement**. Running tasks in active tabs check again automatically when those requests settle. If a limit pauses translation, your progress and translations remain. After adjusting the limits, click **Resume** to recheck the remaining text. Actual usage can exceed the reserved amount and the limit.
 
 **Selections and samples**　Selections, page translations, retranslations and new text in the same article share both limits. Samples only use the daily allowance. If a request would exceed a limit, the selection dialog or sample result tells you which one. Check **Usage and performance**, then click **Retry** or **Test translation**. Changing limits or restoring permissions won't resend a blocked request or lift provider restrictions.
 

@@ -89,8 +89,30 @@ async function snapshot(incognito: boolean, pending: Reservation[], article?: Ar
   return { page, today, limits };
 }
 
+// Subscribe under the usage lock so a release cannot race the refusal.
+// Wake only for a reservation that contributed to this page or day's shortfall.
+function waitForSettlement(blockers: Reservation[], signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    if (signal.aborted) return resolve();
+    function done() {
+      chrome.storage.session.onChanged.removeListener(changed);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    function changed({ usageReservations }: Record<string, chrome.storage.StorageChange>) {
+      if (!usageReservations) return;
+      const before: Reservation[] = Array.isArray(usageReservations.oldValue) ? usageReservations.oldValue : [];
+      const after: Reservation[] = Array.isArray(usageReservations.newValue) ? usageReservations.newValue : [];
+      if (blockers.some(({ id }) => before.some(item => item.id === id) && !after.some(item => item.id === id))) done();
+    }
+    chrome.storage.session.onChanged.addListener(changed);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
 export async function reserveUsage(
   address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
+  waitSignal?: AbortSignal,
 ) {
   const article = address === 'sample' ? undefined
     : { ...address, articleId: (await send(address, { type: 'status' })).articleId };
@@ -99,7 +121,13 @@ export async function reserveUsage(
     const pending = await reservations();
     const usage = await snapshot(incognito, pending, article);
     const limit = checkTokenLimits(usage.limits, usage, input + output);
-    if (limit) return { limit };
+    if (limit) {
+      if (!limit.temporary || !waitSignal) return { limit };
+      const date = day();
+      const blockers = pending.filter(entry => entry.incognito === incognito
+        && ((limit.today && entry.day === date) || (limit.page && article && entry.page === key(article))));
+      return { limit, settlement: waitForSettlement(blockers, waitSignal) };
+    }
     const entry = { id: crypto.randomUUID(), day: day(), page: article && key(article), incognito, amount: input + output };
     const changes: Record<string, unknown> = { usageReservations: [...pending, entry] };
     if (article && entry.page) changes[entry.page] = await pageUsage(article);

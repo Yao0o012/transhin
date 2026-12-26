@@ -24,6 +24,7 @@ type Work = {
 };
 type Flight = {
   claimed: Set<Work>;
+  waitingForSettlement?: boolean;
   join?: () => void;
 };
 type DispatchLimits = BatchLimits & { concurrency: { local: number; cloud: number } };
@@ -79,6 +80,7 @@ export class ReadingTask {
       limit: this.limit,
       stabilizing: this.stabilizing,
       waiting: this.nextRequest > Date.now(),
+      waitingForSettlement: [...this.flights].some(flight => flight.waitingForSettlement),
       issue: this.issue,
       total: this.total,
       completed,
@@ -328,7 +330,10 @@ export class ReadingTask {
       members.every((work, j) => work.cacheSlot?.key === key && work.cacheSlot.index === j) ? [i + 1] : []);
     const reply = await request({
       ...this.selection, paragraphs, missedGroups, manual: pending[0]!.manual,
-    }, signal, beforeSend, retries);
+    }, signal, beforeSend, retries, waiting => {
+      flight.waitingForSettlement = waiting;
+      this.publish();
+    });
     if (signal.aborted) return;
     if ('withdrawn' in reply) {
       this.rescan?.();

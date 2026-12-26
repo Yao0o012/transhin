@@ -183,7 +183,7 @@ async function translate(
     }
   }
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const value = await withTranslationSlot<string | TranslationReply>(profile, async queued => {
+  const value = await withTranslationSlot<string | TranslationReply | { settlement: Promise<void> }>(profile, async queued => {
     if (queued) {
       const current = await checkDispatch();
       if (!('tab' in current)) return current;
@@ -191,8 +191,8 @@ async function translate(
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
     }
-    const settle = await reserveUsage(address, sender.tab.incognito, messages);
-    if ('limit' in settle) return settle;
+    const settle = await reserveUsage(address, sender.tab.incognito, messages, lookup ? undefined : signal);
+    if ('limit' in settle) return settle.settlement ? { settlement: settle.settlement } : { limit: settle.limit };
     return chat(profile, messages, { signal, beforeSend, report: settle }).finally(() => settle()).catch(async error => {
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
@@ -203,7 +203,15 @@ async function translate(
     documentId: sender.documentId,
     prefetch: !('operation' in input) && !input.manual,
   });
-  if (typeof value !== 'string') return value;
+  if (typeof value !== 'string') {
+    if (!('settlement' in value)) return value;
+    // Give back the network slot before waiting. The document will choose
+    // a fresh batch after settlement, without charging a retry.
+    waiting(true);
+    await value.settlement;
+    if (!signal.aborted) waiting(false);
+    return { withdrawn: true };
+  }
   const error = await deliveryError();
   if (error) return { error };
   const reply = parse(value);
