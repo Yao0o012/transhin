@@ -37,6 +37,21 @@ async function request(profile: Connection, url: string, body?: string, dispatch
   return data;
 }
 
+// A service can return a literal JSON escape inside an already decoded
+// field. Compare it without rewriting any text that we show to the reader.
+function echoesCredential(value: string, apiKey: string) {
+  if (!apiKey) return false;
+  if (value.includes(apiKey)) return true;
+  // Translation content has an additional JSON envelope compared with
+  // the plain sample and model IDs. Also check the displayed field.
+  for (let layer = 0; layer < 2 && value.includes('\\'); layer++) {
+    value = value.replace(/\\u([\da-fA-F]{4})|\\(["\\/])/g, (_, hex, literal) =>
+      hex ? String.fromCharCode(parseInt(hex, 16)) : literal);
+    if (value.includes(apiKey)) return true;
+  }
+  return false;
+}
+
 export async function listModels(connection: Connection): Promise<string[]> {
   const { baseUrl, provider, apiKey } = connection;
   const paged = usesModelStudio(provider, baseUrl);
@@ -52,7 +67,7 @@ export async function listModels(connection: Connection): Promise<string[]> {
     const before = ids.size;
     for (const item of entries) {
       const id = paged ? item?.model : item?.id;
-      if (typeof id === 'string' && id.trim() && (!apiKey || !id.includes(apiKey))) ids.add(id.trim());
+      if (typeof id === 'string' && id.trim() && !echoesCredential(id, apiKey)) ids.add(id.trim());
     }
     if (!paged || ids.size === before || !(result.output.total > page * 20)) break;
   }
@@ -68,7 +83,7 @@ export async function chat(
   const data = await request(profile, profile.baseUrl + '/chat/completions', body, dispatch);
   const choice = Array.isArray(data?.choices) ? data.choices[0] : undefined;
   const value = choice?.message?.content;
-  if (typeof value !== 'string' || !value.trim() || (profile.apiKey && value.includes(profile.apiKey))
+  if (typeof value !== 'string' || !value.trim() || echoesCredential(value, profile.apiKey)
     || (choice.finish_reason !== undefined && choice.finish_reason !== 'stop')) {
     throw new ModelError('invalid');
   }

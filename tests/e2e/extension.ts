@@ -121,7 +121,10 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string; loa
           const { targetInfos } = await browser.send('Target.getTargets', {
             filter: [{ type: 'tab' }, { exclude: true }],
           });
-          const active = targetInfos.find(target => target.embedderData?.tabActive);
+          // Each window has an active tab. Do not grant the settings window
+          // temporary access when the reader invoked us in another window.
+          const selected = targetInfos.filter(target => target.embedderData?.tabActive);
+          const active = selected.length === 1 ? selected[0] : selected.find(target => target.url === tab.url());
           if (!active) throw new Error('No active tab');
           const [popup] = await Promise.all([
             context.waitForEvent('page', page => page.url() === `chrome-extension://${id}/popup.html`),
