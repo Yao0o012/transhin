@@ -243,3 +243,41 @@ test('B04 · a blank line within one block separates selected paragraphs without
   expect(sent).toEqual(['First line.\n\nRun [[CODE_0]] next.']);
   await expect(article.getByRole('dialog')).toContainText('首行。\n\n接着运行 private。');
 });
+
+test('B12/B22 · page retranslation preserves a pending lookup and its completed result until restore', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>Read <em>this phrase</em>.</p>');
+  const release = Promise.withResolvers<void>();
+  let lookup: AbortSignal | undefined;
+  extension.mockModel(customModel.baseUrl, async request => {
+    const input = JSON.parse((await request.json()).messages[1].content);
+    if (input.paragraphs) return completion(JSON.stringify({
+      translations: [{ id: input.paragraphs[0].id, text: 'Page in ' + input.target }],
+    }));
+    lookup = request.signal;
+    await release.promise;
+    return selectionResult(input, 'Lookup in ' + input.target);
+  });
+  await extension.shortcut('Y');
+  await expect(article.getByText('Page in Simplified Chinese')).toBeVisible();
+  await article.locator('em').selectText();
+  await selectionButton(article).click();
+  await expect.poll(() => lookup?.aborted).toBe(false);
+  const panel = await extension.openPopup(article);
+  async function change(language: string) {
+    await panel.getByRole('combobox', { name: 'Target language' }).selectOption(language);
+    await panel.getByRole('button', { name: 'Retranslate' }).click();
+    await expect(article.getByText('Page in ' + language)).toBeVisible();
+  }
+  try {
+    await change('Japanese');
+    expect(lookup?.aborted).toBe(false);
+  } finally {
+    release.resolve();
+  }
+  const dialog = article.getByRole('dialog');
+  await expect(dialog).toContainText('Lookup in Simplified Chinese');
+  await change('French');
+  await expect(dialog).toContainText('Lookup in Simplified Chinese');
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(dialog).toHaveCount(0);
+});

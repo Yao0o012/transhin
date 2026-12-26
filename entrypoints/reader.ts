@@ -64,10 +64,13 @@ export default defineUnlistedScript(() => {
     publish();
   });
 
-  function restore() {
-    selection.close();
+  function stopPage() {
     task?.restore();
     task = undefined;
+  }
+  function restore() {
+    selection.close();
+    stopPage();
   }
   function leaveArticle() {
     articleId++;
@@ -139,7 +142,7 @@ export default defineUnlistedScript(() => {
     if (message.type === 'translate-selection' && background) selection.translate(message.menuText);
     if (message.type === 'choose') choice = message.choice;
     if (message.type === 'retranslate' && task && !sameSelection(task.selection, message.selection)) {
-      restore();
+      stopPage();
     }
     if ((message.type === 'start' || message.type === 'retranslate') && !task) {
       const current = new ReadingTask(message.language, message.selection, publish);
@@ -148,7 +151,7 @@ export default defineUnlistedScript(() => {
         if (!started && task === current) task = undefined;
         reply(status());
       }, () => {
-        if (task === current) restore();
+        if (task === current) stopPage();
         reply(status());
       });
       return true;
