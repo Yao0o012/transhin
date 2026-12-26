@@ -17,6 +17,8 @@ export function positionOf({ node, start, end, siblings }: ReadingUnit) {
 
 export function samePosition(position: ReturnType<typeof positionOf>, unit: ReadingUnit) {
   if (position.path[0]!.ref.deref() === unit.node) {
+    // A site can move the same live paragraph into a different discussion.
+    if (position.path[1]?.ref.deref() !== unit.node.parentElement) return false;
     // Text on either side of a nested list belongs to separate passages.
     const end = position.end.deref();
     return position.start.deref() === unit.start || end === unit.end || !end?.isConnected;

@@ -1,5 +1,5 @@
 import { extensionPage } from '../extension-page';
-import type { TranslationRequest } from '../translation/protocol';
+import type { Paragraph, TranslationRequest } from '../translation/protocol';
 import { cacheUsage, clearCache, readTranslation, touchTranslation, writeTranslation } from './database';
 import { pageCacheKey } from './key';
 
@@ -31,23 +31,33 @@ export async function handleCache(message: { type: string; enabled?: boolean }, 
 export async function openPageCache(url: string, input: TranslationRequest) {
   const original = generation;
   if (!await enabled()) return;
-  const key = await pageCacheKey(url, input);
-  if (!key || original !== generation) return;
-  const id = input.paragraphs[0]!.id;
-  const record = input.manual ? undefined : await readTranslation(key);
+  const items = await Promise.all(input.paragraphs.map(async ({ id, group }, index) => {
+    const key = await pageCacheKey(url, input, index);
+    if (!key || original !== generation) return;
+    const record = input.manual || input.missedGroups?.includes(group ?? 1) ? undefined : await readTranslation(key);
+    return { id, key, record };
+  }));
   if (original !== generation) return;
+  const entries = items.filter(item => item !== undefined);
+  if (!entries.length) return;
   return {
-    id,
-    text: record?.text,
+    hits: entries.flatMap(({ id, record }) => record ? [{ id, text: record.text }] : []),
     current: () => original === generation,
     onHit(accepted: string[]) {
       return navigator.locks.request('translation-cache', async () => {
-        if (record && original === generation && accepted.includes(id)) await touchTranslation(key, record.written);
+        if (original !== generation) return;
+        for (const { id, key, record } of entries) {
+          if (record && accepted.includes(id)) await touchTranslation(key, record.written);
+        }
       });
     },
-    write(text: string) {
+    write(translations: Paragraph[], accepted: string[]) {
       return navigator.locks.request('translation-cache', async () => {
-        if (original === generation) await writeTranslation(key, text);
+        if (original !== generation) return;
+        for (const { id, key } of entries) {
+          const item = translations.find(p => p.id === id);
+          if (item && accepted.includes(id)) await writeTranslation(key, item.text);
+        }
       });
     },
   };

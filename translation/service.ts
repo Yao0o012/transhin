@@ -54,14 +54,14 @@ function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: strin
   }
   const group = protectParagraphs(input.paragraphs, terms);
   const protectedText = new Map(input.paragraphs.map(({ id }, index) => [id, group[index]!]));
-  const paragraphs = input.paragraphs.map(({ id, group }) => {
+  const paragraphs = input.paragraphs.map(({ id, group, breaks }) => {
     const { text, formats } = protectedText.get(id)!;
     // Scope format IDs to this paragraph on the wire. Local IDs remain
     // comparable across equivalent redraws.
     const scoped = formats?.map(format => ({
       id: `${id}:${format.id}`, kind: format.kind, start: format.start, end: format.end,
     }));
-    return { id, text, formats: scoped, group };
+    return { id, text, formats: scoped, group, breaks };
   });
   function restore(item: Paragraph) {
     const restored = protectedText.get(item.id)!.restoreParagraph(item.text, item.formats);
@@ -80,7 +80,7 @@ function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: strin
   return {
     messages: paragraphMessages({ ...input, paragraphs }, prompt),
     pageTab: tabId,
-    plain: group.length === 1 && group[0]!.count === 0,
+    page: { ...input, paragraphs },
     parse(value: string): TranslationReply {
       return { translations: alignTranslations(paragraphs, value, apiKey).flatMap(restore) };
     },
@@ -149,17 +149,17 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
     if (!latest.profiles.some(item => sameModel(item, model))) return 'changed';
     if (!current) return 'rules';
   }
-  const cache = !('operation' in input) && 'plain' in prepared && prepared.plain
+  const cache = 'page' in prepared && prepared.page
     && tab.incognito === false && sender.tab.incognito === false
     && await chrome.permissions.contains(accessFor(profile.baseUrl))
-    ? await openPageCache(sender.url!, input).catch(() => undefined) : undefined;
-  if (cache?.text) {
-    const reply = parse(JSON.stringify({ translations: [{ id: cache.id, text: cache.text }] }));
+    ? await openPageCache(sender.url!, prepared.page).catch(() => undefined) : undefined;
+  if (cache?.hits.length) {
+    const reply = parse(JSON.stringify({ translations: cache.hits }));
     if ('translations' in reply && reply.translations.length) {
       const error = await deliveryError();
       if (error) return { error };
       await beforeSend();
-      if (cache.current()) return { ...reply, onReceipt: cache.onHit };
+      if (cache.current()) return { ...reply, cacheHit: true, onReceipt: cache.onHit };
     }
   }
   if (block.waitUntil) return { waitUntil: block.waitUntil };
@@ -171,11 +171,8 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   const error = await deliveryError();
   if (error) return { error };
   const reply = parse(value);
-  const item = 'translations' in reply && reply.translations[0];
-  if (!cache || !item || item.id !== cache.id) return reply;
-  return { ...reply, async onReceipt(accepted) {
-    if (accepted.includes(item.id)) await cache.write(item.text);
-  } };
+  if (!cache || !('translations' in reply) || !reply.translations.length) return reply;
+  return { ...reply, onReceipt: accepted => cache.write(reply.translations, accepted) };
 }
 
 export type Reader = chrome.runtime.MessageSender & { tab: chrome.tabs.Tab & { id: number }; documentId: string };
