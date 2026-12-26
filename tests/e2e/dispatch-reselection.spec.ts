@@ -135,3 +135,37 @@ test('D18/D42 · stable neighbours can proceed when a queued paragraph disappear
   await expect(article.locator('p')).toHaveText(['Start.译Start.', 'Obsolete.', 'End.译End.']);
   expect(batches).toEqual([['Start.'], ['End.']]);
 });
+
+test('D19/D42 · even an immediately available slot checks the current batch before reserving tokens', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<main></main>', serial.model);
+  const batches: string[][] = [];
+  serial.mockTranslations(extension, ({ paragraphs }) => {
+    batches.push(paragraphs.map(item => item.text));
+    return paragraphs.map(({ id, text }) => ({ id, text: '译' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(panel.getByText('Waiting for new text')).toBeVisible();
+  // Change settings during the first model access check for the new text,
+  // before the slot is assigned. Observe real reservations in this profile.
+  const worker = extension.context.serviceWorkers().find(worker => worker.url().includes(extension.id))!;
+  const reserved = await worker.evaluateHandle(() => {
+    const ids = new Set<string>();
+    chrome.storage.session.onChanged.addListener(({ usageReservations }) => {
+      const pending = usageReservations?.newValue as { id: string }[] | undefined;
+      for (const item of pending ?? []) ids.add(item.id);
+    });
+    const contains = chrome.permissions.contains.bind(chrome.permissions);
+    chrome.permissions.contains = (async (permissions: chrome.permissions.Permissions) => {
+      chrome.permissions.contains = contains;
+      const permitted = await contains(permissions);
+      await chrome.storage.local.set({ batchParagraphs: 1 });
+      return permitted;
+    }) as typeof chrome.permissions.contains;
+    return ids;
+  });
+  await article.locator('main').evaluate(main => { main.innerHTML = '<p>First.</p><p>Second.</p>'; });
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  expect(batches).toEqual([['First.'], ['Second.']]);
+  expect(await reserved.evaluate(ids => ids.size)).toBe(2);
+});

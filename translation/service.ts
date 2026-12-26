@@ -201,15 +201,14 @@ async function translate(
       const latest = await restriction(profile);
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
-      // The page may have moved or changed while other documents filled
-      // the pool. Re-select before reserving tokens for the queued batch.
-      if (!('operation' in input) && !input.manual) {
-        await beforeSend({ verify: true, provisional: true, limits: await loadBatchLimits() });
-      }
     }
+    // Cache reads and slot waits can both outlive the initial selection.
+    // Verify the actual page batch before reserving any tokens.
+    const prefetch = !('operation' in input) && !input.manual;
+    if (prefetch) await beforeSend({ verify: true, provisional: true, limits: await loadBatchLimits() });
     const confirm = async () => {
       const [limits] = await Promise.all([
-        !('operation' in input) && !input.manual ? loadBatchLimits() : undefined,
+        prefetch ? loadBatchLimits() : undefined,
         checkAvailability(profile),
       ]);
       await beforeSend({ verify: true, limits });
