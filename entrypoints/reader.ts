@@ -7,7 +7,7 @@ import { progressChannel, sameSelection, type PageChoice, type PageCommand, type
 function articleURL() {
   // A hash router can itself carry a section anchor, e.g. #/article/2#notes.
   const [base, fragment = ''] = location.href.split('#', 2);
-  if (!fragment.includes('/')) return base;
+  if (!fragment.startsWith('!') && !/[/?=]/.test(fragment.split(':~:')[0]!)) return base;
   // Some sites use paths as real fragment targets, e.g. id="notes/summary".
   let target = fragment;
   try {

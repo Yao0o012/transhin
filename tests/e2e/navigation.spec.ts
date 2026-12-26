@@ -194,3 +194,27 @@ test('B22 · reload, cross-document navigation and tab closure release outstandi
   release.resolve();
   expect(pending).toHaveLength(3);
 });
+
+test('B23 · hashbang and query routes without slashes stop the active article', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>First article.</p>');
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    sent.push(text);
+    return { id, text: 'Translated' };
+  }));
+  await article.evaluate(() => history.replaceState(null, '', '#!article?id=1'));
+  const panel = await extension.openPopup(article);
+  const start = panel.getByRole('button', { name: 'Translate this page' });
+  for (const fragment of ['#!article?id=2', '#article?id=3', '#article?id=4']) {
+    await article.locator('p').evaluate(node => { node.textContent = 'First article.'; });
+    await start.click();
+    if (!sent.length) await extension.answerPermission(true);
+    await expect(article.getByText('Translated')).toBeVisible();
+    await article.evaluate(fragment => {
+      history.pushState(null, '', fragment);
+      document.querySelector('p')!.textContent = 'Private article.';
+    }, fragment);
+    await expect(start).toBeEnabled();
+  }
+  expect(sent).toEqual(['First article.', 'First article.', 'First article.']);
+});
