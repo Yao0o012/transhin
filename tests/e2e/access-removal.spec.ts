@@ -150,7 +150,9 @@ test('B10 · revoking the host in Chromium stops an in-flight page and leaves th
     await expect.poll(() => sent).toEqual(['In flight.']);
     const details = await extension.context.newPage();
     await details.goto('chrome://extensions/?id=' + extension.id);
-    const access = details.getByRole('button', { name: /自动允许访问以下网站|Automatically allow/ });
+    // Chrome for Testing 151 reports a button, desktop Chrome 157 a switch.
+    const name = /自动允许访问以下网站|Automatically allow/;
+    const access = details.getByRole('button', { name }).or(details.getByRole('switch', { name }));
     await access.click();
     await expect.poll(() => stopped).toBe(true);
   } finally {

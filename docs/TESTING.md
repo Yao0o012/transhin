@@ -99,6 +99,8 @@ Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../model
 
 记录操作系统、浏览器版本、扩展版本和测试方式。用新建的隔离个人资料和本机模拟模型，避免更改日常浏览配置。对照[上次实测](acceptance-v0.2.0.md)核实下列步骤，分别记录原生事件能否到达扩展和模型实际收到什么。不要直接调用后台处理函数来替代原生入口。
 
+用 `TRANSHIN_TEST_CHROME=1 pnpm exec playwright test tests/e2e/access-removal.spec.ts tests/e2e/authorization.spec.ts` 可在已安装的桌面 Chrome 上重跑权限用例。夹具使用独立临时个人资料、无头模式和本机模拟模型，加载已构建的 `.output/chrome-mv3/`。省略变量时使用 Playwright 配套 Chromium。实验菜单的站点屏蔽与默认界面撤销临时网页访问分别记录。
+
 ### 右键菜单
 
 在独立桌面 Chrome 个人资料中加载生产构建，保存虚构配置并授权本机模拟服务。打开全新的合成网页，不打开面板。选中短语，右键点击「翻译选中文本」，核对服务只收到一次该短语，浮窗出现在当前文档。下一次选区旁应有一个按钮。再对可编辑区域、跨隐藏节点的选区和菜单打开后已改变的选区复测，均应零请求。在设置中切换界面语言，核对英文菜单为 “Translate selected text”。若系统原生菜单不在 Chromium 的 UI 调试树中，单列手动结果或未测原因。

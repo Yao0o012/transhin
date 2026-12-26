@@ -45,7 +45,7 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string; loa
     const requests: string[] = [];
     async function launch() {
       const context = await chromium.launchPersistentContext(profile, {
-        channel: 'chromium',
+        channel: process.env.TRANSHIN_TEST_CHROME === '1' ? 'chrome' : 'chromium',
         headless: true,
         viewport: null,
         ignoreDefaultArgs: ['--disable-extensions'],
