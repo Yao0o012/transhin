@@ -30,14 +30,16 @@ function clipped(node: Element, style: CSSStyleDeclaration) {
     const [top, right, bottom, left] = style.clip.slice(5, -1).split(',').map(parseFloat);
     if (bottom! <= top! || right! <= left!) return true;
   }
-  // A zero-radius crop or scale can leave a layout box and pass checkVisibility.
-  if (/^(?:circle|ellipse)\((?:[^ ]+ )?0(?:px|%)?(?: |\))/.test(style.clipPath)) return true;
   if (style.transform !== 'none' || style.scale !== 'none') {
     const { width, height } = node.getBoundingClientRect();
     if (!width || !height) return true;
   }
-  if (!style.clipPath.startsWith('inset(')) return false;
+  if (style.clipPath === 'none') return false;
+  // Arbitrary paths (including degenerate polygons) can hide every glyph
+  // without changing the layout box. Only simple insets can be checked here.
+  if (!style.clipPath.startsWith('inset(')) return true;
   const edges = style.clipPath.slice(6, -1).split(' ');
+  if (edges.length > 4 || edges.some(edge => !Number.isFinite(parseFloat(edge)))) return true;
   const [top = '', right = top, bottom = top, left = right] = edges;
   const { width, height } = node.getBoundingClientRect();
   const pixels = (edge: string, size: number) =>

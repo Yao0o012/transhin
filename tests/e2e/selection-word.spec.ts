@@ -120,6 +120,7 @@ test('B03/B12 · a word requires a matching, nonempty primary meaning and can om
 test('B03/B05/B17 · cropped ancestors block word context and cross-range selection, and stay out of page requests', async ({ extension }) => {
   const article = await selectionArticle(extension, `
     <p>The <span style="display:inline-block;clip-path:circle(0)"><i>PRIVATE_MASK</i></span> client opens a <em>port</em>.</p>
+    <p>The <span style="display:inline-block;clip-path:polygon(0 0, 0 0, 0 0)"><i>PRIVATE_POLYGON</i></span> client uses a <em>router</em>.</p>
     <p>The <span style="display:inline-block;transform:scale(0)"><i>PRIVATE_ZERO</i></span> client needs a <em>server</em>.</p>`);
   const bodies: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
@@ -140,7 +141,7 @@ test('B03/B05/B17 · cropped ancestors block word context and cross-range select
     await article.keyboard.press('Escape');
   }
   await extension.shortcut('Y');
-  await expect(article.getByText('Translated', { exact: true })).toHaveCount(2);
-  expect(bodies).toHaveLength(4);
+  await expect(article.getByText('Translated', { exact: true })).toHaveCount(3);
+  expect(bodies).toHaveLength(6);
   expect(bodies.join('')).not.toMatch(/PRIVATE/);
 });
