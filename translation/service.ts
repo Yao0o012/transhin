@@ -1,3 +1,4 @@
+import { loadBatchLimits } from './batch';
 import { withTranslationSlot } from '../models/concurrency';
 import { openPageCache } from '../cache/service';
 import { reportPageUsage, withUsage } from '../usage/service';
@@ -14,7 +15,7 @@ import { isStyle, writingInstructions } from './styles';
 import { alignTranslations } from './response';
 import { loadModels } from '../models/service';
 import { chat, ModelError } from '../models/transport';
-import type { Receipt, DispatchCheck, Paragraph, TranslationReply, TranslationRequest } from './protocol';
+import type { Receipt, DispatchCheck, DispatchVerification, Paragraph, TranslationReply, TranslationRequest } from './protocol';
 
 function paragraphMessages({ target, paragraphs, style }: TranslationRequest, prompt?: string) {
   if (!isStyle(style) || !Array.isArray(paragraphs)
@@ -102,7 +103,7 @@ type Delivery = TranslationReply & { onReceipt?: (accepted: string[]) => Promise
 
 async function translate(
   input: DispatchRequest, sender: Reader, signal: AbortSignal,
-  beforeSend: () => Promise<void>, waiting: (queued: boolean) => void,
+  beforeSend: (check?: DispatchVerification) => Promise<void>, waiting: (queued: boolean) => void,
 ): Promise<Delivery> {
   const tabId = sender.tab.id;
   const { model, target, retries } = input;
@@ -191,10 +192,18 @@ async function translate(
       const latest = await restriction(profile);
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
+      // The page may have moved or changed while other documents filled
+      // the pool. Re-select before reserving tokens for the queued batch.
+      if (!('operation' in input) && !input.manual) {
+        await beforeSend({ verify: true, provisional: true, limits: await loadBatchLimits() });
+      }
     }
     const confirm = async () => {
-      await checkAvailability(profile);
-      await beforeSend();
+      const [limits] = await Promise.all([
+        !('operation' in input) && !input.manual ? loadBatchLimits() : undefined,
+        checkAvailability(profile),
+      ]);
+      await beforeSend({ verify: true, limits });
     };
     return withUsage(address, sender.tab.incognito, messages, allocation => {
       sentDay = allocation.day;
@@ -242,9 +251,17 @@ export function handleTranslation(port: chrome.runtime.Port) {
   // The port belongs to one request. Closing the document releases the connection.
   const controller = new AbortController();
   port.onDisconnect.addListener(() => controller.abort());
+  // A tab can stop being active while a browser permission check is
+  // outstanding. Release that wait without interrupting sent requests.
+  const switched = ({ tabId, windowId }: chrome.tabs.OnActivatedInfo) => {
+    if (sender.tab.windowId !== windowId || sender.tab.id === tabId) return;
+    controller.abort();
+    port.postMessage({ inactive: true } satisfies TranslationReply);
+  };
+  const stopWatching = () => chrome.tabs.onActivated.removeListener(switched);
   // A replaced task, article or selection closes its port. The live document
   // must also confirm the exact input after the final host permission check.
-  const beforeSend = () => new Promise<void>((resolve, reject) => {
+  const beforeSend = (check: DispatchVerification = { verify: true }) => new Promise<void>((resolve, reject) => {
     const { signal } = controller;
     signal.throwIfAborted();
     const cancel = () => reject(signal.reason);
@@ -252,16 +269,22 @@ export function handleTranslation(port: chrome.runtime.Port) {
     const confirm = (message: unknown) => {
       port.onMessage.removeListener(confirm);
       signal.removeEventListener('abort', cancel);
+      if (!check.provisional) stopWatching();
       if ((message as { confirmed?: unknown })?.confirmed === true) resolve();
       else reject(new Error('Unconfirmed request'));
     };
     port.onMessage.addListener(confirm);
-    port.postMessage({ verify: true } satisfies DispatchCheck);
+    port.postMessage(check);
   });
   const receive = (input: DispatchRequest) => {
     port.onMessage.removeListener(receive);
+    if (!('operation' in input)) {
+      chrome.tabs.onActivated.addListener(switched);
+      controller.signal.addEventListener('abort', stopWatching, { once: true });
+    }
     const notify = (waiting: boolean) => port.postMessage({ waiting } satisfies DispatchCheck);
     translate(input, sender, controller.signal, beforeSend, notify)
+      .finally(stopWatching)
       .catch((error): Delivery => {
         if (error instanceof ModelError) return { error: error.code, retryAt: error.retryAt };
         return { error: 'invalid' };
