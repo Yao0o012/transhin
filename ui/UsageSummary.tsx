@@ -26,11 +26,15 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
     };
   }, [address]);
 
-  function counter(label: string, { input, output, unsplit }: Tokens) {
+  function source(count?: number) {
+    return count ? t(` (${count} estimated)`, `（含估算 ${count}）`) : '';
+  }
+  function counter(label: string, { input, output, unsplit, estimatedInput, estimatedOutput }: Tokens) {
     const total = (input ?? 0) + (output ?? 0) + (unsplit ?? 0);
     const details = [];
     if (input !== undefined && output !== undefined) {
-      details.push(t(`Input ${input} · Output ${output}`, `输入 ${input} · 输出 ${output}`));
+      details.push(t(`Input ${input}`, `输入 ${input}`) + source(estimatedInput));
+      details.push(t(`Output ${output}`, `输出 ${output}`) + source(estimatedOutput));
     }
     if (unsplit !== undefined) details.push(t(`Unsplit ${unsplit}`, `未拆分 ${unsplit}`));
     return <section aria-label={label} className="flex flex-wrap justify-between gap-x-2">
@@ -40,16 +44,24 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
     </section>;
   }
   if (usage === undefined) return null;
+  const estimated = [usage?.page, usage?.today].some(tokens => tokens?.estimatedInput || tokens?.estimatedOutput);
   return <div className={panel
     ? 'mt-3 space-y-2 border-t border-line pt-3 text-xs'
     : 'panel p-6'}>
     {usage === null && <p>{t('Usage unavailable.', '暂时无法读取用量。')}</p>}
     {usage?.page && counter(t('This page', '本页'), usage.page)}
     {usage && counter(t('Today', '今日'), usage.today)}
-    <p className="text-muted">{t('Service-reported usage · page translation', '整页翻译 · 服务报告用量')}</p>
+    <p className="text-muted">{estimated ? t(
+      'Missing counts are estimated locally. Actual charges may differ.',
+      '服务未报告的用量由本机估算，实际费用以服务账单为准。',
+    ) : t('Service-reported usage · page translation', '整页翻译 · 服务报告用量')}</p>
+    {(usage?.page?.projectedOutput || usage?.today.projectedOutput) && <p className="text-muted">{t(
+      'Some replies had no text or output count. Estimates for these requests may be high.',
+      '部分请求未收到输出文本或输出用量，按发送前的预估计入，结果可能偏高。',
+    )}</p>}
     {!panel && <p className="mt-2 text-muted">{t(
-      'Unsplit tokens count toward the total. Missing reports are excluded. Sent requests can still be billed if you leave the page or the translation fails.',
-      '未拆分用量计入合计。未报告的用量未计入。即使离开页面或翻译失败，已发送的请求也可能收费。',
+      'Unsplit tokens count toward the total. Sent requests can still be billed if you leave the page or the translation fails.',
+      '未拆分用量计入合计。即使离开页面或翻译失败，已发送的请求也可能收费。',
     )}</p>}
   </div>;
 }
