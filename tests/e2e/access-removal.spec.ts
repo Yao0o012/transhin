@@ -230,4 +230,22 @@ test('B10 · blocking the site stops the existing reader in the same document', 
   expect(await article.evaluate(() => performance.timeOrigin)).toBe(original);
   expect(sent).toEqual(['Visible before blocking.']);
   await expect(selectionButton(article)).toHaveCount(0);
+
+  await sites.bringToFront();
+  await sites.getByRole('main').getByRole('button', { name: '', exact: true }).click();
+  await sites.getByRole('menuitem', { name: /移除|删除|Remove/ }).click();
+  await expect(sites.getByText('https://reader.test')).toHaveCount(0);
+  await article.bringToFront();
+  await article.waitForTimeout(1200);
+  expect(sent).toEqual(['Visible before blocking.']);
+  await expect(selectionButton(article)).toHaveCount(0);
+  extension.mockModel(customModel.baseUrl, async request => {
+    const input = await selectionRequest(request);
+    sent.push(input.text);
+    return selectionResult(input, 'Explicit lookup.');
+  });
+  await extension.shortcut('U');
+  await expect(article.getByRole('dialog')).toContainText('Explicit lookup.');
+  expect(await article.evaluate(() => performance.timeOrigin)).toBe(original);
+  expect(sent).toEqual(['Visible before blocking.', 'Private text.']);
 });

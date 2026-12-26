@@ -21,14 +21,21 @@ function articleURL() {
 
 export default defineUnlistedScript(() => {
   // Repeated injection in the same isolated world must not add a second listener.
-  const scope = globalThis as typeof globalThis & { transhinReady?: boolean };
-  if (scope.transhinReady) return;
-  scope.transhinReady = true;
+  const scope = globalThis as typeof globalThis & { enableTranshin?: () => void };
+  if (scope.enableTranshin) return scope.enableTranshin();
 
   let choice: PageChoice = {};
   let articleId = 0;
   let blocked = true;
   const selection = createSelectionReader(() => choice);
+  // Re-enable only on a successful script injection. An open panel may poll
+  // status after losing the progress connection, without a new invocation.
+  scope.enableTranshin = () => {
+    if (!blocked) return;
+    blocked = false;
+    selection.enable();
+  };
+  scope.enableTranshin();
   let task: ReadingTask | undefined;
   let popup: chrome.runtime.Port | undefined;
   function status(): PageStatus {
@@ -104,7 +111,7 @@ export default defineUnlistedScript(() => {
       if (!background || blocked) return;
       if (message.type === 'page.blocked') return blockPage();
       const current = articleId;
-      void chrome.runtime.sendMessage({ type: 'page.access' }).then(allowed => {
+      void chrome.runtime.sendMessage({ type: 'page.access' }).catch(() => false).then(allowed => {
         if (current !== articleId) return;
         if (allowed) task?.activate();
         else blockPage();
@@ -128,12 +135,7 @@ export default defineUnlistedScript(() => {
       return;
     }
     if (!background && sender.url !== chrome.runtime.getURL('popup.html')) return;
-    // Only an explicit invocation that passed connectReader can re-enable this page.
-    if (blocked) {
-      if (message.type !== 'status') return;
-      blocked = false;
-      selection.enable();
-    }
+    if (blocked) return;
     // A permission prompt can outlive the article even when documentId is unchanged.
     if (message.type === 'status' || message.articleId !== articleId) {
       reply(status());
