@@ -36,14 +36,16 @@ TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright te
 | A09、B17、B20 | 非法项、占位符与重试。改写、替换、隐藏、折叠、删除时核对请求、已处理数和译文对应关系。v0.2.0 允许稳定且可读的新版本单独发送，过期版本计为跳过 | [retry](../tests/e2e/retry.spec.ts)、[reading](../tests/e2e/reading.spec.ts)、[reading-versions](../tests/e2e/reading-versions.spec.ts) 与下列结果对齐单测 |
 | A10–A12 | 任务去重、重译、切页、暂停、超时与限流、账户停止、取消及恢复 | [controls](../tests/e2e/controls.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | A13 | 不能注入或拒绝服务授权时无正文外发 | [reading](../tests/e2e/reading.spec.ts) |
-| B12、B24 | 划词超时与重试、两个标签页和试译共享限流、账户停止、试译恢复与独立配置。检查实际请求时间、浮窗、面板计数及已完成译文 | [selection-outages](../tests/e2e/selection-outages.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
+| B12、B24 | 划词超时与重试、两个标签页和试译共享限流、账户停止、试译恢复与独立配置。检查实际请求时间、浮窗、面板计数及已完成译文 | [selection-outages](../tests/e2e/selection-outages.spec.ts)、[可控时钟](../tests/e2e/selection-clock.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | B01、B04、B05、B07、B10、B12、B25 | 面板启用划词，完整范围校验、行内命令保护、授权提示、危险输出和在途失效 | [selection-button](../tests/e2e/selection-button.spec.ts) |
 | B02、B05、B07、B08、B10、B11 | 新文档通过原生快捷键划词，在途重复触发、选区不安全、升级迁移、改键和解绑 | [selection-command](../tests/e2e/selection-command.spec.ts) |
 | B06、B07、B09、B12 | 窗口边缘的长译文、外观和语言、键盘操作、剪贴板授权与拒绝、切换选区、重试前改选，以及整页运行、暂停和取消时的划词 | [selection-dialog](../tests/e2e/selection-dialog.spec.ts) |
 | B08–B11、B22 | 整页命令、改选后恢复、受限页与模型授权。通过 [Chromium 窗口](../tests/e2e/browserUI.ts)派发按键，在 Chrome 扩展快捷键管理页改键和解绑 | [page-command](../tests/e2e/page-command.spec.ts) |
 | B08、B09、B12 | 划词与整页模型的共用和切换、接收方提示、重启后的自定义语言、删除与改名、已有任务隔离 | [selection-model](../tests/e2e/selection-model.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts) |
+| B13–B15、B19 | 请求在途时滚动、追加评论，核对视区和前方两屏的顺序、译文引起的换位、混排过滤、列表与表格、行内命令、明暗主题和单段重试 | [viewport](../tests/e2e/viewport.spec.ts)、[mixed-reading](../tests/e2e/mixed-reading.spec.ts) |
 | B15、B16、B21–B23 | 空讨论区、关闭面板后新评论、初始流式文字、响应式页面及停止跟进。用可控时钟核对 999 和 1,000 毫秒时哪些单元稳定 | [follow-reading](../tests/e2e/follow-reading.spec.ts)、[稳定时间单测](../translation/stability.test.ts) |
 | B17、B18、B20 | 合成讨论页重建标题和评论，核对共享请求、行内命令差异、各位置计数、重新挂接上限与失败后手动重试 | [reading-redraw](../tests/e2e/reading-redraw.spec.ts) |
+| B11、B15、B17、B20–B23 | 跨面板暂停与切页、多次改写、改选和配置失效。用原生整页快捷键恢复等待稳定、在途、暂停、空闲和取消后的任务，核对请求中止、重绘后的原文和表单 | [reading-controls](../tests/e2e/reading-controls.spec.ts) |
 | B22、B23 | 锚点、换文章、前进后退、刷新和关页。检查退避与在途请求、已显示内容、授权期间的旧命令 | [navigation](../tests/e2e/navigation.spec.ts) |
 
 Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../models/failure.test.ts)、[阅读单元](../translation/document.test.ts)、[语言筛选](../translation/language.test.ts)和[按标识对齐](../translation/response.test.ts)。先给可复现的输入和独立期望，再通过公开行为验证。保留真实浏览器对布局、权限和实际请求的检查。

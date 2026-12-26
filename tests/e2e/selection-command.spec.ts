@@ -39,14 +39,21 @@ test('B02/B07 · the selection shortcut starts once on a fresh page and enables 
   await extension.shortcut('U');
   await expect.poll(() => sent.length).toBe(1);
   await extension.shortcut('U');
-  await expect(article.getByRole('dialog')).toBeVisible();
+  // A native key release only acknowledges Chromium's input, not delivery to the
+  // document. Hold the HTTP response across the second key's dispatch window.
+  await new Promise(resolve => setTimeout(resolve, 750));
+  await expect(article.getByRole('dialog')).toContainText('Translating');
+  expect(sent).toHaveLength(1);
   pending.resolve();
   await expect(article.getByRole('dialog')).toContainText('选中文字');
   await article.getByText('Next phrase.').selectText();
   await expect(selectionButton(article)).toHaveCount(1);
-  expect(sent).toEqual([{
-    id: expect.any(String), mode: 'translation', text: 'selected text', target: 'Simplified Chinese',
-  }]);
+  await extension.shortcut('U');
+  await expect(article.getByRole('dialog')).toContainText('选中文字');
+  expect(sent).toEqual([
+    { id: expect.any(String), mode: 'translation', text: 'selected text', target: 'Simplified Chinese' },
+    { id: expect.any(String), mode: 'translation', text: 'Next phrase.', target: 'Simplified Chinese' },
+  ]);
 });
 
 test('B11 · selection binding follows Chrome and the mouse button still works after unbinding', async ({ extension }) => {
