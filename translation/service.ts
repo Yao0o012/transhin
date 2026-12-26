@@ -41,7 +41,7 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
     },
   };
   const terms = (await loadGlossary()).filter(entry => entry.target === null || entry.target === input.target);
-  const protectedText = new Map(input.paragraphs.map(({ id, text }) => [id, protectTerms(text, terms)]));
+  const protectedText = new Map(input.paragraphs.map(({ id, text, breaks }) => [id, protectTerms(text, terms, breaks)]));
   const paragraphs = input.paragraphs.map(({ id, text, formats }) => {
     const protectedSource = protectedText.get(id)!.text;
     // Scope format IDs to this paragraph on the wire. Local IDs remain

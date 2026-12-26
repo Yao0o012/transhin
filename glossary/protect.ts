@@ -19,10 +19,10 @@ function comparable(prose: string) {
 
 // Pass the document's code markers through unchanged. Only the document has
 // those literals. The background appends one local value per glossary hit.
-export function protectTerms(text: string, terms: Term[]) {
+export function protectTerms(text: string, terms: Term[], breaks: number[] = []) {
   const values = text.match(codeMarkers) ?? [];
   const longestFirst = terms.toSorted((a, b) => b.source.length - a.source.length);
-  function replaceWords(prose: string) {
+  function replaceWords(prose: string, offset: number) {
     if (!terms.length) return prose;
     const { normalized, offsets } = comparable(prose);
     const inside = /(?<=[\p{Script=Latin}\p{Nd}_])(?=[\p{Script=Latin}\p{Nd}_])/uy;
@@ -34,8 +34,12 @@ export function protectTerms(text: string, terms: Term[]) {
     let consumed = 0;
     for (const [from, start] of offsets) {
       if (start < consumed || insideWord(from)) continue;
-      const term = longestFirst.find(({ source }) =>
-        normalized.startsWith(source, from) && offsets.has(from + source.length) && !insideWord(from + source.length));
+      const term = longestFirst.find(({ source }) => {
+        if (!normalized.startsWith(source, from)) return false;
+        const end = offsets.get(from + source.length);
+        return end !== undefined && !insideWord(from + source.length)
+          && !breaks.some(point => offset + start < point && point < offset + end);
+      });
       if (!term) continue;
       const end = offsets.get(from + term.source.length)!;
       result += prose.slice(consumed, start);
@@ -48,10 +52,10 @@ export function protectTerms(text: string, terms: Term[]) {
   let protectedText = '';
   let start = 0;
   for (const match of text.matchAll(codeMarkers)) {
-    protectedText += replaceWords(text.slice(start, match.index)) + match[0];
+    protectedText += replaceWords(text.slice(start, match.index), start) + match[0];
     start = match.index + match[0].length;
   }
-  protectedText += replaceWords(text.slice(start));
+  protectedText += replaceWords(text.slice(start), start);
   return {
     text: protectedText,
     local: /^[\s\p{P}]*$/u.test(prose(protectedText)),

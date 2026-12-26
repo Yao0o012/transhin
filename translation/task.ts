@@ -20,8 +20,8 @@ type Version = {
 const maxRepairs = 3;
 
 // The model, revision and target are fixed for the lifetime of one ReadingTask.
-function inputKey({ text, code, formats }: ReadingUnit) {
-  return JSON.stringify([text, code, formats]);
+function inputKey({ text, code, formats, breaks }: ReadingUnit) {
+  return JSON.stringify([text, code, formats, breaks]);
 }
 
 export class ReadingTask {
@@ -153,7 +153,7 @@ export class ReadingTask {
           this.finish(cached);
           continue;
         }
-        const paragraphs = group.map(({ id, text, formats }) => ({ id, text, formats }));
+        const paragraphs = group.map(({ id, text, formats, breaks }) => ({ id, text, formats, breaks }));
         const { retries } = pending[0]!;
         const reply = await request({ ...this.selection, paragraphs }, signal, retries);
         if (signal.aborted) return;

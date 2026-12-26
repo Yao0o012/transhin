@@ -62,13 +62,20 @@ function visible(node: Element): boolean {
     && !(style.width === '0px' && /^(hidden|clip)$/.test(style.overflowX));
 }
 
-type Buffer = { text: string; code?: string[]; formats?: InlineFormat[] };
+type Buffer = { text: string; code?: string[]; formats?: InlineFormat[]; breaks?: number[] };
+
+// Only record the position of an interruption in readable prose. Do not
+// collect hidden text or introduce characters into the model's input.
+function interrupt(buffer: Buffer) {
+  const offset = buffer.text.length;
+  if (offset && buffer.breaks?.at(-1) !== offset) buffer.breaks?.push(offset);
+}
 
 function readingText(child: ChildNode, buffer: Buffer) {
   const { code, formats } = buffer;
   if (child.nodeType === child.TEXT_NODE) {
     const parent = child.parentElement;
-    if (parent?.checkVisibility && getComputedStyle(parent).fontSize === '0px') return;
+    if (parent?.checkVisibility && getComputedStyle(parent).fontSize === '0px') return interrupt(buffer);
     const text = child.textContent ?? '';
     if (!code) buffer.text += text;
     else {
@@ -79,7 +86,8 @@ function readingText(child: ChildNode, buffer: Buffer) {
   }
   if (child.nodeType !== child.ELEMENT_NODE) return;
   const element = child as Element;
-  if (element.matches(excluded) || !visible(element)) return;
+  if (element.hasAttribute('data-transhin')) return;
+  if (element.matches(excluded) || !visible(element)) return interrupt(buffer);
   if (element.tagName === 'BR') {
     if (!code || (buffer.text && !buffer.text.endsWith(' '))) buffer.text += ' ';
     return;
@@ -91,6 +99,7 @@ function readingText(child: ChildNode, buffer: Buffer) {
     const literal = { text: '' };
     for (const part of element.childNodes) readingText(part, literal);
     if (literal.text) buffer.text += protect(code, literal.text);
+    else interrupt(buffer);
   } else {
     for (const part of element.childNodes) readingText(part, buffer);
   }
@@ -113,31 +122,40 @@ function translatable(text: string) {
   return !(/\d/.test(words) && /^[\s\d.,/-]+$/.test(numericDate));
 }
 
-type Passage = { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[]; formats?: InlineFormat[] };
+type Passage = { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[]; formats?: InlineFormat[]; breaks?: number[] };
 export type ReadingUnit = Passage & { id: string };
 
 // Flush before a nested block so an item's translation stays above its sublist.
 function passages(node: HTMLElement, collect: (passage: Passage) => void, descend: boolean) {
-  let buffer = { text: '', code: [] as string[], formats: [] as InlineFormat[] };
+  let buffer = { text: '', code: [] as string[], formats: [] as InlineFormat[], breaks: [] as number[] };
   let start: ChildNode | undefined;
   let end: ChildNode | undefined;
   function flush() {
     const { code, formats } = buffer;
     const text = buffer.text.trimEnd();
     if (start && end && translatable(text)) {
-      collect({ node, start, end, text, code, formats: sourceFormats(text, formats) });
+      const breaks = buffer.breaks.filter(point => point < text.length);
+      collect({ node, start, end, text, code, formats: sourceFormats(text, formats),
+        breaks: breaks.length ? breaks : undefined });
     }
-    buffer = { text: '', code: [], formats: [] };
+    buffer = { text: '', code: [], formats: [], breaks: [] };
     start = undefined;
     end = undefined;
   }
   for (const child of node.childNodes) {
     if (child.nodeType === child.ELEMENT_NODE) {
       const block = child as HTMLElement;
-      if (block.matches(excluded)) continue;
+      if (block.hasAttribute('data-transhin')) continue;
+      if (block.matches(excluded)) {
+        interrupt(buffer);
+        continue;
+      }
       // A custom or legacy wrapper can contain several independent semantic blocks.
       if (!block.matches(literalElements) && (block.matches(blocks) || block.querySelector(blocks))) {
-        if (!visible(block)) continue;
+        if (!visible(block)) {
+          interrupt(buffer);
+          continue;
+        }
         flush();
         if (descend) passages(block, collect, true);
         continue;
@@ -181,6 +199,7 @@ export function isCurrent(unit: ReadingUnit) {
   let current = false;
   passages(node, passage => {
     if (passage.end === end && passage.text === text && sameFormats(passage, unit)
+      && passage.breaks?.join() === unit.breaks?.join()
       && passage.code.length === unit.code.length
       && passage.code.every((literal, i) => literal === unit.code[i])) current = true;
   }, false);
