@@ -11,6 +11,7 @@ export type GlossaryRequest =
   | { type: 'glossary.delete'; previous: TermRef }
   | { type: 'glossary.save'; term: Term; previous?: TermRef };
 
+export type GlossarySummary = { count: number; revision: string };
 export type GlossaryReply = { entries: GlossaryEntry[]; error?: 'duplicate' | 'stale' };
 
 export function normalizeTerm(text: string) {

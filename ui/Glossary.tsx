@@ -52,9 +52,14 @@ export function Glossary() {
     return entry.target === null ? t('All languages', '所有目标语言') : targetLabel(entry.target, t);
   }
 
+  const impact = t(
+    'Glossary changes stop page and selection translations in the affected languages. Entries kept in the original affect all languages. Completed page translations stay visible.',
+    '增删或修改词条会停止相关目标语言的整页和划词翻译，保留已显示的整页译文。“始终保留原文”影响所有目标语言。',
+  );
+
   async function remove(entry: GlossaryEntry) {
     const label = entry.source + ' · ' + scope(entry);
-    if (!confirm(t('Delete this term?', '删除这个词条？') + '\n' + label)) return;
+    if (!confirm(t('Delete this term?', '删除这个词条？') + '\n' + label + '\n' + impact)) return;
     setBusy(true);
     const result = await request({ type: 'glossary.delete', previous: { id: entry.id, revision: entry.revision } });
     setBusy(false);
@@ -139,6 +144,7 @@ export function Glossary() {
               onChange={event => setDraft({ ...draft, translation: event.target.value })} />
           </label>
         </>}
+        <p className="text-sm leading-relaxed text-muted">{impact}</p>
         {conflict ? <div className="rounded-xl bg-canvas p-3 wrap-anywhere" role="alert">
           {t('This term already exists', '已有相冲突的词条')} · {conflict.source} · {scope(conflict)}
           <button type="button" className={action} onClick={() => edit(conflict)}>

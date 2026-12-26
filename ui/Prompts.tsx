@@ -36,6 +36,10 @@ export function Prompts() {
   }
 
   const { defaultId } = catalog;
+  const impact = t(
+    'Changing the text or deleting this prompt stops page and selection translations using this prompt. Completed page translations stay visible. Renaming does not stop translation.',
+    '更改正文或删除提示词会停止使用它的整页和划词翻译，保留已显示的整页译文。仅改名不影响翻译。',
+  );
   const outdated = t('This prompt changed. Review the latest version.', '提示词已变更，请核对最新版本。');
 
   async function update(prompt: Prompt, type: 'prompt.default' | 'prompt.delete') {
@@ -44,7 +48,7 @@ export function Prompts() {
       const warning = wasDefault
         ? t('Delete the default prompt? Custom prompts will be disabled.', '删除默认提示词？删除后默认设置将回到未启用。')
         : t('Delete this prompt?', '删除这个提示词？');
-      if (!confirm(warning + '\n' + prompt.name)) return;
+      if (!confirm(warning + '\n' + prompt.name + '\n' + impact)) return;
     }
     const previous = { id: prompt.id, version: prompt.version };
     setBusy(true);
@@ -102,6 +106,7 @@ export function Prompts() {
           <textarea name="body" className={field + ' py-2'} rows={5} value={draft.body}
             onChange={event => setDraft({ ...draft, body: event.target.value })} />
         </label>
+        {draft.previous && <p className="text-sm leading-relaxed text-muted">{impact}</p>}
         {error && <p role="alert">{error}</p>}
         <div className="flex gap-2">
           <button className="primary">{t('Save prompt', '保存提示词')}</button>

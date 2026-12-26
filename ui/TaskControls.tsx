@@ -59,6 +59,8 @@ function Progress({ phase, waiting, stabilizing, issue, total, completed, failed
   };
   const host = issue && new URL(issue.model.baseUrl).host;
   const advice = {
+    rules: t('Translation rules changed. Check your choices, then retranslate or restore the original.',
+      '翻译规则已更改。请核对选择后重新翻译，或恢复原文。'),
     changed: t('The model settings changed. Confirm your selection to retranslate.', '模型配置已更改，请确认选择后重新翻译。'),
     ...modelAdvice(t),
     permission: t(`Allow access to ${host} in Settings using “Load models”.`,

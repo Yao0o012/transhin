@@ -1,3 +1,4 @@
+import { applicableTerms } from '../glossary/service';
 import { loadPromptChoices } from '../prompts/service';
 import { accessFor, modelRef } from '../models/profile';
 import { loadModels } from '../models/service';
@@ -25,7 +26,9 @@ export async function togglePage(tab: chrome.tabs.Tab | undefined) {
   if (!preferences || !model || !rules || !await chrome.permissions.contains(accessFor(model.baseUrl))) {
     return showCommandPanel(tab);
   }
-  const selection = { model: modelRef(model), target: status.choice.target ?? preferences.target, ...rules };
+  const target = status.choice.target ?? preferences.target;
+  const { revision: glossaryRevision } = await applicableTerms(target);
+  const selection = { model: modelRef(model), target, glossaryRevision, ...rules };
   await send(address, { type: 'start', articleId: status.articleId, selection, language: preferences.language });
 }
 
