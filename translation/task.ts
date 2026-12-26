@@ -9,7 +9,7 @@ import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
 import type { InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from './protocol';
 
-type Work = { retries: number; translation?: Paragraph; failed?: boolean; manual?: boolean };
+type Work = { retries: number; filtered?: boolean; translation?: Paragraph; failed?: boolean; manual?: boolean };
 type Version = {
   work: Work;
   position: ReturnType<typeof positionOf>;
@@ -20,8 +20,8 @@ type Version = {
 const maxRepairs = 3;
 
 // The model, revision and target are fixed for the lifetime of one ReadingTask.
-function inputKey({ text, code, formats }: ReadingUnit) {
-  return JSON.stringify([text, code, formats]);
+function inputKey({ text, code, formats, breaks }: ReadingUnit) {
+  return JSON.stringify([text, code, formats, breaks]);
 }
 
 export class ReadingTask {
@@ -154,7 +154,7 @@ export class ReadingTask {
           this.finish(cached);
           continue;
         }
-        const paragraphs = group.map(({ id, text, formats }) => ({ id, text, formats }));
+        const paragraphs = group.map(({ id, text, formats, breaks }) => ({ id, text, formats, breaks }));
         const { retries } = pending[0]!;
         const reply = await request({ ...this.selection, paragraphs }, signal, retries);
         if (signal.aborted) return;
@@ -182,14 +182,21 @@ export class ReadingTask {
           this.cancel();
           return;
         }
+        const localIds = 'translations' in reply && reply.localIds;
+        const settled: Work[] = [];
         group.forEach((sender, i) => {
+          if (localIds && !localIds.includes(sender.id)) return;
           const work = pending[i]!;
+          settled.push(work);
           const match = 'translations' in reply && reply.translations.find(item => item.id === sender.id);
-          if (match && restoreCode(match.text, sender.code) !== undefined) work.translation = match;
-          work.failed = !work.translation;
+          const restored = match ? restoreCode(match.text, sender.code) : undefined;
+          if (match && restored !== undefined) {
+            if (localIds && restored === restoreCode(sender.text, sender.code)) work.filtered = true;
+            else work.translation = match;
+          } else work.failed = true;
         });
-        if (!pending[0]!.manual) this.results.set(key, pending);
-        this.finish(pending);
+        if (!localIds && !pending[0]!.manual) this.results.set(key, pending);
+        this.finish(settled);
       }
     } finally {
       this.running = false;
@@ -242,7 +249,10 @@ export class ReadingTask {
         continue;
       }
       this.generated.removeHint(unit);
-      if (!isCurrent(unit)) this.expire(unit);
+      if (work.filtered) {
+        this.active.delete(unit);
+        this.total--;
+      } else if (!isCurrent(unit)) this.expire(unit);
       else if (work.translation) this.display(unit, work.translation);
       else this.showRetry(unit);
     }

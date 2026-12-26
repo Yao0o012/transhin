@@ -8,7 +8,7 @@ import { isStyle, styleInstructions } from './styles';
 import { alignTranslations } from './response';
 import { loadModels } from '../models/service';
 import { chat, ModelError } from '../models/transport';
-import type { TranslationReply, TranslationRequest } from './protocol';
+import type { Paragraph, TranslationReply, TranslationRequest } from './protocol';
 
 function paragraphMessages({ target, paragraphs, style }: TranslationRequest) {
   if (!isStyle(style) || !Array.isArray(paragraphs)
@@ -41,7 +41,7 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
     },
   };
   const terms = (await loadGlossary()).filter(entry => entry.target === null || entry.target === input.target);
-  const protectedText = new Map(input.paragraphs.map(({ id, text }) => [id, protectTerms(text, terms)]));
+  const protectedText = new Map(input.paragraphs.map(({ id, text, breaks }) => [id, protectTerms(text, terms, breaks)]));
   const paragraphs = input.paragraphs.map(({ id, text, formats }) => {
     const protectedSource = protectedText.get(id)!.text;
     // Scope format IDs to this paragraph on the wire. Local IDs remain
@@ -51,20 +51,26 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
     })) : undefined;
     return { id, text: protectedSource, formats: scoped };
   });
+  function restore(item: Paragraph) {
+    if (apiKey && item.text.includes(apiKey)) return [];
+    const text = protectedText.get(item.id)!.restore(item.text);
+    if (text === undefined || (apiKey && text.includes(apiKey))) return [];
+    const formats = text === item.text ? item.formats?.map(format => ({
+      ...format, id: format.id.slice(item.id.length + 1),
+    })) : undefined;
+    return [{ id: item.id, text, formats }];
+  }
+  // A local result is a context boundary. Let the document reschedule
+  // the rest against its current layout before any model call.
+  const local = paragraphs.filter(item => protectedText.get(item.id)!.local);
+  if (local.length) {
+    return { local: { translations: local.flatMap(restore), localIds: local.map(item => item.id) } };
+  }
   return {
     messages: paragraphMessages({ ...input, paragraphs }),
     pageTab: tabId,
     parse(value: string): TranslationReply {
-      const translations = alignTranslations(paragraphs, value).flatMap(item => {
-        if (apiKey && item.text.includes(apiKey)) return [];
-        const text = protectedText.get(item.id)!.restore(item.text);
-        if (text === undefined || (apiKey && text.includes(apiKey))) return [];
-        const formats = text === item.text ? item.formats?.map(format => ({
-          ...format, id: format.id.slice(item.id.length + 1),
-        })) : undefined;
-        return [{ id: item.id, text, formats }];
-      });
-      return { translations };
+      return { translations: alignTranslations(paragraphs, value).flatMap(restore) };
     },
   };
 }
@@ -89,22 +95,25 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   const profile = profiles.find(item => item.id === model.id);
   if (!profile || !sameModel(profile, model)) return { error: 'changed' };
   if (typeof target !== 'string' || !target.trim()) return { error: 'invalid' };
-  const { messages, pageTab, parse } = await prepareTranslation(input, tabId, profile.apiKey);
+  const prepared = await prepareTranslation(input, tabId, profile.apiKey);
+  async function beforeSend() {
+    // The connection's sender is a snapshot taken before storage and permission checks.
+    if (!await hasPageAccess(sender)) {
+      await chrome.tabs.sendMessage(tabId, { type: 'page.blocked' }, { documentId: sender.documentId }).catch(() => {});
+      throw new Error('Cannot access page');
+    }
+    if (!(await chrome.tabs.get(tabId)).active) throw new InactiveTab();
+  }
+  if (prepared.local) {
+    await beforeSend();
+    return prepared.local;
+  }
+  const { messages, pageTab, parse } = prepared;
   if (!messages) return { error: 'invalid' };
   const block = await restriction(profile);
   if (block.stop) return { error: block.stop.code };
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const value = await chat(profile, messages, {
-    signal,
-    async beforeSend() {
-      // The connection's sender is a snapshot taken before storage and permission checks.
-      if (!await hasPageAccess(sender)) {
-        await chrome.tabs.sendMessage(tabId, { type: 'page.blocked' }, { documentId: sender.documentId }).catch(() => {});
-        throw new Error('Cannot access page');
-      }
-      if (!(await chrome.tabs.get(tabId)).active) throw new InactiveTab();
-    },
-  }).catch(async error => {
+  const value = await chat(profile, messages, { signal, beforeSend }).catch(async error => {
     await recordFailure(profile, error, { retries, pageTab });
     throw error;
   });

@@ -16,9 +16,9 @@ export function samePageSelection(current: PageSelection, next: PageSelection) {
 }
 
 export type Paragraph = { id: string; text: string; formats?: InlineFormat[] };
-export type TranslationRequest = PageSelection & { paragraphs: Paragraph[] };
+export type TranslationRequest = PageSelection & { paragraphs: (Paragraph & { breaks?: number[] })[] };
 export type TranslationReply =
-  | { translations: Paragraph[] }
+  | { translations: Paragraph[]; localIds?: string[] }
   | { result: string }
   | { error: QueryError | 'changed'; retryAt?: number }
   | { waitUntil: number }
