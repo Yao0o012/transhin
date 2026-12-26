@@ -1,17 +1,7 @@
-import type { Page } from '@playwright/test';
+import { addPrompt } from './prompts';
 import { expect, test } from './extension';
 import { customModel, openSettings, saveModel } from './models';
 import { completion, mockTranslations } from './reading';
-
-async function addPrompt(settings: Page, name: string, body: string) {
-  await settings.getByRole('button', { name: 'Add prompt' }).press('Enter');
-  const field = settings.getByLabel('Prompt name');
-  await expect(field).toBeFocused();
-  await field.fill(name);
-  await settings.getByLabel('Prompt text').fill(body);
-  await settings.getByRole('button', { name: 'Save prompt' }).press('Enter');
-  await expect(settings.getByRole('status')).toHaveText('Prompt saved');
-}
 
 const first = 'Keep sentences short.\n\n  Use simple terms.';
 const second = 'Preserve metre.\nKeep the rhyme.';
@@ -294,6 +284,12 @@ test('C05 · the panel can read a name and content revision, never the prompt di
     await expect(panel.getByRole('main')).toContainText(label);
     await expect(panel.getByRole('main')).toContainText(/prompt text.*model.*API keys/i);
     const result = await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'prompt.summary' }));
+    const menu = await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'prompt.summary', includeChoices: true }));
+    expect(menu.choices).toEqual([
+      { id: expect.any(String), name: expect.stringMatching(/^(Manual|Guide)$/), revision: expect.any(Number) },
+      { id: expect.any(String), name: 'Poetry', revision: expect.any(Number) },
+    ]);
+    expect(JSON.stringify(menu)).not.toMatch(/Keep sentences|simple terms|metre|rhyme|jargon/);
     expect(await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'prompt.read' }))).toBeFalsy();
     expect(JSON.stringify(result)).not.toMatch(/Keep sentences|simple terms|Poetry|metre|rhyme/);
     await panel.close();
