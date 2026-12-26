@@ -29,6 +29,22 @@ function restrictionKey({ id, revision }: ModelRef) {
   return 'restriction:' + id + ':' + revision;
 }
 
+// Options pages have no reader to receive account.stop. A queued sample
+// must end even when the reduced limit leaves no slot to recheck it in.
+export function watchSampleQueue(profile: ModelRef, observed?: string) {
+  const key = restrictionKey(profile);
+  const controller = new AbortController();
+  function changed(changes: Record<string, chrome.storage.StorageChange>) {
+    const block = changes[key]?.newValue as Restriction | undefined;
+    if (block?.stop && block.stop.token !== observed) controller.abort(new ModelError(block.stop.code));
+  }
+  chrome.storage.session.onChanged.addListener(changed);
+  return {
+    signal: controller.signal,
+    release: () => chrome.storage.session.onChanged.removeListener(changed),
+  };
+}
+
 export async function restriction(profile: ModelRef): Promise<Restriction> {
   const key = restrictionKey(profile);
   const block = (await chrome.storage.session.get<Record<string, Restriction>>(key))[key] ?? {};
@@ -39,15 +55,17 @@ export async function restriction(profile: ModelRef): Promise<Restriction> {
 export async function recordFailure(profile: ModelRef, failure: unknown, attempt?: { retries: number; pageTab?: number }) {
   if (!(failure instanceof ModelError)) return;
   const { code, retryAt } = failure;
+  // A 503 can include Retry-After, but it governs only that operation.
+  if (code !== 'auth' && code !== 'quota' && code !== 'rate') return;
   const key = restrictionKey(profile);
   await navigator.locks.request(key, async () => {
     const block = await restriction(profile);
     if (code === 'auth' || code === 'quota') {
       block.stop = { code, token: crypto.randomUUID() };
-    } else if (code === 'rate' || (code === 'network' && retryAt)) {
-      const delay = code === 'rate' ? backoff(code, attempt?.retries ?? 0) : 1000;
+    } else {
+      const delay = backoff(code, attempt?.retries ?? 0);
       block.waitUntil = Math.max(block.waitUntil ?? 0, Date.now() + delay, retryAt ?? 0);
-    } else return;
+    }
     await chrome.storage.session.set({ [key]: block });
     if (code === 'auth' || code === 'quota') await notifyReaders(profile, code, attempt?.pageTab);
   });

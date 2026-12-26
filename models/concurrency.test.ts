@@ -29,7 +29,7 @@ function sampleService(baseUrl: string) {
           : Object.fromEntries(Object.entries(key).map(([name, value]) => [name, data[name] ?? value])),
         set: async (values: Record<string, unknown>) => { Object.assign(data, values); },
       },
-      session: { get: async () => ({}) },
+      session: { get: async () => ({}), onChanged: { addListener() {}, removeListener() {} } },
     },
   });
   const calls: Array<() => void> = [];

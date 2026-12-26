@@ -503,3 +503,42 @@ test('D22 · changing a waiting selection and cancelling a queued article discar
   expect(model.peak).toBe(2);
   expect(calls).toHaveLength(2);
 });
+
+test('D22/D26 · account stops reach queued samples immediately even after a limit reduction', async ({ extension }) => {
+  const { settings, calls } = await heldModel(extension);
+  const windows = [settings];
+  for (let i = 0; i < 4; i++) {
+    if (i) windows.push(await newWindow(settings));
+    await testSample(windows[i]!);
+    if (i < 3) await expect.poll(() => calls.length).toBe(i + 1);
+    else await expect(waiting(windows[i]!)).toBeVisible();
+  }
+  const editor = await newWindow(settings, settings.url() + '#usage');
+  await setConcurrency(editor, 'Cloud', 1);
+  calls[2]!.finish(Response.json({ error: { message: 'private ' + customModel.apiKey } }, { status: 401 }));
+  for (const page of windows.slice(2)) {
+    await expect(page.getByRole('alert')).toContainText('API key');
+    await expect(page.locator('body')).not.toContainText(customModel.apiKey);
+  }
+  // Neither a success that predates the stop nor a later rate limit repairs the account.
+  calls[1]!.finish(completion('较早的试译'));
+  calls[0]!.finish(new Response(null, { status: 429, headers: { 'Retry-After': '2' } }));
+  await expect(settings.getByRole('alert')).toContainText('Rate limit');
+  const start = Date.now();
+  await testSample(settings);
+  await expect(settings.getByRole('alert')).toContainText('Rate limit');
+  expect(calls).toHaveLength(3);
+  const list = windows[1]!.getByRole('button', { name: 'Load models' });
+  await list.click();
+  await expect(windows[1]!.getByRole('alert')).toContainText('Rate limit');
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, start + 2000 - Date.now())));
+  await list.click();
+  await expect(windows[1]!.getByRole('alert')).toContainText('API key');
+  await testSample(settings);
+  await expect.poll(() => calls.length).toBe(4);
+  calls[3]!.finish(completion('修复完成'));
+  await expect(settings.getByText('修复完成')).toBeVisible();
+  await list.click();
+  await expect(windows[1]!.getByLabel('Available models')).toContainText('while-busy');
+  expect(calls).toHaveLength(4);
+});

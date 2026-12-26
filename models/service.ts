@@ -1,7 +1,7 @@
 import { withTranslationSlot, type SlotOptions } from './concurrency';
 import { reportDailyUsage } from '../usage/service';
 import { extensionPage } from '../extension-page';
-import { clearRestriction, recordFailure, restriction } from './availability';
+import { clearRestriction, recordFailure, restriction, watchSampleQueue } from './availability';
 import { chat, listModels, ModelError } from './transport';
 import { baseUrls } from './providers';
 import { sameModel, isLoopback, normalizeBaseUrl, type Catalog, type Connection, type Draft, type ListResult, type ModelRequest, type ProbeResult, type Profile } from './profile';
@@ -88,7 +88,7 @@ async function list(draft: Connection): Promise<ListResult> {
     return { ids: await listModels(connection) };
   } catch (error) {
     // Missing list permissions do not imply the account cannot translate.
-    if (saved && error instanceof ModelError && (error.code === 'rate' || error.code === 'network')) {
+    if (saved && error instanceof ModelError && error.code === 'rate') {
       await recordFailure(saved, error);
     }
     return { error: error instanceof ModelError ? error.code : 'network' };
@@ -102,6 +102,8 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
   // A reader-initiated sample can check whether the account has been repaired.
   const block = await restriction(stored);
   if (block.waitUntil) return { error: 'rate' };
+  const queue = watchSampleQueue(stored, block.stop?.token);
+  const signal = options.signal ? AbortSignal.any([options.signal, queue.signal]) : queue.signal;
   return withTranslationSlot<ProbeResult>(stored, async queued => {
     if (queued) {
       const current = await loadModels();
@@ -121,7 +123,10 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
       await recordFailure(stored, error);
       return { error: error instanceof ModelError ? error.code : 'network' };
     }
-  }, options);
+  }, { ...options, signal }).catch(error => {
+    if (error instanceof ModelError) return { error: error.code };
+    throw error;
+  }).finally(queue.release);
 }
 
 type OptionsRequest = { type: 'model.test'; profile: Profile } | { type: 'model.list'; connection: Connection };
