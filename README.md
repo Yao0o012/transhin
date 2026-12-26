@@ -63,6 +63,8 @@
 
 **上下文和版式**　同一优先范围内连续、稳定的自然段可一起发送，每组最多 3 段、合计 2,000 个 Unicode 码点。超长单段完整单发。标题、不同评论、列表项、单元格或未稳定的中间段会隔开上下文。进度按段落位置和版本计，单段重试只发失败段。遇到超时、临时网络故障或限流，每段最多自动重试两次。
 
+**核对用量**　在面板查看服务报告的本页和今日整页翻译用量，在「用量与性能」查看今日汇总。只报告总数时列为「未拆分」。同一篇中恢复原文或更换模型，已用 Token 继续累计。换文章或刷新页面后，本页重新计数。
+
 整页译文尽量保留强调、斜体、删除线、行内命令和链接。译文链接使用可核实的原文目标，点击时才访问。网站反复更改链接目标时，译文链接会退为文字，请使用原链接。格式不可靠时显示完整纯文本。不能确认段落归属或还原命令与术语时，保留原文并提示重试。**完成只表示通过了结构检查。** 请对照原文核实重要的否定、数值和指代。
 
 **排查问题**　若一行文字只露出一部分，或缩放和裁切使可见范围难以判断，扩展可能跳过整段受影响的文字，选区也可能无法翻译。局部失败可点击「重试」。密钥或额度异常时检查账户、保存修改并重新试译，再恢复原文并重新开始。Chrome 内部页面、商店、PDF 和嵌入框架内的正文不支持翻译。
@@ -133,6 +135,8 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 4. **Cancel** stops following the page and keeps completed translations. **Restore original** also clears translations, notices and the lookup dialog. When a task exists, the page shortcut always restores the original, even after pausing or cancelling and while waiting. Requests already sent may still incur charges. Start again after switching articles.
 
 **Context and formatting**　Adjacent stable paragraphs in the same priority range may travel together, up to three paragraphs and 2,000 Unicode code points in total. A longer paragraph travels alone in full. Headings, separate comments, list items, cells and unsettled paragraphs separate groups. Progress counts individual positions and versions. **Retry** sends only the failed paragraph. Timeouts, transient network errors and rate limits allow up to two automatic retries per paragraph.
+
+**Check usage**　The panel shows service-reported token counts for page translation on this page and today. Open **Usage and performance** for today's summary. A total without a breakdown appears as **Unsplit**. Restoring the original or switching models keeps the count for this article. Opening another article or refreshing the page starts a new page count.
 
 Page translations can include emphasis, italics, strikethrough, inline commands and links. A translated link uses a verified original destination and opens only when activated. If a site repeatedly changes that destination, the translated link becomes plain text. Use the original link instead. If formatting is unreliable, the complete translation appears as plain text. If Transhin cannot verify the paragraph or its protected terms and commands, it leaves the original and offers a retry. **Completion indicates that structural checks passed.** Compare negations, numbers and references with the original.
 
