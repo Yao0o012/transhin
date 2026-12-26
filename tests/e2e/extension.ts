@@ -1,13 +1,13 @@
 import { mockModels, type ModelHandler } from './mockModel';
 import { answerPermission } from './permission';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, test as base, type BrowserContext, type Page } from '@playwright/test';
 
 // A native toolbar popup is attached by Chromium as an 'other' target.
 process.env.PW_CHROMIUM_ATTACH_TO_OTHER = '1';
-const path = resolve('.output/chrome-mv3');
+const production = resolve('.output/chrome-mv3');
 
 export type Extension = {
   readonly context: BrowserContext;
@@ -19,9 +19,13 @@ export type Extension = {
   restart(): Promise<void>;
 };
 
-export const test = base.extend<{ extension: Extension }>({
-  extension: async ({ locale, colorScheme }, use) => {
+export const test = base.extend<{ extension: Extension; upgradeFrom: string }>({
+  upgradeFrom: ['', { option: true }],
+  extension: async ({ locale, colorScheme, upgradeFrom }, use) => {
     const profile = await mkdtemp(join(tmpdir(), 'transhin-'));
+    // Chrome derives an unpacked extension's ID from its path. Keep both stable across the upgrade.
+    const path = upgradeFrom ? join(profile, 'unpacked') : production;
+    if (upgradeFrom) await cp(resolve(upgradeFrom), path, { recursive: true });
     const models = await mockModels(profile);
     const requests: string[] = [];
     async function launch() {
@@ -55,6 +59,7 @@ export const test = base.extend<{ extension: Extension }>({
     }
 
     let session = await launch();
+    let upgradePending = !!upgradeFrom;
     try {
       await use({
         get context() { return session.context; },
@@ -64,6 +69,11 @@ export const test = base.extend<{ extension: Extension }>({
         answerPermission: allow => answerPermission(profile, allow),
         async restart() {
           await session.context.close();
+          if (upgradePending) {
+            await rename(path, join(profile, 'previous'));
+            await cp(production, path, { recursive: true });
+            upgradePending = false;
+          }
           session = await launch();
         },
         async openPopup(tab = session.context.pages()[0]!) {
