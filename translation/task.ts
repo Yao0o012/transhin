@@ -1,4 +1,5 @@
 import { isLoopback } from '../models/profile';
+import { literalDigest } from '../cache/key';
 import { defaultBatchLimits, type BatchLimits } from './batch';
 import { maxAutomaticRetries } from '../models/failure';
 import { request, retryDeadline, wait } from './client';
@@ -343,10 +344,10 @@ export class ReadingTask {
     }
     // A retry can reuse the same reading unit. Never accept its earlier response ID.
     const requestNumber = ++this.requestNumber;
-    const paragraphs = groups.flatMap((items, index) => items.map(({ text, formats, breaks }) => ({
+    const paragraphs = groups.flatMap((items, index) => items.map(({ text, formats, breaks, code }) => ({
       // Fixed width keeps the estimate stable on resume. getRandomValues also works on HTTP.
       id: Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16).padStart(8, '0')).join(''),
-      text, formats, breaks, group: groups.length > 1 ? index + 1 : undefined,
+      text, formats, breaks, literalDigest: literalDigest(code), group: groups.length > 1 ? index + 1 : undefined,
     })));
     const { retries } = pending[0]!;
     const verify = () => {
