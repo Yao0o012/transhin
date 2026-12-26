@@ -2,9 +2,10 @@ import { migrationNotice } from '../preferences';
 import { restoreCode } from '../translation/code';
 import { request } from '../translation/client';
 import { sameSelection, type PageChoice, type Selection } from '../translation/protocol';
-import { matches, readRange, readSelection, type SelectedText } from './range';
+import { matches, readLookup, readRange, readSelection, type SelectedText } from './range';
 import type { SelectionSettings } from './settings';
 import { createSelectionView } from './view';
+import { wordBlock } from './word';
 
 export function createSelectionReader(choice: () => PageChoice) {
   const view = createSelectionView(() => {
@@ -47,7 +48,7 @@ export function createSelectionReader(choice: () => PageChoice) {
   }
 
   function translate() {
-    const source = readSelection();
+    const source = readLookup();
     if (!source || document.hidden) return false;
     if (current && matches(current, source) && active) return true;
     close();
@@ -58,8 +59,9 @@ export function createSelectionReader(choice: () => PageChoice) {
 
   function start(source: SelectedText, original?: Selection) {
     active = new AbortController();
-    // Observe only the selected subtree and its ancestor chain during a lookup.
-    const root = source.range.commonAncestorContainer;
+    // A sibling outside the range can change a word's meaning.
+    const context = source.context && source.word && wordBlock(source.word.node);
+    const root = context ?? source.range.commonAncestorContainer;
     guard.observe(root, { attributes: true, childList: true, characterData: true, subtree: true });
     for (let parent = root.parentElement; parent; parent = parent.parentElement) {
       guard.observe(parent, { attributes: true, childList: true });
@@ -94,7 +96,10 @@ export function createSelectionReader(choice: () => PageChoice) {
     view.display(source.range, t('Translating…', '正在翻译…'), 'pending');
     const id = crypto.getRandomValues(new Uint32Array(3)).join('-');
     const reply = await request({
-      ...selection, operation: { id, mode: 'translation', text: source.text },
+      ...selection,
+      operation: source.word
+        ? { id, mode: 'word', text: source.text, language: resolved.language, ...source.context }
+        : { id, mode: 'translation', text: source.text },
     }, signal);
     if (signal.aborted) return;
     if (!valid(source)) return close();
