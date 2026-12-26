@@ -24,6 +24,8 @@
 
 **v0.3.0 开发版 · 自定义提示词**　在「设置 → 自定义提示词」保存多份有名称的翻译要求，选一份「设为默认」。在面板核对提示词和模型。下次主动翻译整页时，启用的正文会发给该模型。请勿填写密码或密钥。选择「取消默认」或确认删除默认项后，默认提示词回到未启用。保存、切换、获取模型列表和固定短句试译都不会发送提示词。
 
+同时打开多个设置页时，已保存的提示词和词条会同步显示，各页保留自己的草稿。另一页已修改或删除同一条记录时，旧草稿无法覆盖它。可以取消编辑，或选「用草稿新建提示词」或「用草稿新建词条」，核对后再保存。本地保存失败时请保留当前编辑页，检查存储空间或缩短内容后重试。
+
 在面板中，翻译风格和自定义提示词可分别「跟随全局」或临时改选。选「不使用」可仅在此文档停用提示词。恢复原文或在同一文档内切换文章会保留选择，刷新后回到全局默认。若指定的提示词已删除，请先重选、停用或恢复跟随。已有整页任务时，新增正文和单段重试继续沿用「当前任务」的选择。核对「待用选择」后点击「重新翻译」才会替换任务，此时按整页快捷键只会恢复原文。
 
 更改正在使用的提示词正文、删除该提示词或增删改适用词条后，依赖旧规则的翻译和重试会停止。已显示的整页译文会保留，已发请求仍可能计费。请核对选择后「重新翻译」或「恢复原文」。划词失效后请重新选择文字。仅改名或编辑其他语言的专用词条不会中断当前任务。
@@ -80,6 +82,8 @@ Use your own model in desktop Chrome to look up a word in context or read transl
 5. Set the interface language, appearance and default target in **Preferences**. The initial target is Simplified Chinese. On a regular HTTP(S) page, panel choices override the model and target for that document only. Click **Apply** after entering a custom language.
 
 **Custom prompts in the v0.3.0 development build**　Save named writing preferences in **Settings → Custom prompts**. Choose **Set as default** on one entry, then check the prompt and model in the panel. Starting a new page translation sends the enabled prompt text to that model. Never include passwords or API keys. **Clear default** or confirm deletion to turn the default off. Editing prompts, changing defaults, loading models and testing the fixed sample send no prompt text.
+
+Open settings pages share saved prompts and glossary entries. Each page keeps its own draft. If another page edits or deletes the same record, you can cancel or choose **Use draft for a new prompt** or **Use draft for a new term**, then review and save separately. If a local save fails, keep the editor open while you check storage space or shorten the draft and try again.
 
 In the panel, choose **Follow default** or override the style and prompt independently. Choose **Off** to disable prompts for this document. Restoring the original or switching articles within the document keeps these choices. Reloading resets them. If your chosen prompt was deleted, choose another, turn it off or follow the default. New text and retries use the **Current task** settings. Check **Next translation** and click **Retranslate** to switch. While a task exists, the page shortcut only restores the original.
 
