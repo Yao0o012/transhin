@@ -7,12 +7,12 @@ type Candidate = { unit: ReadingUnit; position: ReturnType<typeof positionOf>; s
 
 // A redraw can replace a whole thread, and inserting an earlier comment changes
 // sibling indexes. Compare containers up to the first surviving ancestor instead.
-export function positionOf({ node, start, end }: ReadingUnit) {
+export function positionOf({ node, start, end, containerText }: ReadingUnit) {
   const path = [];
   for (let element: HTMLElement | null = node; element; element = element.parentElement) {
     path.push({ ref: new WeakRef(element), tag: element.tagName, id: element.id });
   }
-  return { path, start: new WeakRef(start), end: new WeakRef(end) };
+  return { path, start: new WeakRef(start), end: new WeakRef(end), containerText };
 }
 
 export function samePosition(position: ReturnType<typeof positionOf>, unit: ReadingUnit) {
@@ -21,6 +21,12 @@ export function samePosition(position: ReturnType<typeof positionOf>, unit: Read
     const end = position.end.deref();
     return position.start.deref() === unit.start || end === unit.end || !end?.isConnected;
   }
+  // A detached anonymous article has no surviving anchor. Confirm its
+  // readable siblings even after a blank redraw. Adding a prefix is safe.
+  const before = position.containerText;
+  const after = unit.containerText;
+  if (before && after && !position.path[1]?.ref.deref()?.isConnected
+    && !before.endsWith(after) && !after.endsWith(before)) return false;
   let node: HTMLElement | null = unit.node;
   for (const { ref, tag, id } of position.path) {
     if (ref.deref()?.isConnected) return ref.deref() === node;
@@ -89,7 +95,16 @@ export function watchReading(
       if (!previous.has(node)) previous.set(node, []);
       previous.get(node)!.push(candidate);
     }
-    current = readDocument(doc).map(unit => {
+    const fresh = readDocument(doc);
+    // Use only the filtered reading units, never raw container text,
+    // attributes or link targets. JSON escapes newlines in literal content.
+    for (const [parent, siblings] of Map.groupBy(fresh, item => item.node.parentElement)) {
+      if (!parent || parent.id || parent === doc.body) continue;
+      const text = siblings.map(({ text, code, formats, breaks }) =>
+        '\n' + JSON.stringify([text, code, formats, breaks])).join('');
+      for (const item of siblings) if (!item.node.id) item.containerText = text;
+    }
+    current = fresh.map(unit => {
       const matches = previous.get(unit.node) ?? previous.get(unit.text);
       const index = matches?.findIndex(item => {
         if (!sameText(unit, item.unit) || !samePosition(item.position, unit)) return false;
@@ -105,6 +120,7 @@ export function watchReading(
       const candidate = matches.splice(index, 1)[0]!;
       // Reflow during the initial wait keeps the text clock but updates the pending semantics.
       candidate.unit.formats = unit.formats;
+      candidate.position.containerText = candidate.unit.containerText = unit.containerText;
       const linksChanged = !sameLinks(candidate.unit.links, unit.links);
       candidate.unit.links = unit.links;
       // Preserve the request ID while replacing every DOM reference together.
