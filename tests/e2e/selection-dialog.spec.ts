@@ -269,3 +269,29 @@ test('B07 · rapid double click sends once and a late reply cannot replace the n
   await expect(dialog).toHaveCount(0);
   expect(sent).toEqual(['Request A.', 'Request B.']);
 });
+
+test('B03/B06 · copying a retried word includes the displayed meanings and excludes controls', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>The client opens a <em>port</em>.</p>');
+  const sent: string[][] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { id, mode, text, sentence } = JSON.parse((await request.json()).messages[1].content);
+    sent.push([mode, text, sentence]);
+    if (sent.length === 1) return completion('malformed');
+    return completion(JSON.stringify({ id, mode, text: '端口', alternatives: ['港口'] }));
+  });
+  await article.locator('em').selectText();
+  await selectionButton(article).click();
+  const dialog = article.getByRole('dialog');
+  await dialog.getByRole('alert').selectText();
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  const result = 'In this sentence\n端口\nOther common meanings\n港口';
+  await expect(dialog).toContainText(result);
+  await extension.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://reader.test' });
+  await dialog.getByRole('button', { name: 'Copy' }).click();
+  await expect(dialog).toContainText('Copied');
+  expect(await article.evaluate(() => navigator.clipboard.readText())).toBe(result);
+  expect(sent).toEqual([
+    ['word', 'port', 'The client opens a port.'],
+    ['word', 'port', 'The client opens a port.'],
+  ]);
+});
