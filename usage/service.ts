@@ -34,9 +34,10 @@ async function pageUsage(article: Article) {
 
 function add(current: Tokens, next: Tokens) {
   const result: Tokens = { ...current };
-  for (const part of ['input', 'output', 'unsplit'] as const) {
+  for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput'] as const) {
     if (next[part] !== undefined) result[part] = (result[part] ?? 0) + next[part];
   }
+  if (next.projectedOutput) result.projectedOutput = true;
   return result;
 }
 

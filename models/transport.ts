@@ -1,4 +1,4 @@
-import { reportedTokens, type Tokens } from '../usage/tokens';
+import { estimateTokens, settleTokens, type Tokens } from '../usage/tokens';
 import { classifyFailure, retryAfter } from './failure';
 import { accessFor, normalizeBaseUrl, type Connection, type QueryError } from './profile';
 import { usesModelStudio } from './providers';
@@ -16,28 +16,42 @@ type Dispatch = {
   report?: (tokens: Tokens) => Promise<void>;
 };
 
-async function request(profile: Connection, url: string, body?: string, dispatch: Dispatch = {}) {
+type ChatMessage = { role: 'user' | 'system'; content: string };
+type ChatBody = { model: string; stream: false; messages: ChatMessage[] };
+
+async function request(profile: Connection, url: string, payload?: ChatBody, dispatch: Dispatch = {}) {
   const base = normalizeBaseUrl(profile.baseUrl);
   if (!base || new URL(url).origin !== new URL(base).origin || !await chrome.permissions.contains(accessFor(base))) {
     throw new ModelError('permission');
   }
   const { signal } = dispatch;
   await dispatch.beforeSend?.();
+  const body = payload && JSON.stringify(payload);
+  const projection = payload && dispatch.report && estimateTokens(payload.messages);
   const timeout = AbortSignal.timeout(25_000);
   const headers = new Headers();
   if (profile.apiKey) headers.set('Authorization', 'Bearer ' + profile.apiKey);
   if (body) headers.set('Content-Type', 'application/json');
-  const response = await fetch(url, {
-    method: body ? 'POST' : 'GET', headers, body,
-    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  }).catch(() => { throw new ModelError('network'); });
-  const data = await response.json().catch(error => {
-    if (response.ok && !(error instanceof SyntaxError)) throw new ModelError('network');
-    return null;
-  });
-  const usage = reportedTokens(data?.usage);
-  if (usage && dispatch.report) await dispatch.report(usage);
+  signal?.throwIfAborted();
+  let response: Response;
+  let data;
+  try {
+    response = await fetch(url, {
+      method: body ? 'POST' : 'GET', headers, body,
+      credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    }).catch(() => { throw new ModelError('network'); });
+    data = await response.json().catch(error => {
+      if (response.ok && !(error instanceof SyntaxError)) throw new ModelError('network');
+      return null;
+    });
+  } finally {
+    // A submitted request may be billed even if reading the response failed.
+    if (projection && dispatch.report) {
+      const content = Array.isArray(data?.choices) ? data.choices[0]?.message?.content : undefined;
+      await dispatch.report(settleTokens(data?.usage, projection, content));
+    }
+  }
   if (!response.ok || data?.error) {
     const code = classifyFailure(response.status, data);
     throw new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));
@@ -84,10 +98,10 @@ export async function listModels(connection: Connection): Promise<string[]> {
 
 export async function chat(
   profile: StoredProfile,
-  messages: { role: 'user' | 'system'; content: string }[],
+  messages: ChatMessage[],
   dispatch?: Dispatch,
 ): Promise<string> {
-  const body = JSON.stringify({ model: profile.modelId, stream: false, messages });
+  const body: ChatBody = { model: profile.modelId, stream: false, messages };
   const data = await request(profile, profile.baseUrl + '/chat/completions', body, dispatch);
   const choice = Array.isArray(data?.choices) ? data.choices[0] : undefined;
   const value = choice?.message?.content;
