@@ -432,3 +432,24 @@ test('C27/C30 · an address observer cannot loop on the translated href either',
   await expect(panel.getByText('1 completed')).toBeVisible();
   expect(sent).toEqual([[source]]);
 });
+
+test('C30 · replacing a translated emphasis with an identical existing site label preserves its identity', async ({ extension }) => {
+  const { article, panel, sent } = await discussion(extension,
+    `<meta charset="utf-8">${comment('private-note')}<nav><em>补丁</em></nav>`);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  const label = await article.locator('nav em').elementHandle();
+  await label.evaluate(node => {
+    node.addEventListener('click', () => { document.title = 'Still live'; });
+    document.querySelector('span em')!.replaceWith(node);
+  });
+  await article.waitForTimeout(250);
+  expect(await label.evaluate(node => node.isConnected)).toBe(true);
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await panel.close();
+  await expect(article.locator('p span')).toHaveCount(0);
+  expect(await label.evaluate(node => node.isConnected)).toBe(true);
+  await label.click();
+  await expect(article).toHaveTitle('Still live');
+  await expect(article.locator('p')).toHaveText(source + '补丁');
+  expect(sent).toEqual([[source]]);
+});

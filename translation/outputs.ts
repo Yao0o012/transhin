@@ -66,6 +66,7 @@ export class PageOutputs {
   private selector = `span[data-transhin][data-transhin-owner="${this.owner}"]`;
   private originals = new WeakMap<Element, Shape>();
   private edited = new WeakSet<Element>();
+  private movedBySite = new WeakSet<Node>();
   private signatures = new Map<string, Shape>();
   private translations = new Set<HTMLElement>();
   private hints = new Map<ReadingUnit, HTMLElement>();
@@ -133,6 +134,17 @@ export class PageOutputs {
     if (!keepExcluded || !node.hasChildNodes()) node.replaceWith(...node.childNodes);
   }
 
+  private adoptCopy(node: HTMLElement, matched: ChildNode[]) {
+    // An exact replacement may be a live site element, not a cloned
+    // translation. Never claim that element or any of its descendants.
+    for (const child of matched) {
+      if (child === node) continue;
+      if (this.movedBySite.has(child) || this.movedBySite.has(child.parentNode!)) {
+        this.movedBySite.add(child);
+      } else fragments.set(child, this.owner);
+    }
+  }
+
   overwritten(node: HTMLElement) {
     if (!this.edited.delete(node)) return false;
     // On the live original an *extra* child belongs to the site, even when
@@ -141,7 +153,7 @@ export class PageOutputs {
     if (!matched) return true;
     if (matched.every(child => child === node || fragments.get(child) === this.owner)) return false;
     // Replacing an anchor with identical markup loses its activation guard.
-    for (const child of matched) if (child !== node) fragments.set(child, this.owner);
+    this.adoptCopy(node, matched);
     return true;
   }
 
@@ -162,7 +174,7 @@ export class PageOutputs {
     const shape = this.signatures.get(node.dataset.transhinCopy!);
     const matched = shape && matchCopy(node, shape);
     if (!matched) return;
-    for (const child of matched) if (child !== node) fragments.set(child, this.owner);
+    this.adoptCopy(node, matched);
     this.originals.set(node, shape);
     this.remove(node, keepExcluded);
   }
@@ -184,6 +196,15 @@ export class PageOutputs {
 
   // Check clones before source reconciliation. Only repair the anchors afterwards.
   inspect(changes: MutationRecord[]) {
+    // Record moves before inspecting their destinations, regardless of the
+    // order in which the observer reports source and destination changes.
+    for (const change of changes) {
+      for (const child of change.removedNodes) {
+        if (!fragments.has(child) && !(child instanceof Element && this.originals.has(child))) {
+          this.movedBySite.add(child);
+        }
+      }
+    }
     let checkAnchors = false;
     for (const change of changes) {
       const parent = change.target instanceof HTMLElement ? change.target : change.target.parentElement;

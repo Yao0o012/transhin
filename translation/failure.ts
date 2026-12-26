@@ -9,7 +9,8 @@ export function showFailure(unit: ReadingUnit, language: InterfaceLanguage, retr
   const button = document.createElement('button');
   button.type = 'button';
   button.style.cssText = 'all:revert!important;color:inherit!important;background:none!important;border:0!important;cursor:pointer!important;text-decoration:underline!important;font:inherit!important';
-  button.textContent = chinese ? '重试' : 'Retry';
+  const label = document.createTextNode(chinese ? '重试' : 'Retry');
+  button.append(label);
   const message = document.createTextNode(chinese ? '翻译失败。' : 'Translation failed. ');
   let pending = false;
   button.addEventListener('click', event => {
@@ -19,7 +20,8 @@ export function showFailure(unit: ReadingUnit, language: InterfaceLanguage, retr
     event.stopPropagation();
     pending = true;
     button.disabled = true;
-    button.style.setProperty('display', 'none', 'important');
+    label.remove();
+    button.replaceWith(...button.childNodes);
     message.data = chinese ? '正在重试…' : 'Retrying…';
     retry();
   });
