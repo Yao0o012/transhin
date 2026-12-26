@@ -25,7 +25,7 @@ export function protectTerms(text: string, terms: Term[], breaks: number[] = [])
   function replaceWords(prose: string, offset: number) {
     if (!terms.length) return prose;
     const { normalized, offsets } = comparable(prose);
-    const inside = /(?<=[\p{Script=Latin}\p{Nd}_])(?=[\p{Script=Latin}\p{Nd}_])/uy;
+    const inside = /(?<=[\p{Script=Latin}\p{Nd}_]\p{M}*)(?=[\p{Script=Latin}\p{Nd}_])/uy;
     function insideWord(index: number) {
       inside.lastIndex = index;
       return inside.test(normalized);

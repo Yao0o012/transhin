@@ -31,3 +31,11 @@ test('C10 · compare whitespace and NFC consistently but restore the matched spe
   expect(result.text).not.toMatch(/cafe|服务器/);
   expect(result.restore(result.text)).toBe('🧭连接サーバー的cafe\u0301  noir和道具。');
 });
+
+test('C09 · a combining mark that survives NFC does not split a Latin word', () => {
+  const result = protectTerms('q\u0301port, q\u0301, port', [
+    preferred('port', '端口'),
+    preferred('q\u0301', '字母'),
+  ]);
+  expect(result.restore(result.text)).toBe('q\u0301port, 字母, 端口');
+});
