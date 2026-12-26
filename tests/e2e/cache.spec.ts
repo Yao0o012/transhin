@@ -1,3 +1,4 @@
+import { cacheEntries } from './cache';
 import { allowIncognito, expect, test } from './extension';
 import { customModel, openSettings, saveModel } from './models';
 import { mockTranslations, singleParagraph, translationRequest } from './reading';
@@ -80,24 +81,6 @@ test('D05 · restoring and reopening a new path of the same origin reuses an acc
   await expect(reopened.getByRole('region', { name: 'This page', exact: true })).toContainText('0 tokens');
   await expect(reopened.getByRole('region', { name: 'Today', exact: true })).toContainText('12 tokens');
 });
-
-async function cacheEntries(settings: Page) {
-  return settings.evaluate(() => new Promise<{ key: IDBValidKey; value: { bytes: number; used: number; written: number } }[]>((resolve, reject) => {
-    const open = indexedDB.open('translation-cache');
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const store = db.transaction('entries').objectStore('entries');
-      const keys = store.getAllKeys();
-      const values = store.getAll();
-      store.transaction.oncomplete = () => {
-        db.close();
-        resolve(keys.result.map((key, i) => ({ key, value: values.result[i] })));
-      };
-      store.transaction.onabort = () => reject(store.transaction.error);
-    };
-  }));
-}
 
 test('D12 · a hit one millisecond before seven days does not extend validity', async ({ extension }) => {
   const article = await selectionArticle(extension, articleHtml);

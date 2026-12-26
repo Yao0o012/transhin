@@ -71,8 +71,11 @@ export function readingBatch(
   available: (unit: ReadingUnit) => boolean,
   adjacent: (before: ReadingUnit, after: ReadingUnit) => boolean,
   limits: BatchLimits,
+  // Partial cache hits can shorten a group without opening it to new
+  // neighbours. A neighbouring group may still share its network request.
+  shareContext = adjacent,
 ) {
-  const first = readingGroup(queue, order, available, adjacent, limits);
+  const first = readingGroup(queue, order, available, shareContext, limits);
   const groups = [first];
   const keys = new Set([groupKey(first)]);
   let size = first.length;
@@ -85,7 +88,7 @@ export function readingBatch(
     const after = groups.at(-1)!.at(-1)!;
     const append = adjacent(after, next) && consecutive(after, next);
     if (!append && !(adjacent(next, before) && consecutive(next, before))) break;
-    const group = readingGroup(queue, order.slice(size, size + 3), available, adjacent, limits);
+    const group = readingGroup(queue, order.slice(size, size + 3), available, shareContext, limits);
     size += group.length;
     length += group.reduce((sum, unit) => sum + readableLength(unit), 0);
     if (size > limits.batchParagraphs || length > limits.batchCodePoints) break;

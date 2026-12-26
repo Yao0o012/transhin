@@ -21,6 +21,8 @@ export function samePageSelection(current: PageSelection, next: PageSelection) {
 export type Paragraph = { id: string; text: string; formats?: InlineFormat[] };
 export type TranslationRequest = PageSelection & {
   manual?: boolean;
+  // Batch-local group numbers already checked with the same exact context.
+  missedGroups?: number[];
   paragraphs: (Paragraph & { breaks?: number[]; group?: number })[];
 };
 // The port is unique to this request and the originating document.
@@ -28,7 +30,7 @@ export type DispatchCheck = { verify: true } | { waiting: boolean };
 export type Receipt = { accepted: string[] };
 export type TranslationReply =
   | { withdrawn: true }
-  | { translations: Paragraph[]; localIds?: string[] }
+  | { translations: Paragraph[]; localIds?: string[]; cacheHit?: true }
   | { result: string }
   | { error: QueryError | 'changed' | 'rules'; retryAt?: number }
   | { waitUntil: number }
