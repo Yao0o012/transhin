@@ -101,29 +101,33 @@ test('A04/A07 · only visible reading text reaches the authorized model, even wh
   expect(extension.requests.some(url => url.includes('wrong.test'))).toBe(false);
 });
 
-test('A09 · changed paragraphs cannot receive stale translations or send replacement text', async ({ extension }) => {
+test('A09/B17 · only stable, readable replacements can be sent and receive new translations', async ({ extension }) => {
   const article = await openArticle(extension, '<p>Old introduction.</p><p>Old middle.</p><p>Conclusion.</p>');
   const sent: string[] = [];
   const script = '<img src="https://wrong.test/image">终章。';
   mockTranslations(extension, async ({ paragraphs }) => {
     if (!sent.length) {
       await article.getByText('Old introduction.').evaluate(node => { node.textContent = 'Updated introduction.'; });
-      await article.getByText('Old middle.').evaluate(node => { node.textContent = 'Private update.'; });
+      await article.getByText('Old middle.').evaluate(node => {
+        node.setAttribute('hidden', '');
+        node.textContent = 'Private update.';
+      });
     }
     return paragraphs.map(({ id, text }) => {
       sent.push(text);
-      return { id, text: text === 'Conclusion.' ? script : '过期。' };
+      return { id, text: text === 'Conclusion.' ? script : text === 'Updated introduction.' ? '更新后的介绍。' : '过期。' };
     });
   });
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
   await expect(article.getByText(script, { exact: true })).toBeVisible();
+  await expect(article.getByText('更新后的介绍。', { exact: true })).toBeVisible();
   await expect(article.getByText('过期。')).toHaveCount(0);
-  await expect(popup.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '3');
+  await expect(popup.getByText('4 / 4')).toBeVisible();
   await expect(popup.getByText('2 skipped')).toBeVisible();
-  await expect(popup.getByText('1 completed')).toBeVisible();
-  expect(sent).toEqual(['Old introduction.', 'Conclusion.']);
+  await expect(popup.getByText('2 completed')).toBeVisible();
+  expect(sent).toEqual(['Old introduction.', 'Conclusion.', 'Updated introduction.']);
   expect(extension.requests.some(url => url.includes('wrong.test'))).toBe(false);
 });
 

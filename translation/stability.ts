@@ -1,9 +1,9 @@
 import { readDocument, type ReadingUnit } from './document';
 import { filterUnits } from './language';
 
-type Candidate = { unit: ReadingUnit; due?: number };
+type Candidate = { unit: ReadingUnit; due?: number; admitted?: boolean };
 
-function sameText(a: ReadingUnit, b: ReadingUnit) {
+export function sameText(a: ReadingUnit, b: ReadingUnit) {
   return a.text === b.text && a.code.length === b.code.length
     && a.code.every((literal, index) => literal === b.code[index]);
 }
@@ -22,18 +22,18 @@ export function watchReading(
   doc: Document,
   target: string,
   signal: AbortSignal,
-  publish: (units: ReadingUnit[], stabilizing: boolean) => void,
+  publish: (units: ReadingUnit[], stabilizing: boolean, expired: ReadingUnit[]) => void,
 ) {
   let current: Candidate[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stabilizing = false;
   let checking = 0;
 
-  function update(units: ReadingUnit[] = []) {
+  function update(units: ReadingUnit[] = [], expired: ReadingUnit[] = []) {
     const waiting = checking > 0 || current.some(item => item.due !== undefined);
-    if (units.length || waiting !== stabilizing) {
+    if (units.length || expired.length || waiting !== stabilizing) {
       stabilizing = waiting;
-      publish(units, waiting);
+      publish(units, waiting, expired);
     }
   }
 
@@ -76,11 +76,21 @@ export function watchReading(
       void filterUnits(current.map(item => item.unit), target).then(units => {
         if (signal.aborted) return;
         checking--;
-        const live = new Set(current.map(item => item.unit));
-        update(units.filter(unit => ready.has(unit) && live.has(unit)));
+        const eligible = new Set(units);
+        const admitted: ReadingUnit[] = [];
+        for (const item of current) {
+          if (!ready.has(item.unit) || !eligible.has(item.unit)) continue;
+          item.admitted = true;
+          admitted.push(item.unit);
+        }
+        update(admitted);
       });
     }
-    update();
+    const expired: ReadingUnit[] = [];
+    for (const unmatched of previous.values()) {
+      for (const item of unmatched) if (item.admitted) expired.push(item.unit);
+    }
+    update([], expired);
   }
 
   const view = doc.defaultView!;
