@@ -129,11 +129,14 @@ export async function withUsage(
 }
 
 // Subscribe under the usage lock so a release cannot race the refusal.
-// Wake only for a reservation that contributed to this page or day's shortfall.
-function waitForSettlement(blockers: Reservation[], signal: AbortSignal) {
+// A daily blocker also stops counting at the next local midnight. Waking
+// simply requests another eligibility check, including all page reservations.
+function waitForSettlement(blockers: Reservation[], signal: AbortSignal, resetAt?: number) {
   return new Promise<void>(resolve => {
     if (signal.aborted) return resolve();
+    const timer = resetAt === undefined ? undefined : setTimeout(done, resetAt - Date.now());
     function done() {
+      clearTimeout(timer);
       chrome.storage.session.onChanged.removeListener(changed);
       signal.removeEventListener('abort', done);
       resolve();
@@ -165,7 +168,8 @@ async function reserveUsage(
       const date = usage.calendar.day;
       const blockers = pending.filter(entry => entry.incognito === incognito
         && ((limit.today && entry.day === date) || (limit.page && article && entry.page === key(article))));
-      return { limit, settlement: waitForSettlement(blockers, waitSignal) };
+      const resetAt = limit.today ? usage.calendar.resetAt : undefined;
+      return { limit, settlement: waitForSettlement(blockers, waitSignal, resetAt) };
     }
     const entry = { id: crypto.randomUUID(), day: usage.calendar.day, page: article && key(article), incognito, amount: input + output };
     const changes: Record<string, unknown> = { usageReservations: [...pending, entry] };

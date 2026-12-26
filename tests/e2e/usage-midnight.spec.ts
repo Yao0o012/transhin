@@ -453,3 +453,49 @@ for (const operation of ['sample', 'lookup'] as const) {
     expect(sent).toEqual([operation === 'sample' ? 'Good morning.' : 'Sunrise']);
   });
 }
+
+test('D34/D35 · a temporary daily reservation stops blocking other batches at midnight', async ({ extension }) => {
+  const article = await selectionArticle(extension,
+    '<article><p>First chapter.</p></article><article><p>Second chapter.</p></article>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Usage and performance' }).click();
+  await settings.getByLabel('Tokens per day').fill('1000');
+  await settings.getByRole('button', { name: 'Save token limits' }).click();
+  await expect(settings.getByText('Token limits saved')).toBeVisible();
+  const release = Promise.withResolvers<void>();
+  const sent: string[] = [];
+  let reservation = 0;
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { id, text } = singleParagraph((await translationRequest(request)).paragraphs);
+    sent.push(text);
+    const first = sent.length === 1;
+    if (first) {
+      reservation = 2 * Math.ceil(Buffer.byteLength(JSON.stringify((await request.json()).messages)) / 3);
+      await release.promise;
+    }
+    return billed(JSON.stringify({ translations: [{ id, text: '译 ' + text }] }), first ? 700 : 75);
+  });
+  await setClock(extension, '2028-12-31T23:59:59');
+  const panel = await extension.openPopup(article);
+  try {
+    await panel.getByRole('button', { name: 'Translate this page' }).click();
+    await expect(panel.getByRole('heading', { name: 'Waiting for token settlement' })).toBeVisible();
+    await expect.poll(() => sent).toEqual(['First chapter.']);
+    expect(reservation).toBeGreaterThan(500);
+    await setClock(extension, '2029-01-01T00:00:00');
+    await expect(today(panel)).toContainText('2029-01-01 · Resets');
+    await expect.poll(() => sent).toEqual(['First chapter.', 'Second chapter.']);
+    await expect(today(panel)).toContainText('75 tokens');
+    await expect(today(panel)).toContainText('Reserved 0');
+    await expect(thisPage(panel)).toContainText('Reserved ' + reservation);
+  } finally {
+    release.resolve();
+  }
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await expect(thisPage(panel)).toContainText('775 tokens');
+  await expect(thisPage(panel)).toContainText('Reserved 0');
+  await expect(today(panel)).toContainText(/^Today75 tokens/);
+  await expect(article.locator('article p')).toHaveText([
+    'First chapter.译 First chapter.', 'Second chapter.译 Second chapter.',
+  ]);
+});
