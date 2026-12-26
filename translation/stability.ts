@@ -12,13 +12,17 @@ export function positionOf({ node, start, end, siblings }: ReadingUnit) {
   for (let element: HTMLElement | null = node; element; element = element.parentElement) {
     path.push({ ref: new WeakRef(element), tag: element.tagName, id: element.id });
   }
-  return { path, start: new WeakRef(start), end: new WeakRef(end), siblings };
+  const previous = node.previousElementSibling;
+  return { path, start: new WeakRef(start), end: new WeakRef(end), siblings, previous: previous && new WeakRef(previous) };
 }
 
 export function samePosition(position: ReturnType<typeof positionOf>, unit: ReadingUnit) {
   if (position.path[0]!.ref.deref() === unit.node) {
     // A site can move the same live paragraph into a different discussion.
     if (position.path[1]?.ref.deref() !== unit.node.parentElement) return false;
+    // A live paragraph can cross a heading without changing parent. Only
+    // check its predecessor on reinsertion so editing a neighbour is safe.
+    if (unit.reinserted && (position.previous?.deref() ?? null) !== unit.node.previousElementSibling) return false;
     // Text on either side of a nested list belongs to separate passages.
     const end = position.end.deref();
     return position.start.deref() === unit.start || end === unit.end || !end?.isConnected;
@@ -120,6 +124,7 @@ export function watchReading(
   function reconcile(changes: MutationRecord[]) {
     if (signal.aborted) return;
     const replacements = replacementOrigins(changes);
+    const inserted = new Set(changes.flatMap(change => [...change.addedNodes]));
     let settling: StabilityWindow | undefined;
     const prior = current;
     const previous = new Map<HTMLElement | string, Candidate[]>();
@@ -144,6 +149,7 @@ export function watchReading(
       });
     }
     current = fresh.map(unit => {
+      if (inserted.has(unit.node)) unit.reinserted = true;
       const replaced = replacements.get(unit.node);
       if (replaced) unit.replaces = new WeakRef(replaced);
       const matches = previous.get(unit.node) ?? previous.get(unit.text);

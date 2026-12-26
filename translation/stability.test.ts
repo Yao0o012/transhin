@@ -142,3 +142,22 @@ test('B16/B18 · rebuilding the same issue header preserves its settling time an
   expect(ready).toEqual(['issue', 'another']);
   controller.abort();
 });
+
+test('D06 · moving a live paragraph past a heading in the same container retires only the moved position', async () => {
+  vi.useFakeTimers();
+  const { document } = parseHTML('<html><body><p>Check the port.</p><p>It is open.</p><h2>Business.</h2><p>Check the shop.</p></body></html>');
+  const controller = new AbortController();
+  const changes: string[] = [];
+  watchReading(document, 'Simplified Chinese', controller.signal, (ready, _, expired) => {
+    changes.push(...expired.map(unit => 'skip ' + unit.text), ...ready.map(unit => 'add ' + unit.text));
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(changes.splice(0)).toEqual(['add Check the port.', 'add It is open.', 'add Business.', 'add Check the shop.']);
+  const statement = document.querySelectorAll('p')[1]!;
+  document.body.append(statement);
+  await vi.advanceTimersByTimeAsync(999);
+  expect(changes).toEqual(['skip It is open.']);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(changes).toEqual(['skip It is open.', 'add It is open.']);
+  controller.abort();
+});

@@ -84,6 +84,8 @@ test('D30 · rejected replies retain reported totals, showing a missing split se
     await expect(tokens(panel, name)).toContainText('50 tokens');
     await expect(tokens(panel, name)).toContainText('Unsplit 50');
     await expect(tokens(panel, name)).not.toContainText(/Input 0|Output 0/);
+    await expect(tokens(panel, name)).toContainText('Model requests 1');
+    await expect(tokens(panel, name)).toContainText('Reserved 0');
   }
   await panel.close();
   for (let i = 1; i <= 2; i++) {
@@ -97,6 +99,8 @@ test('D30 · rejected replies retain reported totals, showing a missing split se
       await expect(tokens(next, name)).toContainText(i === 1 ? 'Input 40' : 'Input 80');
       await expect(tokens(next, name)).toContainText(i === 1 ? 'Output 10' : 'Output 20');
       await expect(tokens(next, name)).toContainText('Unsplit 50');
+      await expect(tokens(next, name)).toContainText('Model requests ' + (i + 1));
+      await expect(tokens(next, name)).toContainText('Reserved 0');
     }
     await next.close();
   }
