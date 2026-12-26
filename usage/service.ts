@@ -41,12 +41,24 @@ async function pageUsage(article: Article) {
   return data[name] ?? zero;
 }
 
-function add(current: UsageTotals, next: UsageTotals) {
+function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
+  if (replace && !current.projectedCalls) return current;
   const result: UsageTotals = { ...current };
   for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'selections', 'samples'] as const) {
-    if (next[part] !== undefined) result[part] = (result[part] ?? 0) + next[part];
+    if (next[part] === undefined && replace?.[part] === undefined) continue;
+    const total = (result[part] ?? 0) - (replace?.[part] ?? 0) + (next[part] ?? 0);
+    if (!total && next[part] === undefined) delete result[part];
+    else result[part] = total;
   }
-  if (next.projectedOutput) result.projectedOutput = true;
+  // Retire the warning only after the last projected reply was corrected.
+  if (next.projectedOutput) {
+    result.projectedCalls = (result.projectedCalls ?? 0) + 1;
+    result.projectedOutput = true;
+  }
+  if (replace?.projectedOutput && result.projectedCalls && !--result.projectedCalls) {
+    delete result.projectedCalls;
+    delete result.projectedOutput;
+  }
   return result;
 }
 
@@ -133,26 +145,32 @@ export async function reserveUsage(
     if (article && entry.page) changes[entry.page] = await pageUsage(article);
     await chrome.storage.session.set(changes);
     let finished = false;
+    // Only this allocation retains its own estimate, never the response or
+    // request body. A release or a second service report cannot undo it.
+    let estimate: UsageTotals | undefined;
     return async (tokens?: UsageTotals) => {
-      if (finished) return;
+      const replace = estimate;
+      if (finished && (!replace || !tokens || tokens.estimatedInput || tokens.estimatedOutput)) return;
       finished = true;
+      estimate = undefined;
       await navigator.locks.request('usage', async () => {
         const all = await reservations();
-        if (!all.some(item => item.id === entry.id)) return;
+        if (!replace && !all.some(item => item.id === entry.id)) return;
         const update: Record<string, unknown> = { usageReservations: all.filter(item => item.id !== entry.id) };
         if (tokens) {
           if (entry.day === day()) {
-            const total = add(await daily(incognito), tokens);
+            const total = add(await daily(incognito), tokens, replace);
             await store(incognito).set({ usage: { day: entry.day, tokens: total } });
           }
           // Leaving the article removes its session counter. Never recreate it
           // on a late response or wait for a busy renderer while holding the lock.
           if (entry.page) {
             const page = (await chrome.storage.session.get<Record<string, UsageTotals>>(entry.page))[entry.page];
-            if (page) update[entry.page] = add(page, tokens);
+            if (page) update[entry.page] = add(page, tokens, replace);
           }
         }
         await chrome.storage.session.set(update);
+        if (tokens?.projectedOutput) estimate = tokens;
       });
     };
   });

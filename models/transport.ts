@@ -1,4 +1,4 @@
-import { estimateTokens, settleTokens, type UsageTotals } from '../usage/tokens';
+import { estimateTokens, reportedTokens, settleTokens, type UsageTotals } from '../usage/tokens';
 import { classifyFailure, retryAfter } from './failure';
 import { accessFor, normalizeBaseUrl, type Connection, type QueryError } from './profile';
 import { usesModelStudio } from './providers';
@@ -44,30 +44,47 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
   await dispatch.beforeSend?.();
   const body = payload && JSON.stringify(payload);
   const projection = payload && dispatch.report && estimateTokens(payload.messages);
-  const timeout = AbortSignal.timeout(25_000);
   const headers = new Headers();
   if (profile.apiKey) headers.set('Authorization', 'Bearer ' + profile.apiKey);
   if (body) headers.set('Content-Type', 'application/json');
   signal?.throwIfAborted();
-  let response: Response;
-  let data;
-  try {
-    response = await fetch(url, {
-      method: body ? 'POST' : 'GET', headers, body,
-      credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    }).catch(() => { throw new ModelError('network'); });
-    data = await response.json().catch(error => {
-      if (response.ok && !(error instanceof SyntaxError)) throw new ModelError('network');
+  const timeout = AbortSignal.timeout(25_000);
+  const transport = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const interrupted = Promise.withResolvers<never>();
+  const abort = () => interrupted.reject(new ModelError('network'));
+  transport.addEventListener('abort', abort, { once: true });
+  const reading = fetch(url, {
+    method: body ? 'POST' : 'GET', headers, body,
+    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
+    signal: transport,
+  }).then(async response => {
+    const data = await response.json().catch(error => {
+      if (response.ok && !(error instanceof SyntaxError)) throw error;
       return null;
     });
+    return { response, data };
+  }).catch(() => { throw new ModelError('network'); });
+  let reply;
+  try {
+    reply = await Promise.race([reading, interrupted.promise]);
   } finally {
+    transport.removeEventListener('abort', abort);
     // A submitted request may be billed even if reading the response failed.
     if (projection && dispatch.report) {
-      const content = Array.isArray(data?.choices) ? data.choices[0]?.message?.content : undefined;
-      await dispatch.report({ ...settleTokens(data?.usage, projection, content), calls: 1 });
+      const content = Array.isArray(reply?.data?.choices) ? reply.data.choices[0]?.message?.content : undefined;
+      const report = dispatch.report;
+      await report({ ...settleTokens(reply?.data?.usage, projection, content), calls: 1 });
+      if (!reply && transport.aborted) {
+        // A body already buffered when we cancelled may finish decoding.
+        // Only its reliable usage can amend this attempt, never its text.
+        void reading.then(({ data }) => {
+          const tokens = reportedTokens(data?.usage);
+          if (tokens) return report({ ...tokens, calls: 1 });
+        }).catch(() => {});
+      }
     }
   }
+  const { response, data } = reply;
   if (!response.ok || data?.error) {
     const code = classifyFailure(response.status, data);
     throw new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));
