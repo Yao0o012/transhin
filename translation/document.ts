@@ -27,28 +27,46 @@ export const blocks = [
   'ol', 'ul', 'dl', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'figure', 'aside', 'header', 'footer',
 ].join(',');
 
-function clipped(node: Element, style: CSSStyleDeclaration) {
-  // Fully cropped labels are commonly used for screen readers. Do not cull by viewport.
-  if (style.clip.startsWith('rect(')) {
-    const [top, right, bottom, left] = style.clip.slice(5, -1).split(',').map(parseFloat);
-    if (bottom! <= top! || right! <= left!) return true;
+// An undefined box has no clipping. Null means we cannot safely establish
+// the visible area, e.g. for complex paths or transformed clipping regions.
+function clippingBox(node: Element, style: CSSStyleDeclaration) {
+  const cropX = /^(hidden|clip)$/.test(style.overflowX);
+  const cropY = /^(hidden|clip)$/.test(style.overflowY);
+  const legacy = style.clip.startsWith('rect(');
+  const path = style.clipPath !== 'none';
+  if (!cropX && !cropY && !legacy && !path) return;
+  // clientWidth is in layout coordinates, whereas text rectangles are in
+  // viewport coordinates. A transformed ancestor can make them incomparable.
+  for (let ancestor: Element | null = node; ancestor; ancestor = ancestor.parentElement) {
+    const transform = ancestor === node ? style : getComputedStyle(ancestor);
+    if (transform.transform !== 'none' || transform.scale !== 'none'
+      || transform.rotate !== 'none' || transform.zoom !== '1') return null;
   }
-  if (style.transform !== 'none' || style.scale !== 'none') {
-    const { width, height } = node.getBoundingClientRect();
-    if (!width || !height) return true;
+  const box = node.getBoundingClientRect();
+  let left = cropX ? box.left + node.clientLeft : -Infinity;
+  let top = cropY ? box.top + node.clientTop : -Infinity;
+  let right = cropX ? left + node.clientWidth : Infinity;
+  let bottom = cropY ? top + node.clientHeight : Infinity;
+  if (legacy) {
+    const [t, r, b, l] = style.clip.slice(5, -1).split(',').map(parseFloat);
+    top = Math.max(top, box.top + t!);
+    right = Math.min(right, box.left + r!);
+    bottom = Math.min(bottom, box.top + b!);
+    left = Math.max(left, box.left + l!);
   }
-  if (style.clipPath === 'none') return false;
-  // Arbitrary paths (including degenerate polygons) can hide every glyph
-  // without changing the layout box. Only simple insets can be checked here.
-  if (!style.clipPath.startsWith('inset(')) return true;
-  const edges = style.clipPath.slice(6, -1).split(' ');
-  if (edges.length > 4 || edges.some(edge => !Number.isFinite(parseFloat(edge)))) return true;
-  const [top = '', right = top, bottom = top, left = right] = edges;
-  const { width, height } = node.getBoundingClientRect();
-  const pixels = (edge: string, size: number) =>
-    edge.endsWith('%') ? parseFloat(edge) * size / 100 : parseFloat(edge);
-  return pixels(top, height) + pixels(bottom, height) >= height
-    || pixels(right, width) + pixels(left, width) >= width;
+  if (path) {
+    if (!style.clipPath.startsWith('inset(')) return null;
+    const edges = style.clipPath.slice(6, -1).split(' ');
+    if (edges.length > 4 || edges.some(edge => !/^-?\d+(\.\d+)?(px|%)$/.test(edge))) return null;
+    const [t = '', r = t, b = t, l = r] = edges;
+    const pixels = (edge: string, size: number) =>
+      edge.endsWith('%') ? parseFloat(edge) * size / 100 : parseFloat(edge);
+    top = Math.max(top, box.top + pixels(t, box.height));
+    right = Math.min(right, box.right - pixels(r, box.width));
+    bottom = Math.min(bottom, box.bottom - pixels(b, box.height));
+    left = Math.max(left, box.left + pixels(l, box.width));
+  }
+  return left < right && top < bottom ? { top, right, bottom, left } : null;
 }
 
 function visible(node: Element): boolean {
@@ -56,12 +74,14 @@ function visible(node: Element): boolean {
   const style = getComputedStyle(node);
   // checkVisibility accounts for ancestors but can miss the node's own hidden contents.
   if (style.contentVisibility === 'hidden' || style.visibility !== 'visible'
-    || clipped(node, style) || style.opacity === '0') return false;
+    || clippingBox(node, style) === null || style.opacity === '0') return false;
+  if (style.transform !== 'none' || style.scale !== 'none') {
+    const { width, height } = node.getBoundingClientRect();
+    if (!width || !height) return false;
+  }
   // display:contents has no box of its own, but its children can still be readable.
   if (style.display === 'contents') return true;
-  if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-  return !(style.height === '0px' && /^(hidden|clip)$/.test(style.overflowY))
-    && !(style.width === '0px' && /^(hidden|clip)$/.test(style.overflowX));
+  return node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
 }
 
 // Overflow clips the text, even when the ancestor's own box has a positive
@@ -72,19 +92,13 @@ export function readableText(node: Node) {
   if (getComputedStyle(parent).fontSize === '0px') return false;
   let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
   for (let element: Element | null = parent; element; element = element.parentElement) {
-    const style = getComputedStyle(element);
-    const cropX = /^(hidden|clip)$/.test(style.overflowX);
-    const cropY = /^(hidden|clip)$/.test(style.overflowY);
-    if ((!cropX && !cropY) || style.display === 'contents') continue;
-    const rect = element.getBoundingClientRect();
-    if (cropX) {
-      left = Math.max(left, rect.left + element.clientLeft);
-      right = Math.min(right, rect.left + element.clientLeft + element.clientWidth);
-    }
-    if (cropY) {
-      top = Math.max(top, rect.top + element.clientTop);
-      bottom = Math.min(bottom, rect.top + element.clientTop + element.clientHeight);
-    }
+    const crop = clippingBox(element, getComputedStyle(element));
+    if (crop === null) return false;
+    if (!crop) continue;
+    left = Math.max(left, crop.left);
+    top = Math.max(top, crop.top);
+    right = Math.min(right, crop.right);
+    bottom = Math.min(bottom, crop.bottom);
   }
   if (left === -Infinity && top === -Infinity) return true;
   const range = node.ownerDocument!.createRange();

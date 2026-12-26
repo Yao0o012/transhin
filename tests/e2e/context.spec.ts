@@ -240,3 +240,60 @@ test('C17/C31 · a horizontally clipped nested suffix also stops context at the 
   await expect(panel.getByText('2 completed')).toBeVisible();
   expect(groups).toEqual([['First.'], ['Second.']]);
 });
+
+test('C17/C31 · a nonempty inset or legacy clip cannot expose a hidden part of its text', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <p>First <span style="display:inline-block;clip-path:inset(0 90% 0 0)">Header HIDDEN_INSET</span> passage.</p>
+    <p>Second <span style="position:absolute;clip:rect(0px,10px,20px,0px)">Header HIDDEN_RECT</span> passage.</p>
+    <p>Third <span style="display:inline-block;padding:10px;clip-path:inset(1px)">visible</span> passage.</p>`);
+  const concealed = await article.locator('span').evaluateAll(nodes => nodes.slice(0, 2).map(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    range.setStart(node.firstChild!, node.textContent!.indexOf('HIDDEN'));
+    const box = node.getBoundingClientRect();
+    return range.getBoundingClientRect().left > box.left + Math.max(10, box.width / 10);
+  }));
+  expect(concealed).toEqual([true, true]);
+  const sent: string[] = [];
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    sent.push(await request.text());
+    return paragraphs.map(({ id, text }) => ({ id, text: '译' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  expect(sent.join('')).not.toMatch(/HIDDEN_INSET|HIDDEN_RECT/);
+  expect(sent.join('')).toContain('Third visible passage.');
+  await expect(article.locator('p')).toHaveText([
+    'First Header HIDDEN_INSET passage.译First passage.',
+    'Second Header HIDDEN_RECT passage.译Second passage.',
+    'Third visible passage.译Third visible passage.',
+  ]);
+});
+
+test('C17/C31 · local and ancestor scaling cannot expand a clipping box in viewport coordinates', async ({ extension }) => {
+  const scaled = 'display:inline-block;transform:scale(.25);transform-origin:0 0';
+  const crop = 'display:inline-block;white-space:nowrap;width:80px;overflow:hidden';
+  const article = await openArticle(extension, `
+    <p>Read <span class="crop" style="${crop};${scaled}">Public header HIDDEN_DIRECT</span> now.</p>
+    <p>Try <span style="${scaled}"><span class="crop" style="${crop}">Public header HIDDEN_NESTED</span></span> again.</p>
+    <p>Check <span style="display:inline-block;zoom:.25"><span class="crop" style="${crop}">Public header HIDDEN_ZOOM</span></span> twice.</p>`);
+  const geometry = await article.locator('.crop').evaluateAll(nodes => nodes.map(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    range.setStart(node.firstChild!, node.textContent!.indexOf('HIDDEN'));
+    return node.getBoundingClientRect().right < range.getBoundingClientRect().left;
+  }));
+  expect(geometry).toEqual([true, true, true]);
+  const sent: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    return paragraphs;
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  expect(sent.flat()).toEqual(['Read now.', 'Try again.', 'Check twice.']);
+});
