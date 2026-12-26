@@ -1,54 +1,64 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
-
+import { loadPreferences, migrationNotice, resolvePreferences, type Preferences } from '../preferences';
 import { targets } from '../translation/targets';
 
-function readPreferences() {
-  const language = localStorage.getItem('interfaceLanguage');
-  const theme = localStorage.getItem('theme');
-  return {
-    target: localStorage.getItem('target')?.trim() || targets[0].name,
-    theme: theme === 'light' || theme === 'dark' ? theme : 'system',
-    interfaceLanguage: language === 'en' || language === 'zh-CN' ? language : 'browser',
-    browserLanguage: navigator.language,
-  } as const;
+function openPreferences() {
+  return navigator.locks.request('preferences', async () => {
+    const saved = await loadPreferences();
+    if (saved) return saved;
+
+    const language = localStorage.getItem('interfaceLanguage');
+    const theme = localStorage.getItem('theme');
+    const legacy: Preferences = {
+      target: localStorage.getItem('target')?.trim() || targets[0].name,
+      theme: theme === 'light' || theme === 'dark' ? theme : 'system',
+      interfaceLanguage: language === 'en' || language === 'zh-CN' ? language : 'browser',
+    };
+    await chrome.storage.local.set(legacy);
+    return resolvePreferences(legacy);
+  });
 }
 
-function usePagePreferences() {
-  const [{ target, theme, interfaceLanguage, browserLanguage }, refresh] = useState(readPreferences);
+type PagePreferences = ReturnType<typeof resolvePreferences> & {
+  t(en: string, zh: string): string;
+  setPreference(key: keyof Preferences, value: string): void;
+};
+const PreferencesContext = createContext<PagePreferences | null>(null);
+
+export function PreferencesProvider({ children }: { children: ReactNode }) {
+  const [preferences, setPreferences] = useState<ReturnType<typeof resolvePreferences>>();
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    const update = () => refresh(readPreferences());
-    window.addEventListener('storage', update);
-    window.addEventListener('languagechange', update);
+    const refresh = () => openPreferences().then(setPreferences, () => setFailed(true));
+    const changed = (changes: Record<string, chrome.storage.StorageChange>) => {
+      if (changes.target || changes.theme || changes.interfaceLanguage) void refresh();
+    };
+    chrome.storage.local.onChanged.addListener(changed);
+    window.addEventListener('languagechange', refresh);
+    void refresh();
     return () => {
-      window.removeEventListener('storage', update);
-      window.removeEventListener('languagechange', update);
+      chrome.storage.local.onChanged.removeListener(changed);
+      window.removeEventListener('languagechange', refresh);
     };
   }, []);
 
-  const browserDefault = /^zh(?:-|$)/i.test(browserLanguage) ? 'zh-CN' : 'en';
-  const language = interfaceLanguage === 'browser' ? browserDefault : interfaceLanguage;
   useLayoutEffect(() => {
-    document.documentElement.lang = language;
-    document.documentElement.dataset.theme = theme;
-  }, [language, theme]);
+    if (!preferences) return;
+    document.documentElement.lang = preferences.language;
+    document.documentElement.dataset.theme = preferences.theme;
+  }, [preferences]);
 
-  return {
-    language,
-    t: (en: string, zh: string) => language === 'zh-CN' ? zh : en,
-    interfaceLanguage,
-    theme,
-    target,
-    setPreference(key: 'interfaceLanguage' | 'theme' | 'target', value: string) {
-      localStorage.setItem(key, value);
-      refresh(readPreferences());
+  if (failed) return <p role="alert">{migrationNotice}</p>;
+  if (!preferences) return null;
+  return <PreferencesContext value={{
+    ...preferences,
+    t: (en, zh) => preferences.language === 'zh-CN' ? zh : en,
+    setPreference(key, value) {
+      // Independent keys avoid replacing an edit made in a second settings tab.
+      void chrome.storage.local.set({ [key]: value }).catch(() => setFailed(true));
+      setPreferences(resolvePreferences({ ...preferences, [key]: value }));
     },
-  } as const;
-}
-
-const PreferencesContext = createContext<ReturnType<typeof usePagePreferences> | null>(null);
-
-export function PreferencesProvider({ children }: { children: ReactNode }) {
-  return <PreferencesContext value={usePagePreferences()}>{children}</PreferencesContext>;
+  }}>{children}</PreferencesContext>;
 }
 
 export function usePreferences() {
