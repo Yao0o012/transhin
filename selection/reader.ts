@@ -56,12 +56,16 @@ export function createSelectionReader(choice: () => PageChoice) {
     showPermissionError(current, pendingModel);
   }
 
-  const guard = new MutationObserver(() => {
+  function checkSource() {
     if (current && !matches(current, readRange(current.range))) close();
-  });
+  }
+  const guard = new MutationObserver(checkSource);
+  let visibilityTimer: number | undefined;
 
   function close() {
     guard.disconnect();
+    window.clearInterval(visibilityTimer);
+    visibilityTimer = undefined;
     active?.abort();
     active = undefined;
     pendingModel = undefined;
@@ -114,6 +118,9 @@ export function createSelectionReader(choice: () => PageChoice) {
 
   function start(source: SelectedText, original?: Selection) {
     active = new AbortController();
+    // Scripted CSS state (e.g. input.checked) may change without events or
+    // mutations. Recheck only the active lookup, never the rest of the page.
+    visibilityTimer ??= window.setInterval(checkSource, 350);
     // A sibling outside the range can change a word's meaning.
     const context = source.context && source.word && wordBlock(source.word.node);
     const root = context ?? source.range.commonAncestorContainer;

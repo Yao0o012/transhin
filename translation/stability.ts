@@ -124,8 +124,15 @@ export function watchReading(
   }
 
   const view = doc.defaultView!;
-  // A media query can reveal text without a DOM mutation.
+  // Media queries, :target, :checked and the end of a reveal effect need not
+  // mutate any attributes. Reconcile the same candidates without reading controls.
   view.addEventListener('resize', scan, { signal });
+  view.addEventListener('hashchange', scan, { signal });
+  doc.addEventListener('change', scan, { capture: true, signal });
+  doc.addEventListener('animationend', scan, { capture: true, signal });
+  doc.addEventListener('transitionend', event => {
+    if (['opacity', 'visibility', 'display', 'clip-path', 'transform', 'scale'].includes(event.propertyName)) scan();
+  }, { capture: true, signal });
   const observer = new view.MutationObserver(records => {
     // Compare copies before the scan retires their originals. Reattach
     // remaining translations only after the scan updates their anchors.

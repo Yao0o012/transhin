@@ -171,3 +171,27 @@ test('B17 · hiding work in backoff cancels the old retry and does not reset the
   await expect(popup.getByText('1 / 1')).toBeVisible();
   await expect(popup.getByText('1 failed')).toBeVisible();
 });
+
+test('B17/B20 · a CSS checkbox switch retires hidden prose and waits for revealed prose to settle', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <style>input:checked ~ #one, input:not(:checked) ~ #two { display: none }</style>
+    <input type="checkbox"><p id="one">Visible first.</p><p id="two">Revealed later.</p>`);
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    sent.push(text);
+    return { id, text: '译 ' + text };
+  }));
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await panel.close();
+  await article.getByRole('checkbox').check();
+  await expect(article.locator('#one')).toHaveText('Visible first.');
+  expect(sent).toEqual(['Visible first.']);
+  await expect(article.locator('#two')).toHaveText('Revealed later.译 Revealed later.');
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByText('1 completed')).toBeVisible();
+  await expect(reopened.getByText('1 skipped')).toBeVisible();
+  expect(sent).toEqual(['Visible first.', 'Revealed later.']);
+});

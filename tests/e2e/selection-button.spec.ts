@@ -281,3 +281,17 @@ test('B12/B22 · page retranslation preserves a pending lookup and its completed
   await panel.getByRole('button', { name: 'Restore original' }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test('B07 · a CSS change without DOM or input events dismisses an invalid lookup', async ({ extension }) => {
+  const article = await selectionArticle(extension, `
+    <style>input:checked ~ em { display:none }</style>
+    <input type="checkbox"><em>Initial text</em>`);
+  extension.mockModel(customModel.baseUrl, async request =>
+    selectionResult(JSON.parse((await request.json()).messages[1].content), 'Lookup result'));
+  await article.locator('em').selectText();
+  await selectionButton(article).click();
+  await expect(article.getByRole('dialog')).toContainText('Lookup result');
+  await article.evaluate(() => { document.querySelector('input')!.checked = true; });
+  await expect(article.locator('em')).toBeHidden();
+  await expect(article.getByRole('dialog')).toHaveCount(0);
+});
