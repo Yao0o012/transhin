@@ -208,3 +208,69 @@ test('B18 · moving the last words into a link keeps the translation below the c
   await expect(popup.getByText('1 / 1')).toBeVisible();
   expect(sent).toEqual(['Review the changes.']);
 });
+
+test('B18/B22 · a delayed clone of an expired version cannot display or leave a stale translation', async ({ extension }) => {
+  const article = await openArticle(extension, '<main><p>Original text.</p></main>');
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    sent.push(text);
+    return { id, text: '译 ' + text };
+  }));
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const main = article.locator('main');
+  await expect(main).toHaveText('Original text.译 Original text.');
+  const snapshot = await main.innerHTML();
+  await main.evaluate(node => node.replaceChildren());
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  await main.evaluate((node, snapshot) => {
+    node.innerHTML = snapshot;
+    node.firstElementChild!.firstChild!.textContent = 'New text.';
+  }, snapshot);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  expect(await main.textContent()).toBe('New text.译 New text.');
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await main.evaluate((node, snapshot) => node.insertAdjacentHTML('beforeend', snapshot), snapshot);
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(main.locator('p')).toHaveText(['New text.', 'Original text.']);
+  expect(sent).toEqual(['Original text.', 'New text.']);
+});
+
+test('B18/B22 · restoring reused outputs preserves the site’s original controls, values and listeners', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <p>Original.</p><p>Another.</p>
+    <input aria-label="First"><input aria-label="Second">`);
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    sent.push(text);
+    return { id, text: '译 ' + text };
+  }));
+  await article.getByLabel('First').fill('Draft');
+  await article.getByLabel('Second').fill('Other draft');
+  await article.evaluate(() => {
+    for (const field of document.querySelectorAll('input')) {
+      field.addEventListener('click', () => { field.value = 'Changed'; });
+    }
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await article.getByText('译 Original.', { exact: true }).evaluate(node => {
+    node.replaceChildren(document.querySelector('input')!);
+  });
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByRole('heading', { name: 'Cancelled' })).toBeVisible();
+  await article.getByText('译 Another.', { exact: true }).evaluate(node => {
+    node.append(document.querySelector('input[aria-label="Second"]')!);
+  });
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(panel.getByRole('button', { name: 'Translate this page' })).toBeEnabled();
+  await expect(article.getByLabel('First')).toHaveValue('Draft');
+  await expect(article.getByLabel('Second')).toHaveValue('Other draft');
+  await article.getByLabel('First').click();
+  await expect(article.getByLabel('First')).toHaveValue('Changed');
+  await expect(article.locator('p')).toHaveText(['Original.', 'Another.']);
+  expect(sent).toEqual(['Original.', 'Another.']);
+});

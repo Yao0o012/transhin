@@ -3,6 +3,7 @@ import { restoreCode } from './code';
 import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
 import { positionOf, samePosition, watchReading } from './stability';
 import { nextReadingIndex } from './viewport';
+import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
 import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply } from './protocol';
 
@@ -24,11 +25,7 @@ function inputKey({ text, code }: ReadingUnit) {
 export class ReadingTask {
   private controller = new AbortController();
   private resetLayout?: () => void;
-  private outputs = new Set<HTMLElement>();
-  private outputOwner = crypto.getRandomValues(new Uint32Array(2)).join('-');
-  private outputSelector = `span[data-transhin][data-transhin-owner="${this.outputOwner}"]`;
-  private generated = new WeakSet<Element>();
-  private hints = new Map<ReadingUnit, HTMLElement>();
+  private generated = new PageOutputs();
   private active = new Map<ReadingUnit, Version>();
   private inputs = new Map<string, Work>();
   private queue: ReadingUnit[] = [];
@@ -51,7 +48,7 @@ export class ReadingTask {
   ) {}
 
   get progress(): TaskProgress {
-    const completed = this.outputs.size;
+    const completed = this.generated.completed;
     const pending = this.total - completed - this.failed - this.skipped;
     return {
       phase: this.controller.signal.aborted ? 'cancelled'
@@ -83,7 +80,7 @@ export class ReadingTask {
       for (const unit of units) this.admit(unit);
       this.publish();
       if (units.length) void this.drain();
-    }, changes => this.checkOutputs(changes));
+    }, changes => this.generated.inspect(changes) ? () => this.repairAnchors() : undefined);
     this.publish();
     return true;
   }
@@ -195,13 +192,11 @@ export class ReadingTask {
     version.work.retired.push(version);
     this.skipped++;
     if (version.output) {
-      version.output.remove();
-      this.outputs.delete(version.output);
+      this.generated.remove(version.output);
       version.output = undefined;
     }
     if (version.failed) this.failed--;
-    this.hints.get(unit)?.remove();
-    this.hints.delete(unit);
+    this.generated.removeHint(unit);
   }
 
   private finishWork(work: Work, sender: ReadingUnit, reply: TranslationReply) {
@@ -222,8 +217,7 @@ export class ReadingTask {
         remaining.push(unit);
         continue;
       }
-      this.hints.get(unit)?.remove();
-      this.hints.delete(unit);
+      this.generated.removeHint(unit);
       if (!isCurrent(unit)) this.expire(unit);
       else if (work.translation) this.display(unit, work.translation);
       else this.showRetry(unit);
@@ -243,39 +237,13 @@ export class ReadingTask {
     if (!output) return this.showRetry(unit);
     const version = this.active.get(unit)!;
     version.output = output;
-    this.outputs.add(output);
     this.track(output);
   }
 
-  private track(output: HTMLElement) {
-    output.dataset.transhinOwner = this.outputOwner;
-    this.generated.add(output);
+  private track(output: HTMLElement, retryFor?: ReadingUnit) {
+    this.generated.track(output, retryFor);
     // Scroll anchoring after our DOM write is not a change in reading direction.
     this.scrollY = window.scrollY;
-  }
-
-  private removeCopy(node: Element) {
-    if (this.generated.has(node)) return;
-    // A site may reuse the wrapper for controls or its own text.
-    for (const original of this.outputs) if (node.isEqualNode(original)) return node.remove();
-    for (const hint of this.hints.values()) if (node.isEqualNode(hint)) return node.remove();
-  }
-
-  private checkOutputs(changes: MutationRecord[]) {
-    // Sites may clone a rendered subtree, including a stale translation or a
-    // retry button without its listener. Only this task's originals can stay.
-    let checkAnchors = false;
-    for (const change of changes) {
-      if (change.removedNodes.length) checkAnchors = true;
-      for (const node of change.addedNodes) {
-        if (node instanceof Element && this.generated.has(node)) continue;
-        checkAnchors = true;
-        if (!(node instanceof Element)) continue;
-        if (node.matches(this.outputSelector)) this.removeCopy(node);
-        for (const clone of node.querySelectorAll(this.outputSelector)) this.removeCopy(clone);
-      }
-    }
-    if (checkAnchors) return () => this.repairAnchors();
   }
 
   private repairAnchors() {
@@ -283,15 +251,14 @@ export class ReadingTask {
       if (version.position.end.deref() !== unit.end || version.position.path[0]!.ref.deref() !== unit.node) {
         version.position = positionOf(unit);
       }
-      const output = version.output ?? this.hints.get(unit);
+      const output = version.output ?? this.generated.hintFor(unit);
       if (!output || unit.end.nextSibling === output || !isCurrent(unit)) continue;
       if (version.repairs < maxRepairs) {
         version.repairs++;
         unit.end.after(output);
         this.scrollY = window.scrollY;
       } else if (version.output) {
-        output.remove();
-        this.outputs.delete(output);
+        this.generated.remove(output);
         version.output = undefined;
         this.showRetry(unit);
         this.publish();
@@ -305,12 +272,12 @@ export class ReadingTask {
     this.failed++;
     const hint = showFailure(unit, this.language, () => {
       if (this.controller.signal.aborted || !this.active.has(unit) || !isCurrent(unit)) return;
+      this.generated.rememberChildren(hint);
       version.failed = false;
       version.repairs = 0;
       this.failed--;
       if (version.work.translation) {
-        this.hints.get(unit)?.remove();
-        this.hints.delete(unit);
+        this.generated.removeHint(unit);
         this.display(unit, version.work.translation);
       } else {
         version.work.retries = 0;
@@ -320,8 +287,7 @@ export class ReadingTask {
       this.publish();
       void this.drain();
     });
-    this.hints.set(unit, hint);
-    this.track(hint);
+    this.track(hint, unit);
   }
 
   private stop() {
@@ -330,8 +296,7 @@ export class ReadingTask {
     this.queue.length = 0;
     this.active.clear();
     this.inputs.clear();
-    for (const hint of this.hints.values()) hint.remove();
-    this.hints.clear();
+    this.generated.clearHints();
   }
 
   cancel() {
@@ -341,10 +306,7 @@ export class ReadingTask {
 
   restore() {
     this.stop();
-    for (const output of this.outputs) output.remove();
-    // A site can clone translated paragraphs after cancellation stops observation.
-    for (const clone of document.querySelectorAll(this.outputSelector)) this.removeCopy(clone);
-    this.outputs.clear();
+    this.generated.restore();
     this.resetLayout?.();
   }
 }
