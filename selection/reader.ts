@@ -2,9 +2,10 @@ import { migrationNotice } from '../preferences';
 import { restoreCode } from '../translation/code';
 import { request } from '../translation/client';
 import type { PageChoice } from '../translation/protocol';
-import { matches, readRange, readSelection, type SelectedText } from './range';
+import { matches, readLookup, readRange, readSelection, type SelectedText } from './range';
 import type { SelectionSettings } from './settings';
 import { createSelectionView } from './view';
+import { wordBlock } from './word';
 
 export function createSelectionReader(choice: () => PageChoice) {
   const view = createSelectionView(() => {
@@ -36,15 +37,16 @@ export function createSelectionReader(choice: () => PageChoice) {
   }
 
   function translate() {
-    const source = readSelection();
+    const source = readLookup();
     if (!source || document.hidden) return false;
     if (current && matches(current, source) && active) return true;
     close();
     current = source;
     active = new AbortController();
     view.display(source.range, 'Translating…');
-    // Observe only the selected subtree and its ancestor chain during a lookup.
-    const root = source.range.commonAncestorContainer;
+    // A sibling outside the range can change a word's meaning.
+    const context = source.context && source.word && wordBlock(source.word.node);
+    const root = context ?? source.range.commonAncestorContainer;
     guard.observe(root, { attributes: true, childList: true, characterData: true, subtree: true });
     for (let parent = root.parentElement; parent; parent = parent.parentElement) {
       guard.observe(parent, { attributes: true, childList: true });
@@ -68,7 +70,10 @@ export function createSelectionReader(choice: () => PageChoice) {
     if (!settings.selection) return view.display(source.range, 'Choose a model in Settings.', true);
     const id = crypto.getRandomValues(new Uint32Array(3)).join('-');
     const reply = await request({
-      ...settings.selection, operation: { id, mode: 'translation', text: source.text },
+      ...settings.selection,
+      operation: source.word
+        ? { id, mode: 'word', text: source.text, language: settings.language, ...source.context }
+        : { id, mode: 'translation', text: source.text },
     }, signal);
     if (signal.aborted) return;
     if (!matches(source, readSelection())) return close();

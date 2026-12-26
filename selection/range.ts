@@ -1,5 +1,6 @@
 import { prose, protect, protectMarkers } from '../translation/code';
 import { blocks, literalElements, readable } from '../translation/document';
+import { singleWord, wordContext } from './word';
 
 function safe(element: Element) {
   if (!(element instanceof HTMLElement) || !readable(element)) return false;
@@ -22,6 +23,7 @@ export function readRange(range: Range) {
   const code: string[] = [];
   const nodes: Text[] = [];
   const paragraphs: string[] = [];
+  let first: { node: Text; offset: number } | undefined;
   let block: Element | null = null;
   let paragraph = '';
   let run = '';
@@ -45,9 +47,10 @@ export function readRange(range: Range) {
     } else if (node instanceof Text) {
       const parent = node.parentElement;
       if (!parent || !safe(parent)) return false;
-      const value = node.data.slice(node === range.startContainer ? range.startOffset : 0,
-        node === range.endContainer ? range.endOffset : undefined);
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const value = node.data.slice(start, node === range.endContainer ? range.endOffset : undefined);
       if (!value) return true;
+      if (!first && value.trim()) first = { node, offset: start + value.search(/\S/) };
       const current = parent.closest(blocks);
       const token = parent.closest(literalElements);
       if (current !== block) flushParagraph();
@@ -63,13 +66,30 @@ export function readRange(range: Range) {
   flushParagraph();
   const text = paragraphs.join('\n\n');
   if (!prose(text).trim()) return;
-  return { range: range.cloneRange(), nodes, text, code };
+  return { range: range.cloneRange(), nodes, text, code, word: singleWord(text) ? first : undefined };
 }
 
-export type SelectedText = NonNullable<ReturnType<typeof readRange>>;
+export type SelectedText = NonNullable<ReturnType<typeof readRange>> & {
+  context?: ReturnType<typeof wordContext>;
+};
+
+function contextOf({ text, word }: SelectedText) {
+  return word && wordContext(text, word.node, word.offset);
+}
+
+// A passive selection must not scan any surrounding prose.
+export function readLookup(): SelectedText | undefined {
+  const source = readSelection();
+  if (source) return { ...source, context: contextOf(source) };
+}
 
 export function matches(source: SelectedText, next?: SelectedText) {
-  return !!next && next.text === source.text
+  if (!next || next.text !== source.text) return false;
+  if (source.context) {
+    const context = contextOf(next);
+    if (source.context.sentence !== context?.sentence || source.context.offset !== context.offset) return false;
+  }
+  return source.word?.offset === next.word?.offset
     && source.nodes.length === next.nodes.length && source.nodes.every((node, i) => node === next.nodes[i])
     && source.code.length === next.code.length && source.code.every((word, i) => word === next.code[i])
     && source.range.startOffset === next.range.startOffset && source.range.endOffset === next.range.endOffset;
