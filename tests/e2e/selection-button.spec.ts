@@ -157,6 +157,7 @@ test('B12 · selection results must match this operation and keep every paragrap
     { text: 'First.\n\n[[CODE_0]]' },
     { text: 'First.\n\nDuplicate [[CODE_0]] [[CODE_0]].' },
     { text: 'First.\n\nUnknown [[CODE_1]].' },
+    { text: 'First.\n\n[[CODE_0]] [[CODE_1' },
     { text: 'First.\n\nMissing.' },
     { text: ' ' }, { id: 'stale' }, { mode: 'word' },
     { text: customModel.apiKey + '\n\nSecond [[CODE_0]].' },
@@ -295,3 +296,26 @@ test('B07 · a CSS change without DOM or input events dismisses an invalid looku
   await expect(article.locator('em')).toBeHidden();
   await expect(article.getByRole('dialog')).toHaveCount(0);
 });
+
+for (const sample of [
+  { html: 'Read text.', output: '\u2800', source: 'Read text.' },
+  { html: 'This is prose <code>abc</code>.', output: '\u2800 [[CODE_0]]', source: 'This is prose [[CODE_0]].' },
+]) {
+  test(`C14/C20 · invisible prose cannot be copied as the direct translation of ${sample.source}`, async ({ extension }) => {
+    const article = await selectionArticle(extension, '<p>' + sample.html + '</p>');
+    const sent: string[] = [];
+    extension.mockModel(customModel.baseUrl, async request => {
+      const input = await selectionRequest(request);
+      sent.push(input.text);
+      return selectionResult(input, sample.output);
+    });
+    await article.locator('p').selectText();
+    await selectionButton(article).click();
+    const dialog = article.getByRole('dialog');
+    await expect(dialog).not.toContainText('Translating');
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Copy' })).toHaveCount(0);
+    expect(sent).toEqual([sample.source]);
+  });
+}

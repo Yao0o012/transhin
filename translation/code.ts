@@ -1,12 +1,19 @@
 import type { InlineFormat } from './formats';
 
-// Reserve the whole marker namespace, including unknown names. Preserve
-// them in source text and reject them if invented by the model.
-export const codeMarkers = /\[\[CODE_[^\s[\]]*\]\]/g;
+// Protect source literals and reject forged markers, even if the response
+// stops partway through a reserved name or its closing brackets.
+export const codeMarkers = /\[\[CODE_(?:[^\s[\]]*\]\]|[A-Za-z0-9_]*\]?)/g;
 export const marker = (index: number) => `[[CODE_${index}]]`;
 
 export function prose(text: string) {
   return text.replace(codeMarkers, ' ');
+}
+
+// Hangul fillers and the braille blank are letters or symbols in Unicode.
+const visibleContent = /(?![\p{Default_Ignorable_Code_Point}\u2800])[\p{L}\p{N}\p{S}]/u;
+
+export function hasVisibleProse(text: string) {
+  return visibleContent.test(prose(text));
 }
 
 export function protect(code: string[], literal: string, offset = 0) {

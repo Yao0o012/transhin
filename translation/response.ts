@@ -1,9 +1,6 @@
 import { translatedFormats } from './formats';
-import { prose, sameMarkers } from './code';
+import { hasVisibleProse, sameMarkers } from './code';
 import type { Paragraph } from './protocol';
-
-// Hangul fillers and the braille blank are letters or symbols in Unicode.
-const visibleContent = /(?![\p{Default_Ignorable_Code_Point}\u2800])[\p{L}\p{N}\p{S}]/u;
 
 export function alignTranslations(paragraphs: Paragraph[], content: string, apiKey = ''): Paragraph[] {
   let translations: unknown;
@@ -25,7 +22,7 @@ export function alignTranslations(paragraphs: Paragraph[], content: string, apiK
     const matches = translations.filter((item: unknown) =>
       item && typeof item === 'object' && 'id' in item && item.id === id);
     const text = matches.length === 1 ? matches[0].text : undefined;
-    if (typeof text !== 'string' || !visibleContent.test(prose(text)) || !sameMarkers(source.text, text)) return [];
+    if (typeof text !== 'string' || !hasVisibleProse(text) || !sameMarkers(source.text, text)) return [];
     const checked = translatedFormats(source, text, matches[0].formats);
     return [checked ? { id, text, formats: checked } : { id, text }];
   });

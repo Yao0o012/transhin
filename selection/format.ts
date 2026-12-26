@@ -1,6 +1,6 @@
 import type { Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
-import { escapeLiteral, prose, sameMarkers } from '../translation/code';
+import { escapeLiteral, hasVisibleProse, prose, sameMarkers } from '../translation/code';
 import { samePrompt } from '../prompts/catalog';
 import { sameSelection, type InterfaceLanguage, type PageSelection, type Selection, type TranslationReply } from '../translation/protocol';
 import { isStyle, writingInstructions } from '../translation/styles';
@@ -80,14 +80,14 @@ export function selectionResult(operation: Operation, content: string, apiKey: s
     || !item.text.trim() || (apiKey && item.text.includes(apiKey))) return;
   const text: string = item.text.trim().replaceAll('\r\n', '\n');
   if (operation.mode === 'word') {
-    if (!/[\p{L}\p{N}\p{S}]/u.test(prose(text))) return;
+    if (!hasVisibleProse(text)) return;
     const chinese = operation.language === 'zh-CN';
     if (apiKey && term?.includes(apiKey)) return;
     const local = term ? [chinese ? '我的术语' : 'My term', escapeLiteral(term), ''].join('\n') : '';
     if (!operation.sentence) return local + (chinese ? '无可用语境 · 一般释义' : 'No sentence context · General meaning') + '\n' + text;
     const main = local + (chinese ? '当前语境' : 'In this sentence') + '\n' + text;
     const other = item.alternatives ?? [];
-    if (!Array.isArray(other) || other.some(value => typeof value !== 'string' || !value.trim()
+    if (!Array.isArray(other) || other.some(value => typeof value !== 'string' || !hasVisibleProse(value)
       || (apiKey && value.includes(apiKey)))) return;
     if (!other.length) return main;
     return [main, chinese ? '其他常见释义' : 'Other common meanings', ...other.map(value => value.trim())].join('\n');
@@ -97,7 +97,7 @@ export function selectionResult(operation: Operation, content: string, apiKey: s
   if (source.length !== result.length || source.some((paragraph, index) => {
     const translated = result[index]!;
     return !sameMarkers(paragraph, translated)
-      || (prose(paragraph).trim() && !/[\p{L}\p{N}\p{S}]/u.test(prose(translated)));
+      || (prose(paragraph).trim() && !hasVisibleProse(translated));
   })) return;
   return text;
 }

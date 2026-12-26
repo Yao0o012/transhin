@@ -173,3 +173,29 @@ test('C20 · missing and invalid items stay isolated and a retry button moved by
   expect(groups).toEqual([...initial, ['Empty.']]);
   await expect(originals.nth(1)).toContainText('Translation failed.');
 });
+
+test('C12/C20 · a truncated marker fails its paragraph and a source marker fragment survives retry', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Check <code>start --debug</code> now.</p><p>Show [[CODE_9 here.</p>');
+  const sent: string[][] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { paragraphs } = await translationRequest(request);
+    sent.push(paragraphs.map(p => p.text));
+    if (sent.length === 1) return translated([
+      { id: paragraphs[0]!.id, text: '[[CODE_0]] [[CODE_1' },
+      { id: paragraphs[1]!.id, text: '显示 ' + paragraphs[1]!.text.split(' ')[1] },
+    ]);
+    return translated([{ id: singleParagraph(paragraphs).id, text: '检查 [[CODE_0]]' }]);
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('1 failed')).toBeVisible();
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  const paragraphs = article.locator('p');
+  await expect(paragraphs.first()).not.toContainText('CODE_');
+  await expect(paragraphs.last()).toHaveText('Show [[CODE_9 here.显示 [[CODE_9');
+  await panel.close();
+  await article.getByRole('button', { name: 'Retry' }).click();
+  await expect(paragraphs.first()).toHaveText('Check start --debug now.检查 start --debug');
+  expect(sent).toEqual([['Check [[CODE_0]] now.', 'Show [[CODE_1]] here.'], ['Check [[CODE_0]] now.']]);
+});
