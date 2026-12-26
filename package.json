@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "chinese-conv": "4.1.1",
+    "ohash": "2.0.12",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
