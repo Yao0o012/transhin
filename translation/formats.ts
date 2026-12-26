@@ -1,4 +1,4 @@
-import { codeMarkers } from './code';
+import { codeMarkers, escapedBracket, sameMarkers } from './code';
 
 const kinds = ['strong', 'b', 'em', 'i', 'del', 's', 'code', 'samp', 'kbd', 'time', 'a'] as const;
 type Kind = typeof kinds[number];
@@ -101,14 +101,17 @@ export function translatedFormats(
       || ('kind' in range && range.kind !== kind)) return;
     const { start, end } = range;
     if (!boundaries.has(start) || !boundaries.has(end) || start >= end) return;
+    // The complete response has already passed marker validation. Local
+    // bracket escapes added by glossary expansion aren't protected words.
+    const original = source.text.slice(expected.start, expected.end);
+    const label = text.slice(start, end);
+    if (!sameMarkers(original, label.replaceAll(escapedBracket, ' '))) return;
     if (kind === 'a') {
       // A model-invented URL or markup must not masquerade as the local destination.
-      const label = text.slice(start, end);
-      if (label !== source.text.slice(expected.start, expected.end)
+      if (label !== original
         && /\/\/|(?:https?|javascript|mailto|data):|<\/?[a-z]|\]\s*\(/i.test(label)) return;
     }
-    if (['code', 'kbd', 'samp', 'time'].includes(kind)
-      && text.slice(start, end) !== source.text.slice(expected.start, expected.end)) return;
+    if (['code', 'kbd', 'samp', 'time'].includes(kind) && label !== original) return;
     result.push({ id, kind, start, end });
   }
   const before = parents(formats);
@@ -116,18 +119,13 @@ export function translatedFormats(
   if (before && after && result.every(({ id }) => before.get(id) === after.get(id))) return result;
 }
 
-// Offsets refer to protected text, so expand each complete literal only
-// inside the text run that owns it. The whole paragraph was checked first.
-export function appendFormatted(output: HTMLElement, text: string, code: string[], formats: InlineFormat[],
+// Offsets refer to the final text. Never interpret marker-like literals a second time.
+export function appendFormatted(output: HTMLElement, text: string, formats: InlineFormat[],
   links?: Map<string, LinkTarget>) {
   const stack = [{ node: output, end: text.length }];
   let cursor = 0;
   const append = (to: number) => {
-    if (cursor < to) {
-      const slice = text.slice(cursor, to).replace(codeMarkers, marker =>
-        marker === '[[CODE_ESC]]' ? '[' : code[Number(marker.slice(7, -2))]!);
-      stack.at(-1)!.node.append(slice);
-    }
+    if (cursor < to) stack.at(-1)!.node.append(text.slice(cursor, to));
     cursor = to;
   };
   for (const { id, kind, start, end } of readingOrder(formats)) {

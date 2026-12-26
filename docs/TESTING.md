@@ -70,6 +70,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | B01、B04、B05、B07、B10、B12、B25 | 面板启用划词，完整范围校验、子帧焦点、空行和行内命令保护、授权提示、危险输出、重译期间划词独立与在途失效 | [selection-button](../tests/e2e/selection-button.spec.ts) |
 | B02、B05、B07、B08、B10、B11 | 新文档通过原生快捷键划词，在途重复触发、选区不安全、升级迁移、改键和解绑 | [selection-command](../tests/e2e/selection-command.spec.ts) |
 | C13 | 在新文档用浏览器快捷键查同句第二个词，核对独立划词模型的请求。另用按钮复测词界、切换目标、原样保留和无语境的目标语言词。检查中英文浮窗、剪贴板和原句失效。原生右键菜单需另测 | [selection-terms](../tests/e2e/selection-terms.spec.ts) |
+| C03、C10、C14 | 通过按钮、快捷键核对同主机两份配置及显式指定相同模型时的提示词边界。对照中英文说明、适用词条数、跨段借用标识、单独重试、自动退避、无授权本地复制及混合段落的顺序。原生右键菜单需另测 | [selection-rules](../tests/e2e/selection-rules.spec.ts) |
 | B03–B05、B07、B12、B25 | 重复单词的句内位置、裁切区域与无安全语境的回退、句子变化时旧释义失效 | [selection-word](../tests/e2e/selection-word.spec.ts)、[词句边界](../selection/word.test.ts) |
 | B06、B07、B09、B12 | 窗口边缘的长译文、外观和语言、键盘操作、剪贴板授权与拒绝、切换选区、重试前改选，以及整页运行、暂停和取消时的划词 | [selection-dialog](../tests/e2e/selection-dialog.spec.ts) |
 | B08–B11、B22 | 整页命令、改选后恢复、受限页与模型授权。通过 [Chromium 窗口](../tests/e2e/browserUI.ts)派发按键，在 Chrome 扩展快捷键管理页改键和解绑 | [page-command](../tests/e2e/page-command.spec.ts) |
@@ -84,6 +85,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | B22、B23 | 锚点、换文章、前进后退、刷新和关页。检查退避与在途请求、已显示内容、授权期间的旧命令 | [navigation](../tests/e2e/navigation.spec.ts) |
 | C26、C28 | 核对调序后的强调、删除线、命令和按键，实际复制命令。跨段借用格式时检查纯文本、进度及零补发，命令丢失时只重试该段 | [行内格式](../tests/e2e/inline-formats.spec.ts)、[边界和嵌套校验](../translation/response.test.ts) |
 | C26–C28 | 在合成页面调换同名链接顺序，验证鼠标和键盘操作、原事件、窗口隔离和实际请求去向。分别在请求在途、显示后和取消后改动地址，核对基址、协议、下载动作、嵌套与模型伪造地址的回退 | [译文链接](../tests/e2e/translated-links.spec.ts) |
+| C10、C12、C26、C28、C29 | 同组倒序返回不同长度的术语、命令与链接，核对实际目标、逐字复制和纯文本回退。320 像素宽的明暗主题中核对 Flex 标题、Grid 正文、嵌套列表和单元格。另用网站样式隐藏译文链接，核对整段可读、划词和新增正文请求及恢复 | [术语与链接](../tests/e2e/glossary.spec.ts)、[技术页](../tests/e2e/technical-layout.spec.ts)、[展开后的字形边界](../translation/document.test.ts) |
 
 Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../models/failure.test.ts)、[阅读单元](../translation/document.test.ts)、[语言筛选](../translation/language.test.ts)和[按标识对齐](../translation/response.test.ts)。先给可复现的输入和独立期望，再通过公开行为验证。保留真实浏览器对布局、权限和实际请求的检查。
 

@@ -2,7 +2,7 @@ import { promptBody } from '../prompts/service';
 import { normalizeTerm } from '../glossary/entry';
 import { loadGlossary } from '../glossary/service';
 import { protectParagraphs } from '../glossary/protect';
-import { selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
+import { prepareDirect, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
 import { recordFailure, restriction } from '../models/availability';
 import { validRetryCount } from '../models/failure';
 import { sameModel } from '../models/profile';
@@ -38,6 +38,7 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
   const terms = (await loadGlossary()).filter(entry => entry.target === null || entry.target === input.target);
   if ('operation' in input) {
     const { operation } = input;
+    if (operation.mode === 'translation') return prepareDirect(input, terms, apiKey, prompt);
     const word = operation.mode === 'word' && operation.wholeWord && normalizeTerm(operation.text);
     const term = word && terms.find(entry => entry.source === word);
     return {
@@ -103,7 +104,9 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   const profile = profiles.find(item => item.id === model.id);
   if (!profile || !sameModel(profile, model)) return { error: 'changed' };
   if (typeof target !== 'string' || !target.trim()) return { error: 'invalid' };
-  const ref = 'operation' in input ? undefined : input.prompt;
+  const ref = 'operation' in input
+    ? input.operation.mode === 'translation' && input.rules?.shared ? input.rules.prompt : undefined
+    : input.prompt;
   const prompt = ref && await promptBody(ref);
   if (ref !== undefined && !prompt) return { error: 'changed' };
   const prepared = await prepareTranslation(input, tabId, profile.apiKey, prompt);
@@ -115,7 +118,7 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
     }
     if (!(await chrome.tabs.get(tabId)).active) throw new InactiveTab();
   }
-  if (prepared.local) {
+  if ('local' in prepared && prepared.local) {
     await beforeSend();
     return prepared.local;
   }

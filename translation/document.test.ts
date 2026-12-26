@@ -133,3 +133,20 @@ test('C26 · hidden breaks do not change the command copied from a formatted tra
   const result = render(unit!, '运行 [[CODE_0]]。', [{ id: unit!.formats![0]!.id, kind: 'code', start: 3, end: 13 }]);
   expect(result?.querySelector('code')?.textContent).toBe('apply--now');
 });
+
+test('C28 · a format splitting a grapheme after the local literal expands leaves the entire result plain', () => {
+  const [unit] = read('<p>Check <em>this</em> with <code>👩\u200d</code>.</p>');
+  const output = render(unit!, '核对本项[[CODE_0]]🔧。', [
+    { id: unit!.formats![0]!.id, kind: 'em', start: 2, end: 4 },
+    { id: unit!.formats![1]!.id, kind: 'code', start: 4, end: 14 },
+  ]);
+  expect(output?.textContent).toBe('核对本项👩‍🔧。');
+  expect(output?.childElementCount).toBe(0);
+});
+
+test('C28 · a command starting inside an original grapheme cannot hide that split behind its marker', () => {
+  const [unit] = read('<p>Look at cafe<code>\u0301.sh</code>.</p>');
+  expect(unit!.text).toBe('Look at cafe[[CODE_0]].');
+  expect(unit!.formats).toBeUndefined();
+  expect(render(unit!, '查看 cafe[[CODE_0]]。')?.textContent).toBe('查看 cafe\u0301.sh。');
+});

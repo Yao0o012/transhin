@@ -61,8 +61,8 @@ export function Prompts() {
 
   return <div className="space-y-5">
     <p className="leading-relaxed text-muted">
-      {t('Prompts stay in this Chrome profile. Translation sends the enabled prompt text to the chosen model. Do not enter passwords or API keys.',
-        '提示词保存在当前 Chrome 个人资料中。翻译时，启用的提示词正文会发给所选模型。请勿填写密码或 API 密钥。')}
+      {t('Prompts stay in this Chrome profile. Page translations and shared-model phrase or passage translations send the enabled prompt text. Single words and independent selection models never receive it. Do not enter passwords or API keys.',
+        '提示词保存在当前 Chrome 个人资料中。整页翻译及共用模型的短语、句段翻译会发送启用的提示词正文。查单词和使用独立划词模型时不发送。请勿填写密码或 API 密钥。')}
     </p>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="min-w-0 wrap-anywhere">{t('Default prompt', '默认提示词')} · <strong>
