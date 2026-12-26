@@ -1,4 +1,4 @@
-import { expect, test } from './extension';
+import { expect, test, type Extension } from './extension';
 import { mockTranslations, openArticle } from './reading';
 
 test('C22 · an edited paragraph and a hidden paragraph discard their own in-flight results', async ({ extension }) => {
@@ -324,7 +324,15 @@ test('C22/C24 · idle CSSOM hiding only a nested source withdraws its orphaned t
 });
 
 test('C22/C23 · rewriting a replacement cannot inherit a removed neighbour’s translation', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>First.</p><p>Second.</p><p>Third.</p>');
+  await rewriteReplacement(extension, false);
+});
+
+test('C22/C23 · rewriting a replacement after deleting its neighbour cannot inherit that neighbour’s translation', async ({ extension }) => {
+  await rewriteReplacement(extension, true);
+});
+
+async function translatedGroups(extension: Extension, copies: number) {
+  const article = await openArticle(extension, '<p>First.</p><p>Second.</p><p>Third.</p>'.repeat(copies));
   const sent: string[][] = [];
   mockTranslations(extension, ({ paragraphs }) => {
     sent.push(paragraphs.map(p => p.text));
@@ -333,19 +341,53 @@ test('C22/C23 · rewriting a replacement cannot inherit a removed neighbour’s 
   const panel = await extension.openPopup(article);
   await panel.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
-  await expect(panel.getByText('3 completed')).toBeVisible();
-  await article.evaluate(() => {
+  await expect(panel.getByText(copies * 3 + ' completed')).toBeVisible();
+  return { article, sent, panel };
+}
+
+async function rewriteReplacement(extension: Extension, cloneFirst: boolean) {
+  const { article, sent, panel } = await translatedGroups(extension, 1);
+  await article.evaluate(cloneFirst => {
     const paragraphs = document.querySelectorAll('p');
-    paragraphs[1]!.remove();
+    if (!cloneFirst) paragraphs[1]!.remove();
     const copy = paragraphs[2]!.cloneNode(true);
     paragraphs[2]!.replaceWith(copy);
+    if (cloneFirst) paragraphs[1]!.remove();
     // Reuse the removed paragraph's words at the third position, in the
     // very same mutation batch. The original second position is gone.
     copy.textContent = 'Second.';
-  });
+  }, cloneFirst);
   await expect(panel.getByText('2 skipped')).toBeVisible();
   await expect(panel.getByText('2 completed')).toBeVisible();
   await expect(panel.getByText('4 / 4')).toBeVisible();
   await expect(article.locator('p')).toHaveText(['First.译1First.', 'Second.译2Second.']);
   expect(sent).toEqual([['First.', 'Second.', 'Third.'], ['Second.']]);
-});
+}
+
+for (const { scenario, copies, cloneFirst, replacements } of [
+  { scenario: 'appending after the last replacement', copies: 1, cloneFirst: false, replacements: 1 },
+  { scenario: 'deleting a neighbour after replacement', copies: 2, cloneFirst: true, replacements: 1 },
+  { scenario: 'a second in-place replacement', copies: 1, cloneFirst: true, replacements: 2 },
+]) {
+  test('C22/C23 · ' + scenario + ' only sends the new paragraph', async ({ extension }) => {
+    const { article, sent, panel } = await translatedGroups(extension, copies);
+    await article.evaluate(({ cloneFirst, replacements }) => {
+      const paragraphs = document.querySelectorAll('p');
+      if (!cloneFirst) paragraphs[1]!.remove();
+      let paragraph = paragraphs[2]!;
+      for (let i = 0; i < replacements; i++) {
+        const copy = paragraph.cloneNode(true) as HTMLParagraphElement;
+        paragraph.replaceWith(copy);
+        paragraph = copy;
+      }
+      if (cloneFirst) paragraphs[1]!.remove();
+      document.body.insertAdjacentHTML('beforeend', '<p>New text.</p>');
+    }, { cloneFirst, replacements });
+    const total = copies * 3 + 1;
+    await expect(article.locator('p').last()).toHaveText('New text.译2New text.');
+    await expect(article.locator('p').nth(1)).toHaveText('Third.译1Third.');
+    await expect(panel.getByText('1 skipped')).toBeVisible();
+    await expect(panel.getByText(total + ' / ' + total)).toBeVisible();
+    expect(sent).toEqual([['First.', 'Second.', 'Third.'], ['New text.']]);
+  });
+}

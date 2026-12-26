@@ -59,6 +59,21 @@ function sourceChanged(record: MutationRecord) {
     node.nodeType !== node.ELEMENT_NODE || !(node as Element).hasAttribute('data-transhin'));
 }
 
+// A replacement records its position at mutation time, before later edits
+// to neighbouring paragraphs. Follow successive replacements in order, but
+// forget this position if the site detaches the copy to move it elsewhere.
+function replacementOrigins(changes: MutationRecord[]) {
+  const origins = new Map<Node, Node>();
+  for (const { addedNodes, removedNodes } of changes) {
+    if (addedNodes.length === 1 && removedNodes.length === 1) {
+      const removed = removedNodes[0]!;
+      origins.set(addedNodes[0]!, origins.get(removed) ?? removed);
+    }
+    for (const removed of removedNodes) origins.delete(removed);
+  }
+  return origins;
+}
+
 export function watchReading(
   doc: Document,
   target: string,
@@ -102,18 +117,7 @@ export function watchReading(
 
   function reconcile(changes: MutationRecord[]) {
     if (signal.aborted) return;
-    // A direct replacement between surviving neighbours identifies its old
-    // position even if another paragraph disappeared in this same batch.
-    const replacements = new Map<Node, Node>();
-    for (const change of changes) {
-      const { addedNodes, removedNodes, previousSibling, nextSibling, target } = change;
-      if (addedNodes.length !== 1 || removedNodes.length !== 1) continue;
-      const added = addedNodes[0]!;
-      if (added.parentNode === target && (previousSibling || nextSibling)
-        && added.previousSibling === previousSibling && added.nextSibling === nextSibling) {
-        replacements.set(added, removedNodes[0]!);
-      }
-    }
+    const replacements = replacementOrigins(changes);
     let settling: StabilityWindow | undefined;
     const prior = current;
     const previous = new Map<HTMLElement | string, Candidate[]>();

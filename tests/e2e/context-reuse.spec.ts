@@ -362,3 +362,28 @@ test('C23 · new headings on both sides of a redrawn section retain every unchan
   await expect(article.locator('p')).toHaveText(['One.译2One.', 'Two.译2Two.']);
   expect(sent).toEqual([['Title.'], ['One.', 'Two.'], ['New.'], ['End.']]);
 });
+
+test('C23 · a replacement moved into another discussion in the same batch loses its old group', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Check port.</p><p>It is open.</p>');
+  const sent: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    const meaning = paragraphs[0]!.text === 'Check port.' ? '端口已开放' : '商店在营业';
+    return paragraphs.map(({ id, text }) => ({ id, text: text === 'It is open.' ? meaning : '译' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(article.locator('p').last()).toHaveText('It is open.端口已开放');
+  await article.evaluate(() => {
+    const statement = document.querySelectorAll('p')[1]!;
+    const copy = statement.cloneNode(true);
+    statement.replaceWith(copy);
+    document.body.insertAdjacentHTML('beforeend', '<h2>Business.</h2><p>Check shop.</p>');
+    document.body.append(copy);
+  });
+  await expect(article.locator('p').last()).toHaveText('It is open.商店在营业');
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  await expect(panel.getByText('5 / 5')).toBeVisible();
+  expect(sent).toEqual([['Check port.', 'It is open.'], ['Business.'], ['Check shop.', 'It is open.']]);
+});

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './extension';
+import { expect, test, type Extension } from './extension';
 import { customModel, openSettings } from './models';
 import { completion, openArticle, translated, translationRequest } from './reading';
 import { readingRequest, selectionArticle, selectionButton } from './selection';
@@ -161,6 +161,14 @@ test('C25 · account stops count live recipients, survive a style change and req
 });
 
 test('C24/C25 · removing the middle and scrolling cannot merge a split retry with the next copy or new text', async ({ extension }) => {
+  await splitRetry(extension, false);
+});
+
+test('C24/C25 · a replacement before its neighbour is removed also preserves the split retry', async ({ extension }) => {
+  await splitRetry(extension, true);
+});
+
+async function splitRetry(extension: Extension, cloneFirst: boolean) {
   const article = await openArticle(extension, source + source);
   const sent: string[][] = [];
   const times: number[] = [];
@@ -181,14 +189,15 @@ test('C24/C25 · removing the middle and scrolling cannot merge a split retry wi
   await panel.close();
   const other = await extension.context.newPage();
   await other.bringToFront();
-  await article.evaluate(() => {
+  await article.evaluate(cloneFirst => {
     const paragraphs = document.querySelectorAll('p');
-    paragraphs[1]!.remove();
+    if (!cloneFirst) paragraphs[1]!.remove();
     paragraphs[2]!.style.marginTop = '300vh';
     paragraphs[2]!.replaceWith(paragraphs[2]!.cloneNode(true));
+    if (cloneFirst) paragraphs[1]!.remove();
     document.body.insertAdjacentHTML('beforeend', '<p>New text.</p>');
     window.scrollTo(0, document.body.scrollHeight);
-  });
+  }, cloneFirst);
   const reopened = await extension.openPopup(article);
   await expect(reopened.getByRole('heading', { name: 'Paused' })).toBeVisible();
   await expect(reopened.getByText('1 skipped')).toBeVisible();
@@ -202,7 +211,7 @@ test('C24/C25 · removing the middle and scrolling cannot merge a split retry wi
   await expect(article.locator('p')).toHaveText([
     'First.译 6 First.', 'Third.译 3 Third.', 'First.译 4 First.', 'Second.译 4 Second.', 'Third.译 4 Third.', 'New text.译 5 New text.',
   ]);
-});
+}
 
 test('C25 · a later selection deadline costs no page attempt, but a stale final result cannot earn a fourth', async ({ extension }) => {
   const article = await selectionArticle(extension, source);
