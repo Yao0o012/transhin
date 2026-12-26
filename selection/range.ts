@@ -90,7 +90,45 @@ export function readRange(range: Range) {
 
 export type SelectedText = NonNullable<ReturnType<typeof readRange>> & {
   lookup?: ReturnType<typeof wordLookup>;
+  edges?: ReturnType<typeof cutWords>;
 };
+
+// Inspect the nearest readable character locally. An inline wrapper may
+// split a word (sup<em>port</em>), but a different block or code never joins it.
+function adjacent(node: Text, offset: number, before: boolean) {
+  const sibling = before ? 'previousSibling' : 'nextSibling';
+  const child = before ? 'lastChild' : 'firstChild';
+  let text = before ? node.data.slice(0, offset) : node.data.slice(offset);
+  let current: Node = node;
+  while (!text) {
+    while (!current[sibling]) {
+      const parent = current.parentElement;
+      if (!parent || parent.matches(blocks) || parent === document.body) return '';
+      current = parent;
+    }
+    current = current[sibling]!;
+    while (current instanceof Element) {
+      if (current.matches(`${blocks},${literalElements},br`) || !safe(current)) return '';
+      if (!current[child]) break;
+      current = current[child]!;
+    }
+    if (current instanceof Text) text = current.data;
+  }
+  return text;
+}
+
+function cutWords({ nodes, range }: SelectedText) {
+  const first = nodes[0]!;
+  const last = nodes.at(-1)!;
+  const start = first === range.startContainer ? range.startOffset : 0;
+  const end = last === range.endContainer ? range.endOffset : last.length;
+  const startsWord = /^[\p{Script=Latin}\p{Nd}_]/u;
+  const endsWord = /[\p{Script=Latin}\p{Nd}_]\p{M}*$/u;
+  return {
+    cutStart: startsWord.test(first.data.slice(start)) && endsWord.test(adjacent(first, start, true)),
+    cutEnd: endsWord.test(last.data.slice(0, end)) && startsWord.test(adjacent(last, end, false)),
+  };
+}
 
 function lookupOf({ text, word }: SelectedText) {
   return word && wordLookup(text, word.node, word.offset);
@@ -99,11 +137,17 @@ function lookupOf({ text, word }: SelectedText) {
 // A passive selection must not scan any surrounding prose.
 export function readLookup(): SelectedText | undefined {
   const source = readSelection();
-  if (source) return { ...source, lookup: lookupOf(source) };
+  if (source) return source.word
+    ? { ...source, lookup: lookupOf(source) }
+    : { ...source, edges: cutWords(source) };
 }
 
 export function matches(source: SelectedText, next?: SelectedText) {
   if (!next || next.text !== source.text) return false;
+  if (source.edges) {
+    const { cutStart, cutEnd } = cutWords(next);
+    if (cutStart !== source.edges.cutStart || cutEnd !== source.edges.cutEnd) return false;
+  }
   if (source.lookup) {
     const lookup = lookupOf(next);
     const { wholeWord, context } = source.lookup;

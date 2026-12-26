@@ -5,13 +5,18 @@ import type { InterfaceLanguage, PageSelection, Selection, TranslationReply } fr
 import { isStyle, writingInstructions } from '../translation/styles';
 
 export type Operation =
-  | { id: string; mode: 'translation'; text: string }
+  | { id: string; mode: 'translation'; text: string; cutStart?: boolean; cutEnd?: boolean }
   | { id: string; mode: 'word'; text: string; language: InterfaceLanguage; wholeWord: boolean; sentence?: string; offset?: number };
 export type LookupSelection = Selection & { rules?: Pick<PageSelection, 'style' | 'prompt'> & { shared: boolean } };
 export type SelectionRequest = LookupSelection & { operation: Operation };
 
 export function prepareDirect(input: SelectionRequest, terms: Term[], apiKey: string, prompt?: string) {
-  const paragraphs = input.operation.text.split('\n\n').map(text => ({ text }));
+  const source = input.operation;
+  const paragraphs = source.text.split('\n\n').map((text, index, all) => ({
+    text,
+    cutStart: index === 0 && source.mode === 'translation' && source.cutStart,
+    cutEnd: index === all.length - 1 && source.mode === 'translation' && source.cutEnd,
+  }));
   const group = protectParagraphs(paragraphs, terms);
   // The wire format has no paragraph IDs. Consume one validated result per
   // sent paragraph and put local-only paragraphs back in their original slots.

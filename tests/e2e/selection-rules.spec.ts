@@ -299,3 +299,39 @@ test('C14 · automatic retry checks sharing again before sending private instruc
   expect(sent).toHaveLength(1);
   expect(await sent[0]!.text()).toContain('PRIVATE_PREFERENCE');
 });
+
+test('C10/C14 · selecting part of a word at either edge cannot turn it into a local term', async ({ extension }) => {
+  const { article, settings } = await setup(extension, '<p>sup<em>port and port and port</em>al</p>');
+  await addTerm(settings, 'port', '端口');
+  const sent: string[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { messages } = await request.json();
+    const input = JSON.parse(messages[1].content);
+    sent.push(input.text);
+    return selectionResult(input, input.text.replaceAll(' and ', ' 和 '));
+  });
+  await article.bringToFront();
+  await article.locator('em').selectText();
+  await extension.shortcut('U');
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatch(/^port and \[\[CODE_\d+\]\] and port$/);
+  await expect(article.getByRole('dialog')).toContainText('port 和 端口 和 port');
+});
+
+test('C10/C14 · spaces inside the selection keep both edge terms whole', async ({ extension }) => {
+  const { article, settings } = await setup(extension, '<p>left<em> port and port </em>right</p>');
+  await addTerm(settings, 'port', '端口');
+  const sent: string[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { messages } = await request.json();
+    const input = JSON.parse(messages[1].content);
+    sent.push(input.text);
+    return selectionResult(input, input.text.replace(' and ', ' 和 '));
+  });
+  await article.bringToFront();
+  await article.locator('em').selectText();
+  await extension.shortcut('U');
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatch(/^\[\[CODE_\d+\]\] and \[\[CODE_\d+\]\]$/);
+  await expect(article.getByRole('dialog')).toContainText('端口 和 端口');
+});

@@ -180,7 +180,7 @@ export function createSelectionReader(choice: () => PageChoice) {
           id, mode: 'word', text: source.text, language: resolved.language,
           wholeWord: source.lookup.wholeWord, ...source.lookup.context,
         }
-        : { id, mode: 'translation', text: source.text },
+        : { id, mode: 'translation', text: source.text, ...source.edges },
     };
     let reply = await request(input, signal);
     let retries = 0;
