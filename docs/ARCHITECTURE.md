@@ -35,8 +35,8 @@ flowchart LR
 | 通道 | 方向与用途 | 收到消息后 |
 | --- | --- | --- |
 | `model.*` | 面板或设置页 → 后台，单次消息 | 两者可 `model.read`。仅设置页可 `save`、`delete`、`default`、`list`、`test`。后台检查扩展 ID、页面地址和主框架。 |
-| `status`、`choose`、`start`、`retranslate`、`restore` | 面板 → 当前文档 | 注入 `reader.js` 后保存 `tabId + documentId`。发送命令使用相同地址，避免导航后命中另一个文档。 |
-| `progress` | 面板 ↔ 当前文档，面板存活期间的连接 | 重开面板时立即发布现有任务进度。反向传递 `pause`、`resume`、`cancel`。 |
+| `status`、`choose`、`start`、`retranslate`、`restore` | 面板 → 当前文档 | 注入 `reader.js` 后保存 `tabId + documentId`。自 v0.2.0 起，`status` 还返回文档内的文章编号 `articleId`。后续命令携带此编号，避免服务授权期间换文章后误发。 |
+| `progress:<articleId>` | 面板 ↔ 当前文章，面板存活期间的连接 | 重开面板时立即发布现有任务进度。反向传递 `pause`、`resume`、`cancel`。换文章时断开旧连接，仍打开的面板重新读取状态。 |
 | `translation` | 内容脚本 ↔ 后台，每次请求新建一个连接 | 要求同扩展、HTTP(S) 顶层文档和有效标签页。后台按配置版本、权限、限流和激活状态决定能否派发。断开连接触发中止。 |
 | `activate` | 后台 → 被激活的标签页主框架 | 和文档可见性变化一起唤醒队列，仍尊重手动暂停和取消。 |
 

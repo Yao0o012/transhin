@@ -1,24 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DocumentAddress, TaskAction, TaskProgress } from '../translation/protocol';
+import { progressChannel, type DocumentAddress, type TaskAction, type TaskProgress } from '../translation/protocol';
 import { modelAdvice } from './modelAdvice';
 import { usePreferences } from './preferences';
 
 type Props = {
   page: DocumentAddress;
+  articleId: number;
+  onArticleChange: () => void;
   pending: boolean;
   onRestore: () => void;
 };
 
-export function TaskControls({ page: { tabId, documentId }, pending, onRestore }: Props) {
+export function TaskControls({ page: { tabId, documentId }, articleId, onArticleChange, pending, onRestore }: Props) {
   const { t } = usePreferences();
   const [progress, setProgress] = useState<TaskProgress>();
   const channel = useRef<chrome.runtime.Port | null>(null);
   useEffect(() => {
-    const port = chrome.tabs.connect(tabId, { documentId, name: 'progress' });
+    const port = chrome.tabs.connect(tabId, { documentId, name: progressChannel(articleId) });
     channel.current = port;
     port.onMessage.addListener((value: TaskProgress) => setProgress(value));
+    port.onDisconnect.addListener(() => {
+      channel.current = null;
+      onArticleChange();
+    });
     return () => port.disconnect();
-  }, [tabId, documentId]);
+  }, [tabId, documentId, articleId]);
 
   function send(action: TaskAction) {
     channel.current?.postMessage(action);

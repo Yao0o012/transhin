@@ -20,10 +20,15 @@ export type InterfaceLanguage = 'en' | 'zh-CN';
 export type DocumentAddress = { tabId: number; documentId: string };
 export type PageChoice = { profileId?: string; target?: string };
 export type PageCommand =
-  | { type: 'start' | 'retranslate'; selection: Selection; language: InterfaceLanguage }
-  | { type: 'choose'; choice: PageChoice }
-  | { type: 'status' | 'restore' };
-export type PageStatus = { active?: Selection; choice: PageChoice; empty?: boolean };
+  | { type: 'status' }
+  | { type: 'start' | 'retranslate'; articleId: number; selection: Selection; language: InterfaceLanguage }
+  | { type: 'choose'; articleId: number; choice: PageChoice }
+  | { type: 'restore'; articleId: number };
+export type PageStatus = { articleId: number; active?: Selection; choice: PageChoice; empty?: boolean };
+
+export function progressChannel(articleId: number) {
+  return `progress:${articleId}`;
+}
 
 export type TaskAction = 'pause' | 'resume' | 'cancel';
 export type TaskProgress = {

@@ -13,7 +13,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   const { t, target: defaultTarget, language } = usePreferences();
   const [pending, setPending] = useState(false);
   const [editingTarget, setEditingTarget] = useState(false);
-  const [error, setError] = useState<'page' | 'permission'>();
+  const [error, setError] = useState<'page' | 'permission' | 'article'>();
   const [page, setPage] = useState<DocumentAddress>();
   const [status, setStatus] = useState<PageStatus>();
   const { profiles, defaultId } = catalog;
@@ -41,16 +41,28 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
     }).catch(() => setError('page'));
   }, []);
 
+  async function update(command: Exclude<PageCommand, { type: 'status' }>) {
+    if (!page) return;
+    const result = await send(page, command);
+    if (command.articleId !== result.articleId) {
+      setError('article');
+      setStatus(result);
+    } else if (command.type !== 'choose') {
+      setStatus(result);
+      if (command.type !== 'restore' && !result.active && !result.empty) setError('page');
+    }
+  }
+
   function choose(change: PageChoice) {
     if (!page || !status) return;
     const choice = { ...status.choice, ...change };
     setStatus({ ...status, choice, empty: false });
     setError(undefined);
-    send(page, { type: 'choose', choice }).catch(() => setError('page'));
+    update({ type: 'choose', articleId: status.articleId, choice }).catch(() => setError('page'));
   }
 
   async function start() {
-    if (!page || !selection || editingTarget || pending || (status?.active && !changed)) return;
+    if (!page || !status || !selection || editingTarget || pending || (status.active && !changed)) return;
     setPending(true);
     setError(undefined);
     try {
@@ -58,9 +70,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         setError('permission');
         return;
       }
-      const result = await send(page, { type: changed ? 'retranslate' : 'start', selection, language });
-      if (!result.active && !result.empty) setError('page');
-      setStatus(result);
+      await update({ type: changed ? 'retranslate' : 'start', articleId: status.articleId, selection, language });
     } catch {
       setError('page');
     } finally {
@@ -69,11 +79,11 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   }
 
   async function restore() {
-    if (!page) return;
+    if (!page || !status) return;
     setPending(true);
     setError(undefined);
     try {
-      setStatus(await send(page, { type: 'restore' }));
+      await update({ type: 'restore', articleId: status.articleId });
     } catch {
       setError('page');
     } finally {
@@ -118,6 +128,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
     {error && <p role="alert" className="mb-2 text-xs leading-4 wrap-anywhere">{error === 'page'
       ? t('Cannot access this page. Open a regular webpage and allow Transhin to read it.',
         '无法访问此页面。请打开普通网页并允许 Transhin 读取当前页面。')
+      : error === 'article' ? t('The article changed. Check your choices and try again.', '文章已切换，请确认选择后重试。')
       : t(`Allow access to ${host} to translate.`, `请允许访问 ${host} 后再翻译此页。`)
     }</p>}
     {profile && (!active || changed) && <button disabled={!status || pending || editingTarget}
@@ -130,6 +141,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
       title={`${active.model.baseUrl} · ${active.model.modelId} → ${targetLabel(active.target, t)}`}>
       {t('Current task', '当前任务')} · {new URL(active.model.baseUrl).host} → {targetLabel(active.target, t)}
     </p>}
-    {active && page && <TaskControls page={page} pending={pending} onRestore={restore} />}
+    {active && page && <TaskControls page={page} articleId={status.articleId} pending={pending} onRestore={restore}
+      onArticleChange={() => send(page, { type: 'status' }).then(setStatus).catch(() => setError('page'))} />}
   </main>;
 }
