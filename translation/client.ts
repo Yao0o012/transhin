@@ -1,7 +1,8 @@
+import { backoff } from '../models/failure';
 import type { SelectionRequest } from '../selection/format';
 import type { TranslationReply, TranslationRequest } from './protocol';
 
-export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal) {
+export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, retries = 0) {
   return new Promise<TranslationReply>(resolve => {
     const port = chrome.runtime.connect({ name: 'translation' });
     function finish(reply: TranslationReply) {
@@ -15,6 +16,23 @@ export function request(input: TranslationRequest | SelectionRequest, signal: Ab
     port.onMessage.addListener(finish);
     port.onDisconnect.addListener(cancel);
     signal.addEventListener('abort', cancel);
-    port.postMessage(input);
+    port.postMessage({ ...input, retries });
+  });
+}
+
+export function retryDeadline(reply: TranslationReply, retries: number) {
+  if (!('error' in reply) || (reply.error !== 'network' && reply.error !== 'rate')) return;
+  return Math.max(reply.retryAt ?? 0, Date.now() + backoff(reply.error, retries));
+}
+
+export function wait(delay: number, signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(finish, Math.min(delay, 2_147_483_647));
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    signal.addEventListener('abort', finish);
   });
 }

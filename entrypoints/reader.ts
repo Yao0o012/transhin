@@ -1,4 +1,5 @@
 import { accessRemoved } from '../models/profile';
+import type { AccountStop } from '../models/availability';
 import { createSelectionReader } from '../selection/reader';
 import { ReadingTask } from '../translation/task';
 import { progressChannel, sameSelection, type PageChoice, type PageCommand, type PageStatus, type TaskAction } from '../translation/protocol';
@@ -86,7 +87,7 @@ export default defineUnlistedScript(() => {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) task?.activate();
   });
-  chrome.runtime.onMessage.addListener((message: PageCommand | { type: 'access.removed'; origins: string[] } | { type: 'activate' }, sender, reply) => {
+  chrome.runtime.onMessage.addListener((message: PageCommand | AccountStop | { type: 'access.removed'; origins: string[] } | { type: 'activate' }, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
     if (message.type === 'activate') {
       task?.activate();
@@ -95,7 +96,17 @@ export default defineUnlistedScript(() => {
     const background = sender.url === chrome.runtime.getURL('background.js');
     if (message.type === 'access.removed') {
       if (!background) return;
-      if (task && accessRemoved(task.selection.model.baseUrl, message.origins)) task.stopPermission();
+      if (task && accessRemoved(task.selection.model.baseUrl, message.origins)) task.stopAccount('permission');
+      return;
+    }
+    if (message.type === 'account.stop') {
+      if (!background) return;
+      selection.stopAccount(message);
+      const model = task?.selection.model;
+      // Let the originating page count its own failed paragraph from the direct reply.
+      if (!message.fromPage && model?.id === message.id && model.revision === message.revision) {
+        task?.stopAccount(message.code);
+      }
       return;
     }
     if (!background && sender.url !== chrome.runtime.getURL('popup.html')) return;

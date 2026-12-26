@@ -1,5 +1,23 @@
+import { backoff } from './failure';
 import type { ModelRef } from './profile';
 import { ModelError } from './transport';
+
+export type AccountStop = Pick<ModelRef, 'id' | 'revision'> & {
+  type: 'account.stop';
+  code: 'auth' | 'quota';
+  fromPage: boolean;
+};
+
+// An idle or paused reader must not resume when a successful sample clears the stop.
+// Only contact already injected readers. Never send the stored profile to a tab.
+async function notifyReaders({ id, revision }: ModelRef, code: AccountStop['code'], pageTab?: number) {
+  for (const tab of await chrome.tabs.query({})) {
+    if (tab.id !== undefined) {
+      const message: AccountStop = { type: 'account.stop', id, revision, code, fromPage: tab.id === pageTab };
+      void chrome.tabs.sendMessage(tab.id, message, { frameId: 0 }).catch(() => {});
+    }
+  }
+}
 
 // A page must stop on account errors, even when a concurrent request also imposes a cooldown.
 type Restriction = {
@@ -18,7 +36,7 @@ export async function restriction(profile: ModelRef): Promise<Restriction> {
   return block;
 }
 
-export async function recordFailure(profile: ModelRef, failure: unknown) {
+export async function recordFailure(profile: ModelRef, failure: unknown, attempt?: { retries: number; pageTab?: number }) {
   if (!(failure instanceof ModelError)) return;
   const { code, retryAt } = failure;
   const key = restrictionKey(profile);
@@ -27,9 +45,11 @@ export async function recordFailure(profile: ModelRef, failure: unknown) {
     if (code === 'auth' || code === 'quota') {
       block.stop = { code, token: crypto.randomUUID() };
     } else if (code === 'rate' || (code === 'network' && retryAt)) {
-      block.waitUntil = Math.max(block.waitUntil ?? 0, Date.now() + 1000, retryAt ?? 0);
+      const delay = code === 'rate' ? backoff(code, attempt?.retries ?? 0) : 1000;
+      block.waitUntil = Math.max(block.waitUntil ?? 0, Date.now() + delay, retryAt ?? 0);
     } else return;
     await chrome.storage.session.set({ [key]: block });
+    if (code === 'auth' || code === 'quota') await notifyReaders(profile, code, attempt?.pageTab);
   });
 }
 
