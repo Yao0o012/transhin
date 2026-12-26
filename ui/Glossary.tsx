@@ -95,8 +95,8 @@ export function Glossary() {
   const conflict = term && duplicateTerm(entries, term, draft?.previous);
   const invalidField = error?.message ? error.field : !stale && conflict ? 'source' : undefined;
   return <div className="space-y-5">
-    <p className="text-muted">{t('Your glossary stays in this Chrome profile. Translations are filled in locally.',
-      '术语表保存在当前 Chrome 个人资料中。指定译法在本机填回。')}</p>
+    <p className="text-muted">{t('Your glossary stays in this Chrome profile. Page scripts may read terms that Transhin inserts locally into translations and selection popups. Requests already sent may still incur charges after you stop translating.',
+      '术语表保存在当前 Chrome 个人资料中。网页脚本可能读到整页译文和划词浮窗里由本机填回的指定译法。停止翻译后，已发出的请求仍可能产生费用。')}</p>
     <p className="text-muted">{t(
       'Matching is case-sensitive. Latin letters, digits and underscores form a word, so “port” skips “portal”. At each position, the longest match wins, such as “port number” over “port”.',
       '匹配区分大小写。拉丁字母、数字和下划线组成的词不能拆开，例如 port 不匹配 portal。从左到右匹配，同一起点取最长词条，例如 port number 优先于 port。',
