@@ -1,17 +1,8 @@
-import type { Page } from '@playwright/test';
 import { expect, test } from './extension';
+import { addTerm } from './glossary';
 import { customModel, openSettings } from './models';
 import { addPrompt } from './prompts';
 import { mockTranslations, openArticle } from './reading';
-
-async function addTranslation(settings: Page, source: string, target: string, translation: string) {
-  await settings.getByRole('button', { name: 'Add term' }).click();
-  await settings.getByLabel('Source term').fill(source);
-  await settings.getByRole('combobox', { name: 'Target language' }).selectOption(target);
-  await settings.getByLabel('Preferred translation').fill(translation);
-  await settings.getByRole('button', { name: 'Save term' }).click();
-  await expect(settings.getByRole('status')).toHaveText('Term saved');
-}
 
 test('C11/C12 · a prompt cannot override protected terms and a borrowed command only fails its own paragraph', async ({ extension }) => {
   const article = await openArticle(extension, `<title>PrivateTitle</title>
@@ -20,8 +11,8 @@ test('C11/C12 · a prompt cannot override protected terms and a borrowed command
   const original = await article.locator('p').allTextContents();
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await addTranslation(settings, 'worker', 'Simplified Chinese', '工作进程');
-  await addTranslation(settings, 'worker', 'Japanese', 'ワーカー');
+  await addTerm(settings, { source: 'worker', translation: '工作进程' });
+  await addTerm(settings, { source: 'worker', target: 'Japanese', translation: 'ワーカー' });
   await settings.getByRole('link', { name: 'Preferences' }).click();
   await settings.getByRole('radio', { name: 'Technical documentation' }).check();
   await settings.getByRole('link', { name: 'Custom prompts' }).click();
@@ -96,8 +87,8 @@ test('C08 · a keyboard user can save, search and reopen a local glossary after 
   const settings = await openSettings(extension);
   await settings.getByRole('link', { name: 'Glossary' }).press('Enter', { timeout: 3000 });
   await expect(settings.getByText('No terms yet')).toBeVisible();
-  await addTranslation(settings, ' worker ', 'Simplified Chinese', ' 工作进程 ');
-  await addTranslation(settings, 'worker', 'Japanese', 'ワーカー');
+  await addTerm(settings, { source: ' worker ', translation: ' 工作进程 ' });
+  await addTerm(settings, { source: 'worker', target: 'Japanese', translation: 'ワーカー' });
   await extension.restart();
 
   const saved = await openSettings(extension);
@@ -152,7 +143,7 @@ test('C06 · Chinese validation focuses the missing field and keeps a custom tar
 test('C09 · normalized duplicates point to the existing term and explicit edits can convert it to all targets', async ({ extension }) => {
   const settings = await openSettings(extension);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await addTranslation(settings, 'café worker', 'Japanese', 'ワーカー');
+  await addTerm(settings, { source: 'café worker', target: 'Japanese', translation: 'ワーカー' });
   await settings.getByRole('button', { name: 'Add term' }).click();
   await settings.getByLabel('Source term').fill(' cafe\u0301   worker ');
   await settings.getByLabel('Target language').selectOption('Japanese');
@@ -189,8 +180,8 @@ test('C09 · normalized duplicates point to the existing term and explicit edits
 test('C08/C09 · edit and delete affect only the selected target without silently replacing other entries', async ({ extension }) => {
   const settings = await openSettings(extension);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await addTranslation(settings, 'worker', 'Simplified Chinese', '工人');
-  await addTranslation(settings, 'worker', 'Japanese', 'ワーカー');
+  await addTerm(settings, { source: 'worker', translation: '工人' });
+  await addTerm(settings, { source: 'worker', target: 'Japanese', translation: 'ワーカー' });
   const items = settings.getByRole('listitem');
   const chinese = items.filter({ hasText: 'Simplified Chinese' });
   const japanese = items.filter({ hasText: 'Japanese' });
@@ -221,9 +212,9 @@ test('C08 · each target uses only its translations, preserves every occurrence 
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Glossary' }).click();
   const preferred = '工作进程  V2!';
-  await addTranslation(settings, 'worker', 'Simplified Chinese', preferred);
-  await addTranslation(settings, 'worker', 'Japanese', 'ワーカー');
-  await addTranslation(settings, 'UnmatchedLocal', 'Simplified Chinese', 'PrivateLiteral');
+  await addTerm(settings, { source: 'worker', translation: preferred });
+  await addTerm(settings, { source: 'worker', target: 'Japanese', translation: 'ワーカー' });
+  await addTerm(settings, { source: 'UnmatchedLocal', translation: 'PrivateLiteral' });
   await settings.getByRole('button', { name: 'Add term' }).click();
   await settings.getByLabel('Source term').fill('Transhin');
   await settings.getByLabel('Always keep original').check();
@@ -273,7 +264,7 @@ test('C08 · lost or duplicated protections fail closed and a retry restores mar
     '<p>The worker starts <code>secret-command</code> with [[CODE_0]].</p>');
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await addTranslation(settings, 'worker', 'Simplified Chinese', '进程 [[CODE_0]]');
+  await addTerm(settings, { source: 'worker', translation: '进程 [[CODE_0]]' });
   await settings.close();
 
   let requests = 0;
@@ -303,7 +294,7 @@ test('C08 · saving and deleting by keyboard returns focus and changes only the 
   const article = await openArticle(extension, '<p>The worker starts.</p>');
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await addTranslation(settings, 'worker', 'Simplified Chinese', '工人');
+  await addTerm(settings, { source: 'worker', translation: '工人' });
   const add = settings.getByRole('button', { name: 'Add term' });
   const requests: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
@@ -346,10 +337,10 @@ test('C10 · translate pure terms and commands locally, counting changed paragra
     </article>`);
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await addTranslation(settings, 'port', 'Simplified Chinese', '端口');
-  await addTranslation(settings, 'port number', 'Simplified Chinese', 'port 编号');
-  await addTranslation(settings, '已经翻译', 'Simplified Chinese', '错误');
-  await addTranslation(settings, 'December 31, 2026', 'Simplified Chinese', '错误');
+  await addTerm(settings, { source: 'port', translation: '端口' });
+  await addTerm(settings, { source: 'port number', translation: 'port 编号' });
+  await addTerm(settings, { source: '已经翻译', translation: '错误' });
+  await addTerm(settings, { source: 'December 31, 2026', translation: '错误' });
   await settings.getByRole('button', { name: 'Add term' }).click();
   await settings.getByLabel('Source term').fill('café');
   await settings.getByLabel('Always keep original').check();
@@ -386,8 +377,8 @@ test('C09/C10 · a local term splits model context and markers alone never repla
     </article>`);
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await addTranslation(settings, 'port', 'Simplified Chinese', '端口');
-  await addTranslation(settings, 'port number', 'Simplified Chinese', 'port 编号');
+  await addTerm(settings, { source: 'port', translation: '端口' });
+  await addTerm(settings, { source: 'port number', translation: 'port 编号' });
   await settings.close();
 
   const groups: string[][] = [];
@@ -433,8 +424,8 @@ test('C10 · match continuous prose across emphasis but not across excluded text
     </article>`);
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await addTranslation(settings, 'port number', 'Japanese', 'ポート番号');
-  await addTranslation(settings, '服务器', 'Japanese', 'サーバー');
+  await addTerm(settings, { source: 'port number', target: 'Japanese', translation: 'ポート番号' });
+  await addTerm(settings, { source: '服务器', target: 'Japanese', translation: 'サーバー' });
   await settings.getByRole('button', { name: 'Add term' }).click();
   await settings.getByLabel('Source term').fill('café');
   await settings.getByLabel('Always keep original').check();
@@ -493,7 +484,7 @@ test('C10/C12/C26 · reordered glossary links keep their destinations and exact 
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Glossary' }).click();
   const preferred = '端口  [No.]';
-  await addTranslation(settings, 'port number', 'Simplified Chinese', preferred);
+  await addTerm(settings, { source: 'port number', translation: preferred });
   await settings.close();
 
   type Formatted = { id: string; text: string; formats?: { id: string; start: number; end: number; kind: string }[] };

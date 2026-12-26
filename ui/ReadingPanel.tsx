@@ -1,4 +1,4 @@
-import { usePromptChoices } from './usePromptChoices';
+import { useGlossarySummary, usePromptChoices } from './useRuleSummaries';
 import { connectReader, send } from '../translation/reader';
 import { useEffect, useState, type ReactNode } from 'react';
 import { accessFor, modelRef, requestAccess, type Catalog } from '../models/profile';
@@ -7,7 +7,7 @@ import { TargetLanguage, targetLabel } from './TargetLanguage';
 import { styleLabel } from './TranslationStyle';
 import { isStyle, styles } from '../translation/styles';
 import { TaskControls } from './TaskControls';
-import { SelectionSummary, useGlossarySummary } from './SelectionSummary';
+import { SelectionSummary } from './SelectionSummary';
 import { usePreferences } from './preferences';
 
 export function ReadingPanel({ catalog, children }: { catalog: Catalog; children: ReactNode }) {

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
+import { addTerm } from './glossary';
 import { addPrompt } from './prompts';
 
 async function settings(extension: Extension, section: 'prompts' | 'glossary') {
@@ -41,19 +42,10 @@ test('C06 · concurrent prompt edits preserve both records and the renamed defau
   expect(extension.requests).toEqual([]);
 });
 
-async function addTerm(page: Page, target: string, translation: string) {
-  await button(page, 'Add term').click();
-  await page.getByLabel('Source term').fill('worker');
-  await page.getByLabel('Target language').selectOption(target);
-  await page.getByLabel('Preferred translation').fill(translation);
-  await button(page, 'Save term').click();
-  await expect(page.getByRole('status')).toHaveText('Term saved');
-}
-
 test('C06 · concurrent edits keep both translations in their own language', async ({ extension }) => {
   const first = await settings(extension, 'glossary');
-  await addTerm(first, 'Simplified Chinese', '工人');
-  await addTerm(first, 'Japanese', 'ワーカー');
+  await addTerm(first, { source: 'worker', translation: '工人' });
+  await addTerm(first, { source: 'worker', target: 'Japanese', translation: 'ワーカー' });
   const second = await settings(extension, 'glossary');
   await button(first, 'Edit worker Simplified Chinese').click();
   await button(second, 'Edit worker Japanese').click();
@@ -188,7 +180,7 @@ test('C06 · a prompt name taken in another window keeps the draft and identifie
 
 test('C06 · stale term after worker restart keeps its draft for a different language', async ({ extension }) => {
   const first = await settings(extension, 'glossary');
-  await addTerm(first, 'Simplified Chinese', '工人');
+  await addTerm(first, { source: 'worker', translation: '工人' });
   const second = await settings(extension, 'glossary');
   for (const page of [first, second]) await button(page, 'Edit worker Simplified Chinese').click();
   const translation = second.getByLabel('Preferred translation');
@@ -219,14 +211,14 @@ test('C06 · stale term after worker restart keeps its draft for a different lan
 
 test('C06 · deleting and recreating a term cannot redirect an old edit', async ({ extension }) => {
   const first = await settings(extension, 'glossary');
-  await addTerm(first, 'Japanese', 'ワーカー');
+  await addTerm(first, { source: 'worker', target: 'Japanese', translation: 'ワーカー' });
   const second = await settings(extension, 'glossary');
   await button(second, 'Edit worker Japanese').click();
   await second.getByLabel('Preferred translation').fill('従業員');
   first.once('dialog', dialog => dialog.accept());
   await button(first, 'Delete worker Japanese').click();
   await expect(first.getByRole('status')).toHaveText('Term deleted');
-  await addTerm(first, 'Japanese', '作業者');
+  await addTerm(first, { source: 'worker', target: 'Japanese', translation: '作業者' });
   await button(second, 'Save term').press('Enter');
   await expect(second.getByRole('alert')).toContainText(/term.*deleted/i);
   await expect(second.getByLabel('Preferred translation')).toHaveValue('従業員');
@@ -322,7 +314,7 @@ test('C06 · local quota failure keeps the default prompt, its version and the e
 
 test('C06 · local quota failure keeps a term in its original language until a corrected save', async ({ extension }) => {
   const page = await settings(extension, 'glossary');
-  await addTerm(page, 'Japanese', '作業者');
+  await addTerm(page, { source: 'worker', target: 'Japanese', translation: '作業者' });
   await page.getByRole('link', { name: 'Preferences' }).click();
   await page.getByLabel('Interface language').selectOption('zh-CN');
   await page.getByRole('link', { name: '用户术语表' }).click();

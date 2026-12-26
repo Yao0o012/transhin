@@ -1,3 +1,4 @@
+import { extensionPage } from '../extension-page';
 import { clearRestriction, recordFailure, restriction } from './availability';
 import { chat, listModels, ModelError } from './transport';
 import { baseUrls } from './providers';
@@ -117,19 +118,19 @@ async function probe(profile: Profile): Promise<ProbeResult> {
 type OptionsRequest = { type: 'model.test'; profile: Profile } | { type: 'model.list'; connection: Connection };
 
 export async function handleModels(message: ModelRequest | OptionsRequest, sender: chrome.runtime.MessageSender) {
-  if (sender.id !== chrome.runtime.id || !sender.url || (sender.frameId ?? 0) !== 0) return;
-  const page = sender.url.split(/[?#]/)[0];
-  const options = page === chrome.runtime.getURL('options.html');
-  if (message.type === 'model.read' && (options || page === chrome.runtime.getURL('popup.html'))) {
+  const page = extensionPage(sender);
+  if (!page) return;
+  if (message.type === 'model.read') {
     return publicCatalog(await loadModels());
   }
-  if (options && message.type === 'model.test') return probe(message.profile);
-  if (options && message.type === 'model.list') return list(message.connection);
-  if (options && (message.type === 'model.default' || message.type === 'model.delete')) {
+  if (page !== 'options') return;
+  if (message.type === 'model.test') return probe(message.profile);
+  if (message.type === 'model.list') return list(message.connection);
+  if (message.type === 'model.default' || message.type === 'model.delete') {
     const { type, id } = message;
     return navigator.locks.request('catalog', () => update(type, id));
   }
-  if (options && message.type === 'model.save') {
+  if (message.type === 'model.save') {
     return navigator.locks.request('catalog', () => save(message.draft));
   }
 }

@@ -2,19 +2,11 @@
 // The shortcut targets Chromium's window. Native context-menu clicks require separate verification.
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
+import { addTerm } from './glossary';
 import { customModel, notes, openSettings, saveModel } from './models';
 import { addPrompt } from './prompts';
 import { completion } from './reading';
 import { allowModel, selectionButton } from './selection';
-
-async function saveTerm(settings: Page, word: string, translation: string, target = 'Simplified Chinese') {
-  await settings.getByRole('button', { name: 'Add term' }).click();
-  await settings.getByLabel('Source term').fill(word);
-  await settings.getByLabel('Target language').selectOption(target);
-  await settings.getByLabel('Preferred translation').fill(translation);
-  await settings.getByRole('button', { name: 'Save term' }).click();
-  await expect(settings.getByRole('status')).toHaveText('Term saved');
-}
 
 async function freshArticle(extension: Extension, settings: Page, body: string) {
   await settings.close();
@@ -44,9 +36,9 @@ test('C13 · the first shortcut sends only the second port and its sentence to t
   await settings.getByRole('button', { name: /Set as default/ }).click();
   await expect(settings.getByText('Default', { exact: true })).toBeVisible();
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await saveTerm(settings, 'port', 'PRIVATE_JAPANESE', 'Japanese');
-  await saveTerm(settings, 'port', '本地接口');
-  await saveTerm(settings, 'PRIVATE_OTHER', 'PRIVATE_TERM');
+  await addTerm(settings, { source: 'port', target: 'Japanese', translation: 'PRIVATE_JAPANESE' });
+  await addTerm(settings, { source: 'port', translation: '本地接口' });
+  await addTerm(settings, { source: 'PRIVATE_OTHER', translation: 'PRIVATE_TERM' });
   const article = await freshArticle(extension, settings, `
     <p>PRIVATE_PREVIOUS.</p><p>PRIVATE_BEFORE. The port <b>forwards to</b> the <em>port</em>. PRIVATE_AFTER.</p>
     <p>PRIVATE_NEXT.</p>`);
@@ -94,7 +86,7 @@ test('C13 · the Chinese button copies the exact local term beside a general def
   await saveModel(settings);
   await allowModel(extension, settings);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await saveTerm(settings, '城市', '市域  [[CODE_8]]');
+  await addTerm(settings, { source: '城市', translation: '市域  [[CODE_8]]' });
   await settings.getByRole('link', { name: 'Preferences' }).click();
   await settings.getByLabel('Interface language').selectOption('zh-CN');
   await expect(settings.getByRole('link', { name: '用户术语表' })).toBeVisible();
@@ -136,8 +128,8 @@ test('C13 · the button shows a term only for a complete word in the current tar
   await saveModel(settings);
   await allowModel(extension, settings);
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await saveTerm(settings, 'port', '本地接口');
-  await saveTerm(settings, 'port', 'ポート', 'Japanese');
+  await addTerm(settings, { source: 'port', translation: '本地接口' });
+  await addTerm(settings, { source: 'port', target: 'Japanese', translation: 'ポート' });
   await settings.getByRole('button', { name: 'Add term' }).click();
   await settings.getByLabel('Source term').fill('café');
   await settings.getByLabel('Always keep original').check();

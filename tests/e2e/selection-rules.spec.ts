@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
+import { addTerm } from './glossary';
 import { customModel, notes, openSettings, saveModel } from './models';
 import { addPrompt } from './prompts';
 import { allowModel, selectionButton, selectionResult } from './selection';
@@ -30,16 +31,6 @@ async function choose(settings: Page, label: string) {
   await settings.bringToFront();
   await settings.getByRole('link', { name: 'Advanced' }).click();
   await settings.getByRole('combobox', { name: 'Selection model' }).selectOption({ label });
-}
-
-async function addTerm(settings: Page, source: string, translation: string, target = 'Simplified Chinese') {
-  await settings.getByRole('link', { name: 'Glossary' }).click();
-  await settings.getByRole('button', { name: 'Add term' }).click();
-  await settings.getByLabel('Source term').fill(source);
-  await settings.getByRole('combobox', { name: 'Target language' }).selectOption(target);
-  await settings.getByLabel('Preferred translation').fill(translation);
-  await settings.getByRole('button', { name: 'Save term' }).click();
-  await expect(settings.getByRole('status')).toHaveText('Term saved');
 }
 
 async function copyResult(extension: Extension, article: Page, text: string) {
@@ -98,8 +89,9 @@ test('C10/C14 · retry a cross-link selection with paragraph-specific terms and 
     <p>PRIVATE_BEFORE <a href="/PRIVATE_HREF">Restart worker</a> <em>pool</em>.</p>
     <p>Check worker pool with <code>worker  pool --flag</code>. PRIVATE_AFTER</p>`);
   const original = await article.locator('p').allTextContents();
-  await addTerm(settings, 'worker pool', '工作池');
-  await addTerm(settings, 'worker pool', 'ワーカー', 'Japanese');
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTerm(settings, { source: 'worker pool', translation: '工作池' });
+  await addTerm(settings, { source: 'worker pool', target: 'Japanese', translation: 'ワーカー' });
   const sent: Request[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
     sent.push(request.clone());
@@ -161,7 +153,8 @@ test('C10/C14 · retry a cross-link selection with paragraph-specific terms and 
 test('C10/C14 · a local phrase stays copyable without host access and a partial match cannot extend the selection', async ({ extension }) => {
   const settings = await openSettings(extension);
   await saveModel(settings);
-  await addTerm(settings, 'worker pool', '工作池 [[CODE_0]]');
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTerm(settings, { source: 'worker pool', translation: '工作池 [[CODE_0]]' });
   const article = extension.context.pages()[0]!;
   await article.route('https://reader.test/**', route => route.fulfill({
     contentType: 'text/html',
@@ -187,7 +180,8 @@ test('C10/C14 · a local phrase stays copyable without host access and a partial
 test('C10/C14 · a local middle paragraph remains between translated paragraphs without sending it', async ({ extension }) => {
   const { article, settings } = await setup(extension, `
     <section><p>Check the machine.</p><p>worker pool!</p><p>Stop the server.</p></section>`);
-  await addTerm(settings, 'worker pool', '工作池');
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTerm(settings, { source: 'worker pool', translation: '工作池' });
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
     const { messages } = await request.json();
@@ -204,9 +198,10 @@ test('C10/C14 · a local middle paragraph remains between translated paragraphs 
 
 test('C03/C14 · settings and panel explain the phrase recipient, style, prompt and applicable local glossary', async ({ extension }) => {
   const { article, settings } = await setup(extension, '<p>A public phrase.</p>');
-  await addTerm(settings, 'worker pool', '工作池');
-  await addTerm(settings, 'port', '端口');
-  await addTerm(settings, 'port', 'ポート', 'Japanese');
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTerm(settings, { source: 'worker pool', translation: '工作池' });
+  await addTerm(settings, { source: 'port', translation: '端口' });
+  await addTerm(settings, { source: 'port', target: 'Japanese', translation: 'ポート' });
   const summary = (page: Page) => page.getByRole('region', { name: 'Selection translation' });
   await choose(settings, 'Share with page translation');
   await expect(summary(settings)).toContainText(customModel.baseUrl);
@@ -302,7 +297,8 @@ test('C14 · automatic retry checks sharing again before sending private instruc
 
 test('C10/C14 · selecting part of a word at either edge cannot turn it into a local term', async ({ extension }) => {
   const { article, settings } = await setup(extension, '<p>sup<em>port and port and port</em>al</p>');
-  await addTerm(settings, 'port', '端口');
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTerm(settings, { source: 'port', translation: '端口' });
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
     const { messages } = await request.json();
@@ -320,7 +316,8 @@ test('C10/C14 · selecting part of a word at either edge cannot turn it into a l
 
 test('C10/C14 · spaces inside the selection keep both edge terms whole', async ({ extension }) => {
   const { article, settings } = await setup(extension, '<p>left<em> port and port </em>right</p>');
-  await addTerm(settings, 'port', '端口');
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTerm(settings, { source: 'port', translation: '端口' });
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
     const { messages } = await request.json();

@@ -22,7 +22,3 @@ export function readingRanges(
     .sort((a, b) => a.distance - b.distance || (precedes(a.index, b.index) ? -1 : 1))
     .map(item => item.index));
 }
-
-export function readingOrder(...args: Parameters<typeof readingRanges>) {
-  return readingRanges(...args)[0] ?? [];
-}

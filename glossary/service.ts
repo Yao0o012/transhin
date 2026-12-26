@@ -1,3 +1,4 @@
+import { extensionPage } from '../extension-page';
 import { duplicateTerm, normalizeTerm, type GlossarySummary, type GlossaryEntry, type GlossaryReply, type GlossaryRequest, type Term } from './entry';
 
 type Revision = { target: string | null; version: number };
@@ -42,14 +43,13 @@ function validate(term: Term): Term | undefined {
 
 export async function handleGlossary(message: GlossaryRequest | { type: 'glossary.summary'; target: string },
   sender: chrome.runtime.MessageSender): Promise<GlossaryReply | GlossarySummary | undefined> {
-  if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0) return;
-  const page = sender.url?.split(/[?#]/)[0];
+  const page = extensionPage(sender);
+  if (!page) return;
   if (message.type === 'glossary.summary') {
-    if (page !== chrome.runtime.getURL('popup.html') && page !== chrome.runtime.getURL('options.html')) return;
     const { terms, revision } = await applicableTerms(message.target);
     return { count: terms.length, revision };
   }
-  if (page !== chrome.runtime.getURL('options.html')) return;
+  if (page !== 'options') return;
   if (message.type === 'glossary.read') return { entries: (await loadGlossary()).entries };
   if (message.type !== 'glossary.save' && message.type !== 'glossary.delete') return;
   return navigator.locks.request('glossary', async (): Promise<GlossaryReply | undefined> => {

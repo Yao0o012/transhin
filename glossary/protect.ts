@@ -31,10 +31,6 @@ export function protectParagraphs(paragraphs: Source[], terms: Term[]) {
   });
 }
 
-export function protectTerms(text: string, terms: Term[], breaks: number[] = []) {
-  return protectParagraph({ text, breaks }, terms, 0);
-}
-
 function protectParagraph({ text, breaks = [], formats, cutStart, cutEnd }: Source, terms: Term[], markerOffset: number) {
   const values: string[] = [];
   const edits: TextEdit[] = [];

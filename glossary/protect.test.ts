@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest';
-import { protectParagraphs, protectTerms } from './protect';
+import { protectParagraphs } from './protect';
+import type { Term } from './entry';
+
+function protectTerms(text: string, terms: Term[]) {
+  return protectParagraphs([{ text }], terms)[0]!;
+}
 
 function preferred(source: string, translation: string) {
   return { source, translation, target: 'Simplified Chinese' };

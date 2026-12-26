@@ -1,3 +1,4 @@
+import { extensionPage } from '../extension-page';
 import { duplicateName, type PromptCatalog, type PromptChoices, type PromptRequest } from './catalog';
 
 async function loadPrompts() {
@@ -15,13 +16,13 @@ export async function loadPromptChoices(): Promise<PromptChoices> {
 }
 
 export async function handlePrompts(message: PromptRequest | { type: 'prompt.summary'; includeChoices?: boolean }, sender: chrome.runtime.MessageSender) {
-  if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0) return;
-  const page = sender.url?.split(/[?#]/)[0];
-  if (message.type === 'prompt.summary' && (page === chrome.runtime.getURL('popup.html') || page === chrome.runtime.getURL('options.html'))) {
+  const page = extensionPage(sender);
+  if (!page) return;
+  if (message.type === 'prompt.summary') {
     const summary = await loadPromptChoices();
     return message.includeChoices === true ? summary : { prompt: summary.prompt };
   }
-  if (page !== chrome.runtime.getURL('options.html')) return;
+  if (page !== 'options') return;
   if (message.type === 'prompt.read') return loadPrompts();
   if (message.type !== 'prompt.save' && message.type !== 'prompt.delete' && message.type !== 'prompt.default') return;
   return navigator.locks.request('prompts', async () => {

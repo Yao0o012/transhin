@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { focusAlert, useCatalog, useEditorFocus } from './useCatalogEditor';
 import { duplicateTerm, normalizeTerm, type GlossaryEntry, type GlossaryReply, type GlossaryRequest, type Term, type TermRef } from '../glossary/entry';
 import { targets } from '../translation/targets';
 import { targetLabel } from './TargetLanguage';
@@ -15,42 +16,26 @@ type Draft = {
   translation: string;
 };
 
-function focusAlert(element: HTMLElement | null) {
-  element?.focus();
-}
-
 function request(message: GlossaryRequest): Promise<GlossaryReply | null> {
   return chrome.runtime.sendMessage(message).catch(() => null);
 }
 
+const emptyGlossary: GlossaryEntry[] = [];
+async function readGlossary() {
+  const result = await request({ type: 'glossary.read' });
+  return result?.entries ?? null;
+}
+
 export function Glossary() {
   const { t, target } = usePreferences();
-  const [entries, setEntries] = useState<GlossaryEntry[] | null>();
+  const entries = useCatalog('glossary', readGlossary, emptyGlossary);
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState<{ field?: string; message?: string }>();
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (!error?.field) return;
-    const input = form.current?.elements.namedItem(error.field);
-    if (input instanceof HTMLElement) input.focus();
-  }, [error]);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
-  const add = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!draft && !busy) add.current?.focus();
-  }, [draft, busy]);
-  useEffect(() => {
-    // Storage events are ordered. A late read or save reply could otherwise undo a newer event.
-    function changed(changes: Record<string, chrome.storage.StorageChange>) {
-      if (changes.glossary) setEntries((changes.glossary.newValue ?? []) as GlossaryEntry[]);
-    }
-    chrome.storage.local.onChanged.addListener(changed);
-    void request({ type: 'glossary.read' }).then(result => setEntries(current => current ?? result?.entries ?? null));
-    return () => chrome.storage.local.onChanged.removeListener(changed);
-  }, []);
+  const { form, add } = useEditorFocus(!!draft, busy, error);
   if (entries === null) return <p role="alert">{t('Reopen settings to load the glossary.', '词条加载失败，请重新打开设置。')}</p>;
   if (!entries) return null;
 

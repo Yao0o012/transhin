@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
+import { addTerm } from './glossary';
 import { customModel, openSettings, saveModel } from './models';
 import { addPrompt } from './prompts';
 import { mockTranslations, modelInput, singleParagraph, translated, translationRequest } from './reading';
@@ -79,20 +80,15 @@ test('C07 · editing active prompt text aborts the pending request and keeps com
   expect(sent).toEqual([[first, original], [second, original], [first, revised], [second, revised]]);
 });
 
-async function addTerm(settings: Page, target = 'Simplified Chinese') {
+async function addPort(settings: Page, target = 'Simplified Chinese') {
   await settings.bringToFront();
   await settings.getByRole('link', { name: 'Glossary' }).click();
-  await settings.getByRole('button', { name: 'Add term' }).click();
-  await settings.getByLabel('Source term').fill('port');
-  await settings.getByRole('combobox', { name: 'Target language' }).selectOption(target);
-  await settings.getByLabel('Preferred translation').fill(target === 'Japanese' ? 'ポート' : '端口');
-  await settings.getByRole('button', { name: 'Save term' }).click();
-  await expect(settings.getByRole('status')).toHaveText('Term saved');
+  await addTerm(settings, { source: 'port', target, translation: target === 'Japanese' ? 'ポート' : '端口' });
 }
 
 test('C07 · only applicable glossary changes stop a paused task, even when the number of entries stays the same', async ({ extension }) => {
   const { settings, article } = await setup(extension);
-  await addTerm(settings);
+  await addPort(settings);
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
@@ -105,7 +101,7 @@ test('C07 · only applicable glossary changes stop a paused task, even when the 
   await panel.getByRole('button', { name: 'Pause' }).click();
   await expect(panel.getByRole('heading', { name: 'Paused' })).toBeVisible();
   await panel.close();
-  await addTerm(settings, 'Japanese');
+  await addPort(settings, 'Japanese');
   const paused = await extension.openPopup(article);
   await expect(paused.getByRole('button', { name: 'Resume' })).toBeVisible();
   await expect(paused.getByRole('button', { name: 'Retranslate' })).toHaveCount(0);
@@ -172,7 +168,7 @@ test('C05/C07 · prompt and glossary editors explain which operations will stop 
   await settings.getByRole('button', { name: 'Delete Manual' }).click();
   expect(warnings[0]).toMatch(/default.*disabled.*stop.*using this prompt/is);
   await expect(settings.getByText(original, { exact: true })).toBeVisible();
-  await addTerm(settings);
+  await addPort(settings);
   await settings.getByRole('button', { name: 'Edit port Simplified Chinese' }).click();
   await expect(settings.getByText(/changes.*stop.*selection.*affected languages/i)).toBeVisible();
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -184,7 +180,7 @@ test('C05/C07 · prompt and glossary editors explain which operations will stop 
 
 test('C07 · deleting an applicable term aborts the model connection while the reader is frozen', async ({ extension }) => {
   const { settings, article } = await setup(extension);
-  await addTerm(settings);
+  await addPort(settings);
   const sent: string[] = [];
   const late = Promise.withResolvers<void>();
   let pending: AbortSignal | undefined;
@@ -308,7 +304,7 @@ for (const [mode, text] of [['word', 'port'], ['translation', first]] as const) 
     const retry = dialog.getByRole('button', { name: 'Retry' });
     await expect(retry).toBeVisible();
     expect(await selectionRequest(sent[0]!)).toMatchObject({ mode, text });
-    await addTerm(settings);
+    await addPort(settings);
     // Undo the visible change. A reference from before both writes is still obsolete.
     settings.once('dialog', dialog => dialog.accept());
     await settings.getByRole('button', { name: 'Delete port Simplified Chinese' }).click();
@@ -349,9 +345,9 @@ for (const [mode, text] of [['word', 'port'], ['translation', first]] as const) 
       expect(input).toMatchObject({ mode, text });
       expect(input).not.toHaveProperty('prompt');
       await editPrompt(settings, 'Manual', { body: revised });
-      await addTerm(settings, 'Japanese');
+      await addPort(settings, 'Japanese');
       expect(sent[0]!.signal.aborted).toBe(false);
-      await addTerm(settings);
+      await addPort(settings);
       await expect.poll(() => sent[0]?.signal.aborted).toBe(true);
     } finally {
       late.resolve();

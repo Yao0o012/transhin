@@ -1,45 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { focusAlert, useCatalog, useEditorFocus } from './useCatalogEditor';
 import type { Prompt, PromptCatalog, PromptDraft, PromptEdit, PromptReply, PromptRequest } from '../prompts/catalog';
 import { usePreferences } from './preferences';
 
 const field = 'block w-full mt-1 min-h-10 rounded-xl border border-line bg-surface px-3';
 const action = 'min-h-10 rounded-lg px-3 font-medium text-accent hover:bg-tint';
 
-function focusAlert(element: HTMLElement | null) {
-  element?.focus();
-}
-
 function request(message: PromptRequest): Promise<PromptReply | null> {
   return chrome.runtime.sendMessage(message).catch(() => null);
 }
 
+const emptyCatalog: PromptCatalog = { prompts: [] };
+function readPrompts() {
+  return request({ type: 'prompt.read' });
+}
+
 export function Prompts() {
   const { t } = usePreferences();
-  const [catalog, setCatalog] = useState<PromptCatalog | null>();
+  const catalog = useCatalog('promptCatalog', readPrompts, emptyCatalog);
   const [draft, setDraft] = useState<PromptDraft & { previous?: PromptEdit }>();
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState<{ field?: string; message: string }>();
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (!error?.field) return;
-    const input = form.current?.elements.namedItem(error.field);
-    if (input instanceof HTMLElement) input.focus();
-  }, [error]);
-  const add = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    // Storage events are ordered. A late read or save reply could otherwise undo a newer event.
-    function changed(changes: Record<string, chrome.storage.StorageChange>) {
-      if (changes.promptCatalog) setCatalog((changes.promptCatalog.newValue ?? { prompts: [] }) as PromptCatalog);
-    }
-    chrome.storage.local.onChanged.addListener(changed);
-    void request({ type: 'prompt.read' }).then(result => setCatalog(current => current ?? result));
-    return () => chrome.storage.local.onChanged.removeListener(changed);
-  }, []);
-  useEffect(() => {
-    if (!draft && !busy) add.current?.focus();
-  }, [draft, busy]);
+  const { form, add } = useEditorFocus(!!draft, busy, error);
   if (catalog === null) return <p role="alert">{t('Reopen settings to load prompts.', '提示词加载失败，请重新打开设置。')}</p>;
   if (!catalog) return null;
 

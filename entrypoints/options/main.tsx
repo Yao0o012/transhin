@@ -7,8 +7,8 @@ import { DefaultTranslationStyle } from '../../ui/TranslationStyle';
 import { TargetLanguage } from '../../ui/TargetLanguage';
 import { Models } from '../../ui/Models';
 import { useModels } from '../../ui/useModels';
-import { SelectionSummary, useGlossarySummary } from '../../ui/SelectionSummary';
-import { usePromptChoices } from '../../ui/usePromptChoices';
+import { SelectionSummary } from '../../ui/SelectionSummary';
+import { useGlossarySummary, usePromptChoices } from '../../ui/useRuleSummaries';
 import { PreferencesProvider, usePreferences } from '../../ui/preferences';
 import '../../ui/styles.css';
 

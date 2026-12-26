@@ -1,5 +1,3 @@
-import { useEffect, useState } from 'react';
-import type { GlossarySummary } from '../glossary/entry';
 import type { Catalog } from '../models/profile';
 import { selectionChoice } from '../preferences';
 import type { PromptChoices } from '../prompts/catalog';
@@ -7,28 +5,6 @@ import { pageRules, type PageChoice } from '../translation/protocol';
 import { targetLabel } from './TargetLanguage';
 import { styleLabel } from './TranslationStyle';
 import { usePreferences } from './preferences';
-
-export function useGlossarySummary(target: string) {
-  const [saved, setSaved] = useState<{ target: string; summary: GlossarySummary | null }>();
-  useEffect(() => {
-    let version = 0;
-    async function refresh() {
-      const read = ++version;
-      const summary = await chrome.runtime.sendMessage({ type: 'glossary.summary', target }).catch(() => null);
-      if (read === version) setSaved({ target, summary });
-    }
-    function changed(changes: Record<string, chrome.storage.StorageChange>) {
-      if (changes.glossary) void refresh();
-    }
-    chrome.storage.local.onChanged.addListener(changed);
-    void refresh();
-    return () => {
-      version++;
-      chrome.storage.local.onChanged.removeListener(changed);
-    };
-  }, [target]);
-  return saved?.target === target ? saved.summary : undefined;
-}
 
 type Props = { count?: number; catalog: Catalog; page?: PageChoice; prompts?: PromptChoices | null };
 
