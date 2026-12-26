@@ -58,3 +58,72 @@ test('A07/A09 · restoring a marker alone cannot count as translating surroundin
   const content = JSON.stringify({ translations: [{ id: 'cmd', text: '[[CODE_0]]。' }] });
   expect(alignTranslations(input, content)).toEqual([]);
 });
+
+test('C28 · malformed format ranges cannot split characters or protected literals in a trusted result', () => {
+  const source = {
+    id: 'warning', text: 'Read now [[CODE_0]]',
+    formats: [
+      { id: 'bold', kind: 'strong' as const, start: 0, end: 4 },
+      { id: 'key', kind: 'kbd' as const, start: 9, end: 19 },
+    ],
+  };
+  const text = '🚀e\u0301阅读 [[CODE_0]]';
+  const bold = { id: 'bold', start: 0, end: 6 };
+  const key = { id: 'key', start: 7, end: 17 };
+  const align = (formats: unknown) => alignTranslations([source], JSON.stringify({
+    translations: [{ id: 'warning', text, formats }],
+  }));
+  expect(align([key, bold])).toEqual([{
+    id: 'warning', text, formats: [{ ...bold, kind: 'strong' }, { ...key, kind: 'kbd' }],
+  }]);
+  for (const formats of [
+    [{ ...bold, start: 0.5 }, key],
+    [{ ...bold, start: '0' }, key],
+    [{ ...bold, start: -1 }, key],
+    [{ ...bold, start: 6 }, key],
+    [{ ...bold, start: 7 }, key],
+    [bold, { ...key, end: 18 }],
+    [{ ...bold, start: 1 }, key],
+    [{ ...bold, end: 3 }, key],
+    [bold, { ...key, start: 8 }],
+    [{ ...bold, end: 12 }, key],
+    [bold, { ...key, start: 4, end: 6 }],
+    [{ ...bold, href: 'https://wrong.test' }, key],
+    [{ ...bold, kind: 'img' }, key],
+    [bold, { ...key, id: 'unrelated' }],
+    [bold, bold],
+    [bold],
+    [bold, key, key],
+    [bold, null],
+    true,
+    undefined,
+  ]) {
+    expect(align(formats), JSON.stringify(formats)).toEqual([{ id: 'warning', text }]);
+  }
+});
+
+test('C28 · translated spans can reorder siblings without crossing or inventing nesting', () => {
+  const source = {
+    id: 'steps', text: 'One two',
+    formats: [
+      { id: 'a', kind: 'em' as const, start: 0, end: 3 },
+      { id: 'b', kind: 's' as const, start: 4, end: 7 },
+    ],
+  };
+  const text = '第二步第一步';
+  const a = { id: 'a', start: 3, end: 6 };
+  const b = { id: 'b', start: 0, end: 3 };
+  const align = (formats: unknown) => alignTranslations([source], JSON.stringify({
+    translations: [{ id: 'steps', text, formats }],
+  }));
+  expect(align([b, a])).toEqual([{
+    id: 'steps', text, formats: [{ ...a, kind: 'em' }, { ...b, kind: 's' }],
+  }]);
+  for (const formats of [
+    [a, { ...b, end: 4 }],
+    [a, { ...b, end: 6 }],
+    [a, { ...b, start: 3, end: 6 }],
+  ]) {
+    expect(align(formats)).toEqual([{ id: 'steps', text }]);
+  }
+});
