@@ -314,3 +314,36 @@ test('D21 · a queued sample checks current host access before using a freed slo
   await expect(queued.getByRole('alert')).toContainText('Allow access to localhost');
   expect(calls).toHaveLength(1);
 });
+
+test('D10/D21 · cache hits display while the only local slot is occupied, the missing slot waits', async ({ extension }) => {
+  const { settings, calls } = await heldModel(extension, local);
+  const url = 'https://reader.test/context';
+  extension.mockModel(url, () => new Response('<p>First.</p><p>Middle.</p><p>Last.</p>', {
+    headers: { 'Content-Type': 'text/html' },
+  }));
+  const article = await newWindow(settings, url);
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await expect.poll(() => calls.length).toBe(1);
+  const { paragraphs } = await translationRequest(calls[0]!.request);
+  expect(paragraphs.map(p => p.text)).toEqual(['First.', 'Middle.', 'Last.']);
+  calls[0]!.finish(translated([
+    { id: paragraphs[0]!.id, text: '开头。' }, { id: paragraphs[2]!.id, text: '结尾。' },
+  ]));
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await panel.close();
+  await testSample(settings);
+  await expect.poll(() => calls.length).toBe(2);
+  const next = await extension.openPopup(article);
+  await next.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(article.locator('p')).toHaveText(['First.开头。', 'Middle.', 'Last.结尾。']);
+  await expect(next.getByText('1 pending')).toBeVisible();
+  expect(calls).toHaveLength(2);
+  calls[1]!.finish(completion('早安'));
+  await expect.poll(() => calls.length).toBe(3);
+  const middle = singleParagraph((await translationRequest(calls[2]!.request)).paragraphs);
+  expect(middle.text).toBe('Middle.');
+  calls[2]!.finish(translated([{ id: middle.id, text: '中段。' }]));
+  await expect(article.locator('p')).toHaveText(['First.开头。', 'Middle.中段。', 'Last.结尾。']);
+});
