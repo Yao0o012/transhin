@@ -1,9 +1,9 @@
 import { prose, protect, protectMarkers, restoreCode } from './code';
 
 const excluded = [
-  '[hidden]', '[aria-hidden="true"]', '[inert]', '[contenteditable]:not([contenteditable="false" i])', '[data-transhin]',
+  '[hidden]', '[aria-hidden="true" i]', '[inert]', '[contenteditable]:not([contenteditable="false" i])', '[data-transhin]',
   '.sr-only', '.visually-hidden', '.screen-reader-text', 'summary', 'details:not([open])',
-  'nav', 'menu', 'form', 'button', 'input', 'select', 'textarea', 'label', 'output', 'datalist',
+  'nav', 'menu', 'form', 'button', 'input', 'select', 'textarea', 'label', 'output', 'datalist', 'progress', 'meter',
   'script', 'style', 'template', 'noscript', 'pre', 'svg', 'canvas', 'iframe',
   'math', 'mjx-container', '.katex', '.MathJax', '.mwe-math-element',
   // Hacker News uses unlabelled table rows and spans for its menus and story controls.
@@ -11,12 +11,13 @@ const excluded = [
   '.cm-editor', '.CodeMirror', '.monaco-editor', '.ace_editor',
   ...[
     'navigation', 'menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
-    'button', 'toolbar', 'tablist', 'tab', 'checkbox', 'radio', 'switch', 'slider',
+    'button', 'toolbar', 'tablist', 'tab', 'checkbox', 'radio', 'radiogroup', 'switch', 'slider',
+    'scrollbar', 'progressbar', 'meter',
     'form', 'search', 'searchbox', 'textbox', 'combobox', 'spinbutton', 'listbox', 'option', 'tree', 'treeitem', 'math',
   ].map(role => `[role~="${role}" i]`),
 ].join(',');
 
-export const literalElements = 'code,kbd,samp,time,[role="code"]';
+export const literalElements = 'code,kbd,samp,time,[role~="code" i]';
 export const blocks = [
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', '[role="heading"]', 'p', 'blockquote',
   'li', 'dt', 'dd', 'td', 'th', 'caption', 'figcaption', 'article', 'main', 'section', 'div',
