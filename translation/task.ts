@@ -91,7 +91,9 @@ export class ReadingTask {
     }, changes => this.generated.inspect(changes) ? () => this.repairAnchors() : undefined, unit => {
       // Only the local target changed. Keep the same work and repair budget.
       const version = this.active.get(unit);
-      if (!version?.output || !version.work.translation?.formats) return;
+      // A redrawn paragraph also has new source links. Replacing its missing
+      // output belongs to the bounded anchor repair below.
+      if (!version?.output || unit.end.nextSibling !== version.output || !version.work.translation?.formats) return;
       this.generated.remove(version.output, true);
       this.display(unit, version.work.translation);
     });
@@ -367,7 +369,7 @@ export class ReadingTask {
       if (!output) continue;
       const overwritten = version.output && this.generated.overwritten(output);
       if ((!overwritten && unit.end.nextSibling === output) || !isCurrent(unit)) continue;
-      if (version.output && (overwritten || version.repairs >= maxRepairs)) {
+      if (version.output) {
         this.generated.remove(output, true);
         version.output = undefined;
         if (version.repairs < maxRepairs) {
@@ -393,7 +395,6 @@ export class ReadingTask {
       if (this.controller.signal.aborted || !this.active.has(unit) || !isCurrent(unit)) return;
       this.generated.rememberChildren(hint);
       version.failed = false;
-      version.repairs = 0;
       this.failed--;
       if (version.work.translation) {
         this.generated.removeHint(unit);
