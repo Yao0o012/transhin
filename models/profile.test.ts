@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { normalizeBaseUrl } from './profile';
+import { accessRemoved, normalizeBaseUrl } from './profile';
 
 describe('model service addresses', () => {
   test.each([
@@ -29,4 +29,12 @@ describe('model service addresses', () => {
   ])('rejects unsafe address %s', address => {
     expect(normalizeBaseUrl(address)).toBeUndefined();
   });
+});
+
+test('D36 · a revoked host may include the granted port, even when a different port shares that grant', () => {
+  const removed = ['https://localhost:11434/*'];
+  expect(accessRemoved('https://localhost:11434/v1', removed)).toBe(true);
+  expect(accessRemoved('https://localhost:8000/v1', removed)).toBe(true);
+  expect(accessRemoved('http://localhost:11434/v1', removed)).toBe(false);
+  expect(accessRemoved('https://localhost.example:11434/v1', removed)).toBe(false);
 });

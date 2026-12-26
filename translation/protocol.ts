@@ -23,6 +23,8 @@ export function samePageSelection(current: PageSelection, next: PageSelection) {
 export type Paragraph = { id: string; text: string; formats?: InlineFormat[] };
 export type TranslationRequest = PageSelection & {
   manual?: boolean;
+  // A quota pause permits local delivery, never a slot or a model call.
+  localOnly?: boolean;
   // Batch-local group numbers already checked with the same exact context.
   missedGroups?: number[];
   paragraphs: (Paragraph & { breaks?: number[]; group?: number })[];
@@ -33,6 +35,7 @@ export type DispatchCheck = DispatchVerification | { waiting: boolean };
 export type Receipt = { accepted: string[] };
 export type TranslationReply =
   | { withdrawn: true }
+  | { localMiss: true }
   | { limit: LimitBlock | { storage: true } }
   | { translations: Paragraph[]; localIds?: string[]; cacheHit?: true }
   | { result: string }
