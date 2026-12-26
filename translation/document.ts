@@ -1,3 +1,4 @@
+import { appendFormatted, inlineKind, translatedFormats, type InlineFormat } from './formats';
 import { prose, protect, protectMarkers, restoreCode } from './code';
 
 const excluded = [
@@ -61,22 +62,39 @@ function visible(node: Element): boolean {
     && !(style.width === '0px' && /^(hidden|clip)$/.test(style.overflowX));
 }
 
-function readingText(child: ChildNode, code?: string[]): string {
-  if (child.nodeType === child.TEXT_NODE) {
+type Buffer = { text: string; code?: string[]; formats?: InlineFormat[] };
+
+function readingText(child: ChildNode, buffer: Buffer) {
+  const { code, formats } = buffer;
+  if (child.nodeType === child.TEXT_NODE || child.nodeName === 'BR') {
     const parent = child.parentElement;
-    if (parent?.checkVisibility && getComputedStyle(parent).fontSize === '0px') return '';
-    const text = child.textContent ?? '';
-    return code ? protectMarkers(text, code) : text;
+    if (parent?.checkVisibility && getComputedStyle(parent).fontSize === '0px') return;
+    const text = child.nodeName === 'BR' ? ' ' : child.textContent ?? '';
+    if (!code) buffer.text += text;
+    else {
+      const part = protectMarkers(text, code).replace(/\s+/g, ' ');
+      buffer.text += !buffer.text || buffer.text.endsWith(' ') ? part.trimStart() : part;
+    }
+    return;
   }
-  if (child.nodeType !== child.ELEMENT_NODE) return '';
+  if (child.nodeType !== child.ELEMENT_NODE) return;
   const element = child as Element;
-  if (element.matches(excluded) || !visible(element)) return '';
-  if (element.tagName === 'BR') return ' ';
+  if (element.matches(excluded) || !visible(element)) return;
+  const kind = formats && inlineKind(element);
+  const format = kind && { id: `f${formats!.length}`, kind, start: buffer.text.length, end: 0 };
+  if (format) formats!.push(format);
   if (code && element.matches(literalElements)) {
-    const literal = readingText(child);
-    return literal && protect(code, literal);
+    const literal = { text: '' };
+    for (const part of element.childNodes) readingText(part, literal);
+    if (literal.text) buffer.text += protect(code, literal.text);
+  } else {
+    for (const part of element.childNodes) readingText(part, buffer);
   }
-  return Array.from(element.childNodes, part => readingText(part, code)).join('');
+  if (format) {
+    if (buffer.text[format.start] === ' ') format.start++;
+    format.end = buffer.text.length - Number(buffer.text.endsWith(' '));
+    if (format.end <= format.start) formats!.pop();
+  }
 }
 
 const weekday = /\b(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i;
@@ -91,22 +109,23 @@ function translatable(text: string) {
   return !(/\d/.test(words) && /^[\s\d.,/-]+$/.test(numericDate));
 }
 
-type Passage = { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[] };
+type Passage = { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[]; formats?: InlineFormat[] };
 export type ReadingUnit = Passage & { id: string };
 
 // Flush before a nested block so an item's translation stays above its sublist.
 function passages(node: HTMLElement, collect: (passage: Passage) => void, descend: boolean) {
-  let text = '';
-  let code: string[] = [];
+  let buffer = { text: '', code: [] as string[], formats: [] as InlineFormat[] };
   let start: ChildNode | undefined;
   let end: ChildNode | undefined;
   function flush() {
-    const normalized = text.replace(/\s+/g, ' ').trim();
-    if (start && end && translatable(normalized)) collect({ node, start, end, text: normalized, code });
-    text = '';
+    const { code, formats } = buffer;
+    const text = buffer.text.trimEnd();
+    if (start && end && translatable(text)) {
+      collect({ node, start, end, text, code, formats: formats.length ? formats : undefined });
+    }
+    buffer = { text: '', code: [], formats: [] };
     start = undefined;
     end = undefined;
-    code = [];
   }
   for (const child of node.childNodes) {
     if (child.nodeType === child.ELEMENT_NODE) {
@@ -120,9 +139,9 @@ function passages(node: HTMLElement, collect: (passage: Passage) => void, descen
         continue;
       }
     }
-    const part = readingText(child, code);
-    text += part;
-    if (part.trim()) {
+    const offset = buffer.text.length;
+    readingText(child, buffer);
+    if (buffer.text.slice(offset).trim()) {
       start ??= child;
       end = child;
     }
@@ -183,12 +202,14 @@ export function insertOutput(unit: ReadingUnit, output: HTMLElement) {
   unit.end.after(output);
 }
 
-export function render(unit: ReadingUnit, text: string) {
+export function render(unit: ReadingUnit, text: string, formats?: InlineFormat[]) {
   const restored = restoreCode(text, unit.code);
   if (restored === undefined) return;
   const output = unit.node.ownerDocument.createElement('span');
   output.style.cssText = 'all:unset!important;display:block!important;opacity:0.85!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important';
-  output.textContent = restored;
+  const checked = translatedFormats(unit, text, formats);
+  if (checked) appendFormatted(output, text, unit.code, checked);
+  else output.textContent = restored;
   insertOutput(unit, output);
   return output;
 }

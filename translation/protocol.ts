@@ -1,3 +1,4 @@
+import type { InlineFormat } from './formats';
 import { sameModel, type ModelRef, type QueryError } from '../models/profile';
 
 export type Selection = {
@@ -8,7 +9,7 @@ export function sameSelection(current: Selection, next: Selection) {
   return current.target === next.target && sameModel(current.model, next.model);
 }
 
-export type Paragraph = { id: string; text: string };
+export type Paragraph = { id: string; text: string; formats?: InlineFormat[] };
 export type TranslationRequest = Selection & { paragraphs: Paragraph[] };
 export type TranslationReply =
   | { translations: Paragraph[] }

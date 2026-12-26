@@ -7,9 +7,9 @@ import { positionOf, samePosition, watchReading } from './stability';
 import { nextReadingIndex } from './viewport';
 import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
-import type { InterfaceLanguage, Selection, TaskProgress } from './protocol';
+import type { InterfaceLanguage, Paragraph, Selection, TaskProgress } from './protocol';
 
-type Work = { retries: number; translation?: string; failed?: boolean; manual?: boolean };
+type Work = { retries: number; translation?: Paragraph; failed?: boolean; manual?: boolean };
 type Version = {
   work: Work;
   position: ReturnType<typeof positionOf>;
@@ -153,7 +153,7 @@ export class ReadingTask {
           this.finish(cached);
           continue;
         }
-        const paragraphs = group.map(({ id, text }) => ({ id, text }));
+        const paragraphs = group.map(({ id, text, formats }) => ({ id, text, formats }));
         const { retries } = pending[0]!;
         const reply = await request({ ...this.selection, paragraphs }, signal, retries);
         if (signal.aborted) return;
@@ -184,7 +184,7 @@ export class ReadingTask {
         group.forEach((sender, i) => {
           const work = pending[i]!;
           const match = 'translations' in reply && reply.translations.find(item => item.id === sender.id);
-          if (match && restoreCode(match.text, sender.code) !== undefined) work.translation = match.text;
+          if (match && restoreCode(match.text, sender.code) !== undefined) work.translation = match;
           work.failed = !work.translation;
         });
         if (!pending[0]!.manual) this.results.set(key, pending);
@@ -255,8 +255,8 @@ export class ReadingTask {
     this.cancel();
   }
 
-  private display(unit: ReadingUnit, text: string) {
-    const output = render(unit, text);
+  private display(unit: ReadingUnit, translation: Paragraph) {
+    const output = render(unit, translation.text, translation.formats);
     if (!output) return this.showRetry(unit);
     const version = this.active.get(unit)!;
     version.output = output;
