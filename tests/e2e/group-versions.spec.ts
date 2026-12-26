@@ -322,3 +322,30 @@ test('C22/C24 · idle CSSOM hiding only a nested source withdraws its orphaned t
   await expect(article.locator('p')).toHaveText('Read text.阅读文字。');
   expect(sent).toEqual([['Read text.']]);
 });
+
+test('C22/C23 · rewriting a replacement cannot inherit a removed neighbour’s translation', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>First.</p><p>Second.</p><p>Third.</p>');
+  const sent: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    return paragraphs.map(({ id, text }) => ({ id, text: '译' + sent.length + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  await article.evaluate(() => {
+    const paragraphs = document.querySelectorAll('p');
+    paragraphs[1]!.remove();
+    const copy = paragraphs[2]!.cloneNode(true);
+    paragraphs[2]!.replaceWith(copy);
+    // Reuse the removed paragraph's words at the third position, in the
+    // very same mutation batch. The original second position is gone.
+    copy.textContent = 'Second.';
+  });
+  await expect(panel.getByText('2 skipped')).toBeVisible();
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await expect(panel.getByText('4 / 4')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['First.译1First.', 'Second.译2Second.']);
+  expect(sent).toEqual([['First.', 'Second.', 'Third.'], ['Second.']]);
+});

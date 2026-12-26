@@ -25,7 +25,12 @@ export function samePosition(position: ReturnType<typeof positionOf>, unit: Read
   // Align unchanged runs by their original position, even through blank redraws.
   const before = position.siblings;
   const after = unit.siblings;
-  if (before && after) {
+  if (unit.replaces) {
+    // A replacement rewritten before it settles still belongs only to the
+    // replaced position, never a removed neighbour with the same new text.
+    const replaced = unit.replaces.deref();
+    if (!replaced || replaced !== position.path[0]!.ref.deref()) return false;
+  } else if (before && after) {
     const [run, container] = before.text.length < after.text.length ? [before, after] : [after, before];
     const offset = container.text.indexOf(run.text);
     if (offset < 0 || offset + run.offset !== container.offset || container.text.lastIndexOf(run.text) !== offset) return false;
@@ -92,7 +97,23 @@ export function watchReading(
   }
 
   function scan() {
+    reconcile([]);
+  }
+
+  function reconcile(changes: MutationRecord[]) {
     if (signal.aborted) return;
+    // A direct replacement between surviving neighbours identifies its old
+    // position even if another paragraph disappeared in this same batch.
+    const replacements = new Map<Node, Node>();
+    for (const change of changes) {
+      const { addedNodes, removedNodes, previousSibling, nextSibling, target } = change;
+      if (addedNodes.length !== 1 || removedNodes.length !== 1) continue;
+      const added = addedNodes[0]!;
+      if (added.parentNode === target && (previousSibling || nextSibling)
+        && added.previousSibling === previousSibling && added.nextSibling === nextSibling) {
+        replacements.set(added, removedNodes[0]!);
+      }
+    }
     let settling: StabilityWindow | undefined;
     const prior = current;
     const previous = new Map<HTMLElement | string, Candidate[]>();
@@ -117,6 +138,8 @@ export function watchReading(
       });
     }
     current = fresh.map(unit => {
+      const replaced = replacements.get(unit.node);
+      if (replaced) unit.replaces = new WeakRef(replaced);
       const matches = previous.get(unit.node) ?? previous.get(unit.text);
       const index = matches?.findIndex(item => {
         if (!sameText(unit, item.unit) || !samePosition(item.position, unit)) return false;
@@ -248,7 +271,7 @@ export function watchReading(
     // Compare copies before the scan retires their originals. Reattach
     // remaining translations only after the scan updates their anchors.
     const repair = checkOutputs?.(records);
-    if (records.some(sourceChanged)) scan();
+    if (records.some(sourceChanged)) reconcile(records);
     repair?.();
   });
   observer.observe(doc, { subtree: true, childList: true, characterData: true, attributes: true });

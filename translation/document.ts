@@ -182,7 +182,12 @@ function translatable(text: string) {
 }
 
 type Passage = Omit<Buffer, 'commands'> & { node: HTMLElement; start: ChildNode; end: ChildNode; code: string[] };
-export type ReadingUnit = Passage & { id: string; separatedFrom?: string; siblings?: { text: string; offset: number } };
+export type ReadingUnit = Passage & {
+  id: string;
+  separatedFrom?: string;
+  siblings?: { text: string; offset: number };
+  replaces?: WeakRef<Node>;
+};
 
 // Reuse within a task ignores the host nodes and local link targets.
 export function inputKey({ text, code, formats, breaks }: Passage) {
