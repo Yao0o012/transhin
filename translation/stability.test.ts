@@ -4,6 +4,28 @@ import { watchReading } from './stability';
 
 afterEach(() => { vi.useRealTimers(); });
 
+test('C19 · a fractional time origin does not delay the last edit beyond one second', async () => {
+  vi.useFakeTimers();
+  const { document } = parseHTML('<html><body><p>First.</p><p>Draft.</p><p>Last.</p></body></html>');
+  const controller = new AbortController();
+  const ready: string[][] = [];
+  await vi.advanceTimersByTimeAsync(24.4);
+  watchReading(document, 'Simplified Chinese', controller.signal, units => {
+    if (units.length) ready.push(units.map(unit => unit.text));
+  });
+  await vi.advanceTimersByTimeAsync(200);
+  document.querySelectorAll('p')[1]!.textContent = 'Final version.';
+  await vi.advanceTimersByTimeAsync(799);
+  expect(ready).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(ready).toEqual([['First.', 'Last.']]);
+  await vi.advanceTimersByTimeAsync(199);
+  expect(ready).toEqual([['First.', 'Last.']]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(ready).toEqual([['First.', 'Last.'], ['Final version.']]);
+  controller.abort();
+});
+
 test('B16 · a streaming reply already on the page waits independently of a new comment', async () => {
   vi.useFakeTimers();
   const { document } = parseHTML('<html><body><p>First draft.</p></body></html>');
