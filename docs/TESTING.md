@@ -1,6 +1,6 @@
 # 测试与验收指南
 
-当前基线见 [v0.2.0 规格 B01–B25](specs/v0.2.0.md)和[审查修复后复测](acceptance-v0.2.0.md#审查修复后复测)。回归[首版 A01–A13](specs/v0.1.0.md)时，保留 A06 空页零请求和 A09 旧响应不得错位的断言。另检查当前任务仍等待新正文，改写后稳定的可读版本另计并入队。历史结果见[首版记录](acceptance-v0.1.0.md)。
+当前对照 [v0.3.0 规格 C01–C32](specs/v0.3.0.md)和[候选版记录](acceptance-v0.3.0.md)。同时回归 [v0.2.0 规格 B01–B25](specs/v0.2.0.md)，上次证据见[审查修复后复测](acceptance-v0.2.0.md#审查修复后复测)。回归[首版 A01–A13](specs/v0.1.0.md)时，保留 A06 空页零请求和 A09 旧响应不得错位的断言。另检查当前任务仍等待新正文，改写后稳定的可读版本另计并入队。历史结果见[首版记录](acceptance-v0.1.0.md)。
 
 ## 常用命令
 
@@ -14,6 +14,39 @@ pnpm test:e2e
 ```
 
 `typecheck` 先生成 WXT 类型。`test:e2e` 会先构建 Chrome 生产包。定向复现时先运行 `pnpm build`，再运行 `pnpm exec playwright test --grep A09` 等命令。筛选只匹配测试标题，完整验收仍运行全套。若检查刚打好的 ZIP，先比较解压目录与 `.output/chrome-mv3/`，再直接运行 `pnpm exec playwright test`，避免中间重建。
+
+## 整版复测
+
+在干净工作区按锁文件安装。下例使用带 `shasum` 的 macOS 环境。先确保本机有 Playwright 配套的 Chromium。使用两份旧构建分别走首版偏好迁移和 v0.2.0 同路径升级，保留各自的扩展标识。只想验证其中一条时可用下方的定向命令。
+
+```sh
+set -e
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm test
+previous=$(mktemp -d)
+for ref in b76a6ba 517b651
+do
+  mkdir "$previous/$ref"
+  git archive "$ref" | tar -x -C "$previous/$ref"
+  (cd "$previous/$ref" && pnpm install --frozen-lockfile && pnpm build)
+done
+pnpm build
+cp -R .output/chrome-mv3 "$previous/production"
+pnpm zip
+archive=.output/transhin-0.3.0-chrome.zip
+unzip -t "$archive"
+unzip -q "$archive" -d "$previous/unpacked"
+node -e "require('node:assert/strict').equal(require('./.output/chrome-mv3/manifest.json').version,'0.3.0')"
+diff -qr "$previous/production" "$previous/unpacked"
+diff -qr .output/chrome-mv3 "$previous/unpacked"
+shasum -a 256 "$archive"
+TRANSHIN_UPGRADE_FROM="$previous/b76a6ba/.output/chrome-mv3" \
+TRANSHIN_UPGRADE_FROM_V020="$previous/517b651/.output/chrome-mv3" \
+pnpm exec playwright test --reporter=list
+```
+
+保留新包的哈希值、清单、命令、操作系统与浏览器版本、测试数量和例外。两次构建及解压目录都应逐文件一致。用同一 ZIP 的独立副本补做桌面检查。完整依赖已经缓存时，安装命令可加 `--offline`。环境变量省略时，部分用例改为准备旧格式数据或直接重启当前构建，无法证明旧版升级成功。
 
 ## 从首版升级偏好
 
@@ -47,6 +80,8 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 
 该用例通过 `--load-extension` 启动隔离 Chromium，在同一加载路径替换构建，从浏览器扩展管理页重新加载后重启。核对扩展标识、两份模型及修订号、两项主机授权、独立划词接收方、Icelandic、界面语言和深色外观。用调试协议重复安装临时扩展可能清除可选授权，不能据此判定升级是否保留授权。[C02 风格用例](../tests/e2e/translation-styles.spec.ts)单独验证缺少主机授权时的首次快捷键、授权后零请求、恢复原文与四种风格的请求差异。
 
+## 风格、提示词与多页设置
+
 [C05、C06、C11 整页提示词用例](../tests/e2e/prompts.spec.ts)覆盖中英文设置、保留换行、重名和空白校验、删除确认、重启、面板摘要及快捷键。用本机模拟服务对照模型列表、试译及整页请求，核对接收方、提示词字段、模板字面量和零请求操作。
 
 [C06 多窗口设置](../tests/e2e/rule-editing.spec.ts)在两个设置页分别编辑不同记录和同一记录，核对删除、同名重建、双语字段提示与焦点。测试仅在隔离资料中将扩展本地存储填至剩余不足 256 字节，实际触发写入失败。另开设置页核对旧值，保持草稿并停止后台，修正后提交，再重启浏览器核对默认项与词条目标。全程零模型请求。
@@ -69,7 +104,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | A13 | 不能注入或拒绝服务授权时无正文外发 | [reading](../tests/e2e/reading.spec.ts) |
 | C14、C24、C32 | 授权期间切换文章、标签、默认模型和提示词，屏蔽站点，在途与退避时分别撤权、单独授权及重定向。合成网页用同步请求暂时占用主线程，派发前换密钥、改选划词账户或触发账户限流，核对两个服务的实收内容及中止状态 | [授权和派发](../tests/e2e/authorization.spec.ts)、[换文章](../tests/e2e/navigation.spec.ts) |
 | B10、B15 | 模型授权与网页临时权限分离，当前文档站点屏蔽、浏览器扩展详情撤权、等待稳定和划词请求途中撤权、重新授权、两个服务分别停止 | [access-removal](../tests/e2e/access-removal.spec.ts) |
-| B25 | 在独立的临时 Chromium 个人资料中开启开发者模式和「在无痕模式下启用」，核对普通和无痕窗口的实际请求、控制台及重启前后的存储。另测拒绝重定向 | [privacy-windows](../tests/e2e/privacy-windows.spec.ts) |
+| B25、C31、C32 | 在独立的临时 Chromium 个人资料中开启开发者模式和「在无痕模式下启用」，核对普通和无痕窗口的实际请求、控制台及重启前后的存储。另测拒绝重定向 | [privacy-windows](../tests/e2e/privacy-windows.spec.ts) |
 | B12、B24 | 划词超时与重试、两个标签页和试译共享限流、账户停止、试译恢复与独立配置。检查实际请求时间、浮窗、面板计数及已完成译文 | [selection-outages](../tests/e2e/selection-outages.spec.ts)、[可控时钟](../tests/e2e/selection-clock.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | B01、B04、B05、B07、B10、B12、B25 | 面板启用划词，完整范围校验、子帧焦点、空行和行内命令保护、授权提示、危险输出、重译期间划词独立与在途失效 | [selection-button](../tests/e2e/selection-button.spec.ts) |
 | B02、B05、B07、B08、B10、B11 | 新文档通过原生快捷键划词，在途重复触发、选区不安全、升级迁移、改键和解绑 | [selection-command](../tests/e2e/selection-command.spec.ts) |
@@ -80,6 +115,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | B08–B11、B22 | 整页命令、改选后恢复、受限页与模型授权。通过 [Chromium 窗口](../tests/e2e/browserUI.ts)派发按键，在 Chrome 扩展快捷键管理页改键和解绑 | [page-command](../tests/e2e/page-command.spec.ts) |
 | B08、B09、B12 | 划词与整页模型的共用和切换、接收方提示、重启后的自定义语言、删除与改名、已有任务隔离 | [selection-model](../tests/e2e/selection-model.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts) |
 | B13–B15、B19 | 请求在途时滚动、追加评论，核对视区和前方两屏的顺序、译文引起的换位、混排过滤、列表与表格、行内命令、明暗主题和单段重试 | [viewport](../tests/e2e/viewport.spec.ts)、[mixed-reading](../tests/e2e/mixed-reading.spec.ts) |
+| C15–C17、C23 | 观察三段逆序、四段拆分、规整空白前后的字面量、非 BMP 字符和超长单段。验证同一句在不同上文下各自对齐 | [相邻段落](../tests/e2e/context.spec.ts)、[视区排序](../translation/viewport.test.ts) |
 | C17–C19 | 挂起首组，跳转锚点后反向滚动并改变窗口大小，检查各优先范围内的分组、顺序和隐藏边界。用浏览器可控时钟检查每 200 毫秒改写中间段时两侧先分别完成，最后改写满 1,000 毫秒才发送中间段 | [视区与预取](../tests/e2e/viewport.spec.ts)、[流式正文](../tests/e2e/follow-reading.spec.ts)、[语义边界](../tests/e2e/context.spec.ts) |
 | C22、C23 | 用端口、商店上文和重复句核对整组输入、标识与组内位置。暂停时重建副本、移除发起位置、增删前文和清空后重建，对照请求、译文链接、进度及共享重试次数 | [语境与重绘](../tests/e2e/context-reuse.spec.ts)、[单段复用](../tests/e2e/reading-redraw.spec.ts) |
 | C19、C22、C24 | 挂起同组响应后改写、隐藏和恢复正文，核对每个位置的译文、总数及实际请求。关闭面板后删除排队中间段，暂停切页后改命令和样式规则，检查继续、取消、中止连接和恢复原文 | [组内版本与控制](../tests/e2e/group-versions.spec.ts)、[任务控制](../tests/e2e/reading-controls.spec.ts)、[换文章](../tests/e2e/navigation.spec.ts) |
@@ -94,6 +130,12 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | C10、C12、C26、C28、C29 | 同组倒序返回不同长度的术语、命令与链接，核对实际目标、逐字复制和纯文本回退。320 像素宽的明暗主题中核对 Flex 标题、Grid 正文、嵌套列表和单元格。另用网站样式隐藏译文链接，核对整段可读、划词和新增正文请求及恢复 | [术语与链接](../tests/e2e/glossary.spec.ts)、[技术页](../tests/e2e/technical-layout.spec.ts)、[展开后的字形边界](../translation/document.test.ts) |
 
 Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../models/failure.test.ts)、[阅读单元](../translation/document.test.ts)、[语言筛选](../translation/language.test.ts)和[按标识对齐](../translation/response.test.ts)。先给可复现的输入和独立期望，再通过公开行为验证。保留真实浏览器对布局、权限和实际请求的检查。
+
+## 多段回归怎么判定
+
+- 先核对每次请求的全部段落、顺序和标识，再核对每个原文位置、译文、失败入口和进度。要保留独立请求的对照样例，可放在不同文章、评论或明确的语义边界两侧。另保留同组多段的乱序、丢项和局部过期检查。
+- 可见文本正确还要检查格式范围、链接真实目标、键盘与还原后的网页行为。完整纯文本是可接受的格式回退路径。必要命令、词条或段落标识损坏时则须拒绝写入。不能靠删除旧的零请求或原文保真断言使测试通过。
+- 用[固定短文](acceptance-v0.3.0.md#合成短文逐项对照)逐次对照单发与组合、指定译法、否定、引用、数值、语序和命令。模拟服务按收到的输入选择可区分的结果，同时安排结构合法但语义错误的反例。仅在另有授权时使用真实服务，对同一材料、模型与目标单独记录语言质量。
 
 ## 普通与无痕窗口的数据边界
 
@@ -111,15 +153,41 @@ C31 的双服务场景在每类窗口各观察到以下请求。打开面板、�
 
 ## 桌面 Chrome 补测
 
-记录操作系统、浏览器版本、扩展版本和测试方式。用新建的隔离个人资料和本机模拟模型，避免更改日常浏览配置。对照[上次实测](acceptance-v0.2.0.md)核实下列步骤，分别记录原生事件能否到达扩展和模型实际收到什么。不要直接调用后台处理函数来替代原生入口。
+记录操作系统、浏览器版本、扩展版本和测试方式。用新建的隔离个人资料和本机模拟模型，避免更改日常浏览配置。对照[本版实测](acceptance-v0.3.0.md)核实下列步骤，分别记录原生事件能否到达扩展和模型实际收到什么。不要直接调用后台处理函数来替代原生入口。
 
 用 `TRANSHIN_TEST_CHROME=1 pnpm exec playwright test tests/e2e/access-removal.spec.ts tests/e2e/authorization.spec.ts` 可在已安装的桌面 Chrome 上重跑权限用例。夹具使用独立临时个人资料、无头模式和本机模拟模型，加载已构建的 `.output/chrome-mv3/`。省略变量时使用 Playwright 配套 Chromium。实验菜单的站点屏蔽与默认界面撤销临时网页访问分别记录。
 
-依赖 `--load-extension` 启动加载的同路径升级和 C31 双服务重启场景使用配套 Chromium。本机 Chrome 157 中使用这一参数后，夹具未检测到已加载的扩展。不能用重装或重新授权替代这些场景对重启后权限保留的检查。
+同路径升级和 C31 双服务重启在常规套件中使用配套 Chromium。本机 Chrome 157 上，传入 `--load-extension` 后，夹具未检测到已加载的扩展。单独补测时仍要核对重启保留的权限，不可重装或重新授权。
+
+### Chrome 157 双服务重启复验
+
+以下是 v0.3.0 候选包的独立复验方法。先按上文核对 ZIP，再在仓库根目录准备测试副本。只在副本中调整启动与重启准备，不改生产包、用例主体、请求与存储断言。无需旧版扩展或日常浏览器资料。
+
+```sh
+mkdir -p .output
+copy=$(mktemp -d "$PWD/.output/check-157.XXXXXXXX")
+cp -R tests playwright.config.ts "$copy/"
+unzip -q .output/transhin-0.3.0-chrome.zip -d "$copy/chrome-mv3"
+export TRANSHIN_C31_PATH="$copy/chrome-mv3"
+```
+
+1. 在副本 [extension.ts](../tests/e2e/extension.ts) 将 `production` 指向 `resolve(process.env.TRANSHIN_C31_PATH!)`。保持原有隔离资料、模拟代理、浏览器调试参数和 `loadAtStartup` 的工作线程激活检查，去掉 `--load-extension` 参数。仅运行下方 C31 筛选，确认 Chrome 主版本为 157。
+2. 首次启动用 `chrome://extensions/` 开启开发者模式，等「加载已解压的扩展程序」可见。调用浏览器 CDP `Extensions.getExtensions` 确认目标尚未安装，再执行一次 `Extensions.loadUnpacked`，参数为 `{ path }`，路径取解压目录的真实路径。轮询同路径条目，记下 ID，要求 `enabled` 且版本 0.3.0。将「未找到则再次加载」改为断言失败。无痕用例的 [allowIncognito](../tests/e2e/privacy-windows.spec.ts) 此时只需确认开发者模式已开启，继续按原步骤打开无痕访问。
+3. 在副本的 `restart()` 中记录 ID、扩展设置页取得的 `chrome.permissions.getAll()` 和 `chrome.extension.isAllowedIncognitoAccess()`。确认两个模型域为 `https://model.test/*` 和 `https://notes.test/*`。在扩展管理页点击「重新加载」，等同 ID 的新后台激活并核对原路径和启用状态，完全关闭浏览器。
+4. 用同一资料重启，跳过初装步骤，只用 `Extensions.getExtensions` 读取既有条目。再次核对 ID、版本、路径和启用状态。在新设置页复读服务域、权限和无痕开关，关闭该页。前后值必须相同，每个用例全程只加载一次、只响应两次服务授权。保留重启后首次划词的原断言。
+
+检查差异应限于上述两份副本的夹具准备。执行以下命令，测试产物保留在副本目录。执行前不要在该目录存放真实凭据或网页内容。
+
+```sh
+diff -ru tests/e2e "$copy/tests/e2e" || test "$?" -eq 1
+TRANSHIN_TEST_CHROME=1 pnpm exec playwright test --config "$copy/playwright.config.ts" privacy-windows.spec.ts --grep 'two saved services' --workers=1 --output "$copy/test-results"
+```
+
+[实测记录](acceptance-v0.3.0.md#桌面-chrome-157)保留默认启动路径的前置失败及独立加载后的复验结论。
 
 ### 右键菜单
 
-在独立桌面 Chrome 个人资料中加载生产构建，保存虚构配置并授权本机模拟服务。打开全新的合成网页，不打开面板。选中短语，右键点击「翻译选中文本」，核对服务只收到一次该短语，浮窗出现在当前文档。下一次选区旁应有一个按钮。再对可编辑区域、跨隐藏节点的选区和菜单打开后已改变的选区复测，均应零请求。在设置中切换界面语言，核对英文菜单为 “Translate selected text”。若系统原生菜单不在 Chromium 的 UI 调试树中，单列手动结果或未测原因。
+在独立桌面 Chrome 个人资料中加载生产构建，保存虚构配置并授权本机模拟服务。打开全新的合成网页，不打开面板。选中短语，右键点击「翻译选中文本」，核对服务只收到一次该短语，浮窗出现在当前文档。下一次选区旁应有一个按钮。分别核对独立划词和共用模型下的提示词范围。另开新文档，用单词 port 验证「我的术语」、语境义和复制内容。再对可编辑区域、跨隐藏节点的选区和菜单打开后已改变的选区复测，均应零请求。在设置中切换界面语言，核对英文菜单为 “Translate selected text”。若系统原生菜单不在 Chromium 的 UI 调试树中，单列手动结果或未测原因。
 
 ### 快捷键、复制与权限
 
@@ -127,6 +195,7 @@ C31 的双服务场景在每类窗口各观察到以下请求。打开面板、�
 2. 在 `chrome://extensions/shortcuts` 把划词改为整页键，核对实际冲突处理和「偏好设置」显示。解绑后检查旧键、选区按钮和面板。用合成文字核对「复制」内容，拒绝剪贴板权限后应能手动选择。
 3. 在受限页调用检查提示。网页临时访问通过跨站导航测试，新文档不应出现旧按钮和译文。另在浏览器允许时单测当前站点拒绝或撤销。[站点屏蔽用例](../tests/e2e/access-removal.spec.ts)只在临时资料中开启 `chrome://flags/#extensions-menu-access-control` 并重启，经过 `chrome://extensions/sitePermissions` 禁止扩展访问合成网页。保持原文档，追加段落并划词，检查不再发送且按钮撤下。另可用模拟服务分别挂起整页和单词响应，屏蔽后切回原文档，观察连接是否中断，解除后是否未经操作就重发。此项仅代表实验菜单的站点屏蔽。模型权限在扩展详情中关闭，观察等待及在途工作停止。单独授权后仍应零正文请求，主动重试才发送。
 4. 用同一路径、同一扩展 ID 从首版升级，验证自定义语言。升级后先试快捷键，若提示需要迁移或授权，观察完成前后均未发送正文，再主动触发。核对新请求的目标、模型和接收地址。
+5. 从 v0.2.0 原路径升级并重启，保留两份模型、独立划词模型、自定义语言、授权与外观。核对版本、扩展 ID 与新规则默认值，升级本身零翻译请求。分别在新文档先用整页和选区键，再用面板和按钮。点击译文链接，检查真实目标、原网站事件和恢复后的输入值。
 
 ## 测试能证明什么
 

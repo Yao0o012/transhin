@@ -26,12 +26,13 @@
 | [0003 文档持有任务](adr/0003-document-task.md) | 面板随时关闭，阅读和任务仍要继续 |
 | [0004 双语呈现](adr/0004-bilingual-rendering.md) | 在原文交互、准确对应、稳定排版与富文本之间取舍 |
 | [0005 配置修订号](adr/0005-profile-revisions.md) | 旧任务、凭据和跨标签页限制不能影响新账户 |
+| [0006 本地还原行内格式](adr/0006-local-inline-formats.md) | v0.3.0 扩展 0004 的纯文本呈现，区分格式降级和单段失败 |
 
 ADR 用递增编号和具体英文短名。若改变已有方案，新 ADR 说明旧方案、替换理由、影响和批准来源，更新索引和受影响的引用，让历史可从 Git 追溯。不要把后来推断的动机写成最初的用户决定。
 
 ## 版本规格
 
-v0.3.0 翻译质量见 [GitHub Issue #34](https://github.com/jnyer/transhin/issues/34)、[规格快照](specs/v0.3.0.md)和[版本衔接](ROADMAP.md#v030-的规格约定)。[23 个子任务与直接依赖](specs/v0.3.0-tickets.md)记录拆分时的 GitHub 关系。可按 [C01–C32 查找用户故事和具体任务](specs/v0.3.0-tickets.md#按验收场景查找任务)，各项尚待开发和验证。
+v0.3.0 翻译质量见 [GitHub Issue #34](https://github.com/jnyer/transhin/issues/34)、[规格快照](specs/v0.3.0.md)和[版本衔接](ROADMAP.md#v030-的规格约定)。[23 个子任务与直接依赖](specs/v0.3.0-tickets.md)记录拆分时的 GitHub 关系。可按 [C01–C32 查找用户故事和具体任务](specs/v0.3.0-tickets.md#按验收场景查找任务)，另见[候选版验收与 A、B 回归](acceptance-v0.3.0.md)，含安装、升级、原生入口、合成短文对照与未测范围。
 
 v0.2.0 日常阅读见 [GitHub Issue #16](https://github.com/jnyer/transhin/issues/16)、[规格快照](specs/v0.2.0.md)和 [17 个子任务与直接依赖](specs/v0.2.0-tickets.md)。可按 [B01–B25 查找对应任务](specs/v0.2.0-tickets.md#按验收场景查找任务)。
 

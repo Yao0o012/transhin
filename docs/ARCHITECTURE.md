@@ -1,6 +1,6 @@
 # 系统架构
 
-本文描述 v0.2.0 本地加载版。先读[术语表](../GLOSSARY.md)，划词、动态正文与调度细节见[翻译引擎](architecture/translation-engine.md)。本版实测范围见[验收记录](acceptance-v0.2.0.md)，后续规划见[路线图](../ROADMAP.md)。
+本文描述 v0.3.0 本地加载版。先读[术语表](../GLOSSARY.md)，划词、动态正文与调度细节见[翻译引擎](architecture/translation-engine.md)。本版实测范围见[验收记录](acceptance-v0.3.0.md)，后续规划见[路线图](../ROADMAP.md)。
 
 ## 一次翻译经过哪些地方
 
@@ -8,12 +8,12 @@
 flowchart LR
     O["独立设置页"] -->|"配置、模型列表、试译"| B["扩展后台"]
     C["Chrome 快捷键与右键菜单"] -->|"命令与来源标签页"| B
-    P["工具栏面板"] -->|"读取脱敏模型目录"| B
+    P["工具栏面板"] -->|"读取脱敏模型目录与规则摘要"| B
     P -->|"向当前文档发命令"| R["内容脚本、整页任务与划词浮窗"]
     R -->|"进度"| P
     R <-->|"提取正文，插入或移除译文"| D["主文档"]
-    R <-->|"模型引用、目标语言、段落或选区与结果"| B
-    B <-->|"凭据和默认项"| L["扩展本地存储"]
+    R <-->|"模型与规则引用、目标语言、段落或选区与结果"| B
+    B <-->|"凭据、默认项、提示词与术语表"| L["扩展本地存储"]
     B <-->|"按配置版本共享限制"| S["扩展会话存储"]
     B <-->|"直接发起模型请求"| M["用户指定的模型服务"]
 ```
@@ -23,7 +23,7 @@ flowchart LR
 | 入口 | 主要模块 | 接手时应知道的约束 |
 | --- | --- | --- |
 | [工具栏面板](../entrypoints/popup/main.tsx) | [页面选择](../ui/ReadingPanel.tsx)、[任务控制](../ui/TaskControls.tsx) | React 根据当前标签页建立文档连接。打开面板可以安装监听器，只有显式启动整页任务才扫描全文。面板关闭不销毁任务。 |
-| [独立设置页](../entrypoints/options/main.tsx) | [模型编辑器](../ui/Models.tsx)、[偏好](../ui/preferences.tsx) | 持久配置、获取列表与固定短句试译彼此独立。切换语言或外观不改变网页。 |
+| [独立设置页](../entrypoints/options/main.tsx) | [模型编辑器](../ui/Models.tsx)、[偏好](../ui/preferences.tsx)、[提示词](../ui/Prompts.tsx)、[用户术语表](../ui/Glossary.tsx) | 持久配置、获取列表与固定短句试译彼此独立。切换语言或外观不改变网页。 |
 | [内容脚本](../entrypoints/reader.ts) | [任务](../translation/task.ts)、[阅读单元](../translation/document.ts) | 当前文档持有页面选择、任务、队列和插入节点。重复注入用同一隔离环境中的标记避免重复注册。 |
 | [整页快捷键](../translation/commands.ts) | [文档连接](../translation/reader.ts)、[页面选择](../ui/ReadingPanel.tsx) | 自 v0.2.0 起，Chrome 命令使用触发时的活动标签页。已有任务直接恢复。新任务需有可确认的偏好、有效模型及服务访问权，缺失时通过面板引导修复，不重放。 |
 | [划词快捷键与右键菜单](../entrypoints/background.ts) | [文档连接](../translation/reader.ts)、[选区校验](../selection/reader.ts) | 通过临时访问连接触发时的顶层文档，按文章编号发送 `translate-selection`。菜单文字只用于核对选区是否改变，模型输入取自文档内通过检查的实际选区。 |
@@ -33,7 +33,7 @@ flowchart LR
 
 ## 消息与生命周期
 
-接口定义见 [translation/protocol.ts](../translation/protocol.ts) 和 [models/profile.ts](../models/profile.ts)。
+接口定义见 [translation/protocol.ts](../translation/protocol.ts) 和 [models/profile.ts](../models/profile.ts)。[文档连接](../translation/reader.ts)先按触发时的标签页 ID 重新向 Chrome 查询，确认仍是同一窗口的活动页、地址未变。这样新无痕窗口的首次命令也能在浏览器应用临时访问后再检查文档。注入前核对地址和文档开始时间，后续命令绑定顶层文档与文章，拒绝转交给新页面。
 
 | 通道 | 方向与用途 | 收到消息后 |
 | --- | --- | --- |
@@ -42,6 +42,8 @@ flowchart LR
 | `page.verify` | 顶层文档 → 后台 | 面板取得服务许可或整页快捷键发起任务后，后台核对原文档的网页访问、活动标签页、当前有效选择及服务许可。文档再次检查文章编号和临时选择，通过后才创建或替换任务。 |
 | `translate-selection` | 后台 → 顶层文档 | 按当前文章编号交给[划词入口](../selection/reader.ts)复核实时选区。网页小按钮从本地进入同一路径。菜单文本不作为模型输入。 |
 | `selection.settings` | 内容脚本 → 后台 | 返回本次划词的无密钥模型引用、目标语言、适用术语版本、界面语言和外观。短语与句段增加共用状态、风格和适用提示词引用。尚未迁移时提示打开扩展页。 |
+| `prompt.summary` | 面板或设置页 → 后台 | 读取默认提示词摘要，按需取得选择列表，不含正文。 |
+| `prompt.*`、`glossary.*` 的目录读写 | 设置页 → 后台 | 受信任的设置页管理全文。保存、删除或设置默认项时在锁内重读和核对版本。 |
 | `glossary.summary` | 面板或设置页 → 后台 | 返回适用目标语言的词条数和版本，包括所有语言的保留原文项。面板不读取词条正文。 |
 | `rules.changed`、`rules.check` | 后台 ↔ 已启用的主文档 | 存储变化后只通知文档复核。当前任务和在途划词各自提交原有目标、术语版本和适用提示词引用，后台只返回是否仍有效。 |
 | `progress:<articleId>` | 面板 ↔ 当前文章，面板存活期间的连接 | 重开面板时立即发布现有任务进度。反向传递 `pause`、`resume`、`cancel`。换文章时断开旧连接，仍打开的面板重新读取状态。 |
@@ -60,24 +62,28 @@ flowchart LR
 | `chrome.storage.local` 的 `models` | 持久模型目录，含配置 ID、名称、供应商、基础地址、密钥、模型 ID、修订号与可选默认 ID | 读取前设为 `TRUSTED_CONTEXTS`。用名为 `catalog` 的 Web Lock 串行保存、删除、设默认。读回目录剔除密钥，只给出 `hasKey`。 |
 | `chrome.storage.local` 的 `interfaceLanguage`、`theme`、`target`（v0.2.0） | 偏好跨重启保留。首版在扩展页面 `localStorage` 保存这三项 | [面板或设置页](../ui/preferences.tsx)首次读取时通过 `preferences` Web Lock 串行迁移，后续只写改动的字段。页面监听存储和浏览器语言变化。后台通过 [loadPreferences](../preferences.ts) 读取同一份偏好，未确认旧值时应提示先打开扩展页。 |
 | `chrome.storage.local` 的 `selectionProfileId`（v0.2.0） | 「高级设置 → 划词模型」指定的配置标识。空字符串或升级前尚无此项时与整页共用 | [面板与设置](../ui/SelectionSummary.tsx)和[后台](../selection/settings.ts)共用[选择规则](../preferences.ts)。先确定配置标识，再查找账户。显式引用已删除的配置时保留失效状态，等用户重选。 |
+| `chrome.storage.local` 的 `defaultStyle` | 风格标识及偏好修订号，缺省为通用翻译 | [风格选择](../translation/styles.ts)与其他偏好共用 `preferences` 锁。修订号防止并发覆盖。已启动的翻译固定风格，改选只影响下一次操作。 |
+| `chrome.storage.local` 的 `promptCatalog`、`glossary`、`glossaryRevisions` | 提示词和默认引用、术语表、各语言和通用范围的修订计数 | 分别在受信任上下文读写，缺省无提示词、无词条。模型、提示词和词条的修订彼此独立。 |
 | `chrome.storage.session` | [调用限制](../models/availability.ts)按 `restriction:<id>:<revision>` 保存，跨同一会话内的标签页共享 | 硬停止和限流截止时间可同时存在。对应锁保护限制合并。 |
 | 当前文档内存及网页 | 页面临时配置、整页任务、选区、所在句、占位内容、失败提示与译文 | 取消释放整页去重数据，保留已显示译文。恢复还会关闭划词并清除生成物，保留文档的临时选择。新文档重新初始化，无跨任务译文缓存或翻译历史。 |
 
 首个模型配置成为默认。删除默认项后不自动选另一付费服务。仅改名称保留修订号，供应商、模型 ID、规范化地址或密钥变化时增加修订号。旧任务后续请求遇到引用不匹配会停止，读者可以确认重译。旧响应只能更新旧版本的限制。见[修复对照](reviews/v0.1.0.md#修复对照)。
 
-### v0.3.0 开发版的整页提示词
+### 提示词与入口
 
 [设置页](../ui/Prompts.tsx)通过 `prompt.read`、`prompt.save`、`prompt.default` 和 `prompt.delete` 管理本机目录。[后台](../prompts/service.ts)核对扩展 ID、页面与主框架，在 `prompts` 锁内更新受信任的 `chrome.storage.local.promptCatalog`。记录的 `version` 用于核对编辑版本，`revision` 仅在正文变化时递增。删除默认记录与清除默认引用同时写入。
 
 [面板](../ui/ReadingPanel.tsx)通过 `prompt.summary` 读取默认项的名称、标识和正文修订号。选择器用 `includeChoices: true` 同时获取各选项的这三个字段。面板与整页快捷键共用 [pageRules](../translation/protocol.ts) 逐字段解析。未指定的字段跟随全局，`promptId` 为 `null` 时停用，为字符串时按标识查找，找不到则引导重选。恢复原文和同文档换文章保留临时选择，确认重译才替换当前任务。
 
-整页任务只收到启用项的标识与正文修订号。派发时后台按这两个字段查找原正文，无法核对时停止派发。启用时只将该正文作为用户消息中的 `prompt` 字段传给模型，固定系统指令限定它只用于调整表达。
+整页任务只收到启用项的标识与正文修订号。派发时后台按这两个字段查找原正文，无法核对时停止派发。启用时只将该正文作为用户消息中的 `prompt` 字段传给模型，固定系统指令限定它只用于调整表达。划词直译只有在与整页共用模型时才使用提示词。指定划词模型后，即使选中同一份配置也不附带提示词。单词释义、模型列表和试译均不带这些写作要求。
 
-### v0.3.0 术语版本
+### 术语版本与规则变更
 
 [术语服务](../glossary/service.ts)在 `glossary` 锁内一次写入词条和 `glossaryRevisions`。每个目标语言及所有语言通用项分别计数。词条变更目标时同时更新原、新适用范围。即使最后一条也被删除，仍保留对应计数，避免旧操作重新生效。[后台](../translation/rules.ts)按持久化版本核对，不依赖常驻内存。
 
-### v0.3.0 多页编辑
+[派发流程](../translation/service.ts)加载规则时核对版本，重新检查网页访问后再次核对活动页、模型和规则，再查账户限制与服务权限。查词和选区直译还会复核当前选择。收到响应后重新核对文档访问及规则。保存新规则会通知已启用的文档，适用版本变化会停止依赖旧值的请求、退避和重试，暂停或等待中的任务也要检查。保留已显示译文，须由读者重新发起。
+
+### 多页编辑
 
 [用户术语表](../ui/Glossary.tsx)和[提示词](../ui/Prompts.tsx)在首次读取前开始监听对应的本地存储项。保存后由存储事件更新各页列表，避免较迟返回的旧目录覆盖新列表。每个编辑页单独保留草稿和打开记录时的版本。后台分别在 [glossary](../glossary/service.ts) 和 [prompts](../prompts/service.ts) 锁内重读最新记录，核对标识、版本和重复项，再写回。冲突和写入失败均保留输入。将过期草稿转为新建时只移除旧引用，再次保存才会写入。
 
@@ -94,6 +100,8 @@ flowchart LR
 
 | 需求或故障 | 先查 | 回归方向 |
 | --- | --- | --- |
+| 规则的生效范围或版本异常 | `translation/protocol.ts`、`translation/rules.ts`、`selection/settings.ts` | C01–C07、C13、C14，区分任务快照和当前选择 |
+| 同文错位、术语或格式异常 | `translation/context.ts`、`glossary/protect.ts`、`translation/formats.ts`、`translation/outputs.ts` | C08–C12、C15–C30，核对实发分组、逐项校验及恢复 |
 | 增加模型、列表格式变化 | `models/providers.ts`、`models/transport.ts`、`ui/Models.tsx` | A02–A04，验证地址、鉴权、手填和权限拒绝 |
 | 选区、释义或复制异常 | `selection/range.ts`、`word.ts`、`format.ts`、`view.ts` | B01–B12，比对上下文范围、浮窗失效和真实剪贴板 |
 | 调序、等待或重绘不符 | `translation/viewport.ts`、`stability.ts`、`task.ts` | B13–B23，比对发送顺序、版本计数、去重和恢复 |
