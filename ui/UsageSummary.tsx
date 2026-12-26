@@ -9,9 +9,11 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
   const [usage, setUsage] = useState<Usage | null>();
   useEffect(() => {
     let version = 0;
+    const current = panel ? chrome.windows.getCurrent().catch(() => undefined) : undefined;
     async function refresh() {
       const read = ++version;
-      const value = await chrome.runtime.sendMessage({ type: 'usage.read', address }).catch(() => null);
+      const windowId = (await current)?.id;
+      const value = await chrome.runtime.sendMessage({ type: 'usage.read', address, windowId }).catch(() => null);
       if (version === read) setUsage(value ?? null);
     }
     function changed(changes: Record<string, chrome.storage.StorageChange>) {
@@ -25,7 +27,7 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
       version++;
       chrome.storage.onChanged.removeListener(changed);
     };
-  }, [address]);
+  }, [address, panel]);
 
   function source(count?: number) {
     return count ? t(` (${count} estimated)`, `（含估算 ${count}）`) : '';

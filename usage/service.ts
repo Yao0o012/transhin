@@ -158,15 +158,17 @@ export async function reserveUsage(
   });
 }
 
-export async function readUsage(sender: chrome.runtime.MessageSender, address?: DocumentAddress) {
+export async function readUsage(sender: chrome.runtime.MessageSender, address?: DocumentAddress, windowId?: number) {
   const view = extensionPage(sender);
   if (!view) return;
   if (view === 'options' || !address) {
     const incognito = sender.tab?.incognito ?? (await chrome.windows.getLastFocused()).incognito;
     return navigator.locks.request('usage', async () => snapshot(incognito, await reservations()));
   }
-  // Every browser window has an active tab. A popup is bound to the focused one.
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  // The trusted popup reads its own Chrome window. The last focused
+  // window may belong to a different article or browsing mode.
+  if (sender.tab || windowId === undefined || !Number.isSafeInteger(windowId) || windowId < 0) return;
+  const [tab] = await chrome.tabs.query({ active: true, windowId });
   if (!tab || tab.id !== address.tabId) return;
   const active = await send(address, { type: 'status' });
   const article = active && { ...address, articleId: active.articleId };

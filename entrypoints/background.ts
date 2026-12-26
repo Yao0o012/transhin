@@ -86,7 +86,7 @@ export default defineBackground(() => {
       return true;
     }
     if (message?.type === 'usage.read') {
-      readUsage(sender, message.address).then(reply, () => reply(null));
+      readUsage(sender, message.address, message.windowId).then(reply, () => reply(null));
       return true;
     }
     if (message?.type === 'batch.limits' && isReader(sender)) {
