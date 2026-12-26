@@ -1,6 +1,6 @@
 import { withTranslationSlot } from '../models/concurrency';
 import { openPageCache } from '../cache/service';
-import { reportPageUsage } from '../usage/service';
+import { reportPageUsage, reservePageUsage } from '../usage/service';
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
@@ -191,8 +191,10 @@ async function translate(
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
     }
-    const report = lookup?.report ?? await reportPageUsage(address, sender.tab.incognito);
-    return chat(profile, messages, { signal, beforeSend, report }).catch(async error => {
+    const settlement = lookup ? undefined : await reservePageUsage(address, sender.tab.incognito, messages);
+    if (settlement && 'limit' in settlement) return settlement;
+    const report = lookup?.report ?? settlement;
+    return chat(profile, messages, { signal, beforeSend, report }).finally(() => settlement?.()).catch(async error => {
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
     });

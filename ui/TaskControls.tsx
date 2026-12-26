@@ -47,7 +47,7 @@ export function TaskControls({ page: { tabId, documentId }, articleId, onArticle
   </section>;
 }
 
-function Progress({ phase, waiting, stabilizing, issue, total, completed, failed, skipped, pending }: TaskProgress) {
+function Progress({ phase, waiting, stabilizing, issue, limit, total, completed, failed, skipped, pending }: TaskProgress) {
   const { t } = usePreferences();
   const settling = t('Waiting for text to settle', '等待正文稳定');
   const title = {
@@ -73,6 +73,15 @@ function Progress({ phase, waiting, stabilizing, issue, total, completed, failed
       <span className="text-xs text-muted">{processed} / {total}</span>
     </div>
     {stabilizing && (pending > 0 || phase === 'paused') && <p className="text-xs text-muted">{settling}</p>}
+    {phase === 'paused' && limit && <p role="alert" className="rounded-lg bg-tint px-3 py-2 text-xs leading-relaxed">
+      {limit.page && limit.today ? t('Page and daily limits paused translation.', '已因单页和每日额度不足暂停。')
+        : limit.page ? t('Page limit paused translation.', '已因单页额度不足暂停。')
+        : t('Daily limit paused translation.', '已因每日额度不足暂停。')}
+      {' '}{t(`Next request needs ${limit.required} tokens (estimate at pause). Resume to check again.`,
+        `暂停时预计下次请求需要 ${limit.required} Token。点击「继续」重新核对。`)}
+      {' '}<a className="font-semibold text-accent underline" href={chrome.runtime.getURL('options.html#usage')}
+        target="_blank" rel="noreferrer">{t('Adjust token limits', '调整额度')}</a>
+    </p>}
     {issue && <p role="alert" className="rounded-lg bg-tint px-3 py-2 text-xs leading-relaxed wrap-anywhere">
       <strong>{issue.model.modelId}</strong> · {advice[issue.code]} {['auth', 'quota'].includes(issue.code) && t('Test again in Settings.', '请在设置中重新试译。')}
     </p>}

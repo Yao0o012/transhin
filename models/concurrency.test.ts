@@ -23,7 +23,9 @@ function sampleService(baseUrl: string) {
     storage: {
       local: {
         setAccessLevel: async () => {},
-        get: async (key: string) => ({ [key]: data[key] }),
+        get: async (key: string | Record<string, unknown>) => typeof key === 'string'
+          ? { [key]: data[key] }
+          : Object.fromEntries(Object.entries(key).map(([name, value]) => [name, data[name] ?? value])),
         set: async (values: Record<string, unknown>) => { Object.assign(data, values); },
       },
       session: { get: async () => ({}) },
