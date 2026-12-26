@@ -438,23 +438,32 @@ for (const delay of [0, 30]) {
   });
 }
 
-test('C30 · replacing a translated emphasis with an identical existing site label preserves its identity', async ({ extension }) => {
-  const { article, panel, sent } = await discussion(extension,
-    `<meta charset="utf-8">${comment('private-note')}<nav><em>补丁</em></nav>`);
-  await expect(panel.getByText('1 completed')).toBeVisible();
-  const label = await article.locator('nav em').elementHandle();
-  await label.evaluate(node => {
-    node.addEventListener('click', () => { document.title = 'Still live'; });
-    document.querySelector('span em')!.replaceWith(node);
+for (const cancelled of [false, true]) {
+  test(`C30 · replacing a translated emphasis in a ${cancelled ? 'copy after cancellation' : 'live result'} preserves site identity`, async ({ extension }) => {
+    const { article, panel, sent } = await discussion(extension,
+      `<meta charset="utf-8">${comment('private-note')}<nav><em>补丁</em></nav>`);
+    await expect(panel.getByText('1 completed')).toBeVisible();
+    const label = await article.locator('nav em').elementHandle();
+    if (cancelled) {
+      await panel.getByRole('button', { name: 'Cancel' }).click();
+      await expect(panel.getByRole('heading', { name: 'Cancelled' })).toBeVisible();
+    }
+    await label.evaluate((node, cancelled) => {
+      node.addEventListener('click', () => { document.title = 'Still live'; });
+      const original = document.querySelector('p span')!;
+      const destination = cancelled ? original.cloneNode(true) as HTMLElement : original;
+      destination.querySelector('em')!.replaceWith(node);
+      if (cancelled) document.querySelector('p')!.append(destination);
+    }, cancelled);
+    await article.waitForTimeout(250);
+    expect(await label.evaluate(node => node.isConnected)).toBe(true);
+    await panel.getByRole('button', { name: 'Restore original' }).click();
+    await panel.close();
+    await expect(article.locator('p span')).toHaveCount(0);
+    expect(await label.evaluate(node => node.isConnected)).toBe(true);
+    await label.click();
+    await expect(article).toHaveTitle('Still live');
+    await expect(article.locator('p')).toHaveText(source + '补丁');
+    expect(sent).toEqual([[source]]);
   });
-  await article.waitForTimeout(250);
-  expect(await label.evaluate(node => node.isConnected)).toBe(true);
-  await panel.getByRole('button', { name: 'Restore original' }).click();
-  await panel.close();
-  await expect(article.locator('p span')).toHaveCount(0);
-  expect(await label.evaluate(node => node.isConnected)).toBe(true);
-  await label.click();
-  await expect(article).toHaveTitle('Still live');
-  await expect(article.locator('p')).toHaveText(source + '补丁');
-  expect(sent).toEqual([[source]]);
-});
+}

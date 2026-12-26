@@ -495,7 +495,9 @@ export class ReadingTask {
   }
 
   cancel() {
+    if (this.controller.signal.aborted) return;
     this.release();
+    this.generated.rememberSiteNodes();
     this.publish();
   }
 

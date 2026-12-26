@@ -148,6 +148,20 @@ export class PageOutputs {
     this.hints.delete(unit);
   }
 
+  rememberSiteNodes() {
+    if (!this.signatures.size) return;
+    // After cancellation we no longer observe moves into later copies.
+    // Weak identities preserve existing site nodes without retaining their
+    // content or keeping detached subtrees alive.
+    const walker = document.createTreeWalker(document, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: node => node instanceof HTMLElement && node.matches(this.selector)
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    });
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!fragments.has(node)) this.movedBySite.add(node);
+    }
+  }
+
   clearHints() {
     for (const unit of this.hints.keys()) this.removeHint(unit);
   }
