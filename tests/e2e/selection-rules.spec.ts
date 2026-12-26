@@ -45,6 +45,13 @@ async function copyResult(extension: Extension, article: Page, text: string) {
 
 test('C03/C14 · only a shared phrase lookup sends the effective prompt even on the same host', async ({ extension }) => {
   const { article, settings } = await setup(extension, '<p>PRIVATE_BEFORE <span>It may change.</span></p>');
+  // Inspect all three outgoing requests, including the return to shared mode.
+  await settings.bringToFront();
+  await settings.getByRole('link', { name: 'Usage and performance' }).click();
+  const cache = settings.getByRole('checkbox', { name: 'Local translation cache' });
+  await cache.uncheck();
+  await expect(cache).toBeEnabled();
+  await expect(cache).not.toBeChecked();
   const sent: Request[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
     sent.push(request.clone());

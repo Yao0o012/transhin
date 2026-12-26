@@ -64,8 +64,8 @@ export async function openPageCache(url: string, input: TranslationRequest) {
   };
 }
 
-// Bind a stored meaning to the new operation. The normal selection parser
-// checks it again and assembles the display with the current local term.
+// Bind the whole result to the new operation. The selection parser validates
+// it again and restores this selection's local terms and paragraph positions.
 export async function openSelectionCache(
   url: string, input: SelectionRequest, parse: (value: string) => TranslationReply,
 ) {

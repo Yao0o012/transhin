@@ -20,12 +20,16 @@ export async function pageCacheKey(url: string, input: TranslationRequest, index
 }
 
 export async function selectionCacheKey(url: string, input: SelectionRequest) {
-  const { model, target, glossaryRevision, operation } = input;
-  if (operation.mode !== 'word') return;
+  const { model, target, glossaryRevision, operation, rules } = input;
+  const fields = [
+    'cache:1', operation.mode === 'word' ? 'word:1' : 'direct:1', new URL(url).origin, 'auto', target,
+    model.id, model.revision, model.provider, model.baseUrl, model.modelId, glossaryRevision, operation.text,
+  ];
+  if (operation.mode === 'word') return digest([...fields, operation.wholeWord, operation.sentence, operation.offset]);
+  if (!rules || (operation.text.match(codeMarkers) && !operation.literalDigest)) return;
+  const prompt = rules.shared ? rules.prompt : undefined;
   return digest([
-    'cache:1', 'word:1', new URL(url).origin, 'auto', target,
-    model.id, model.revision, model.provider, model.baseUrl, model.modelId, glossaryRevision,
-    operation.text, operation.wholeWord, operation.sentence, operation.offset,
+    ...fields, operation.literalDigest, !!operation.cutStart, !!operation.cutEnd, rules.shared, rules.style, prompt?.id, prompt?.revision,
   ]);
 }
 

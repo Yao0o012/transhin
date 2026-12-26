@@ -5,6 +5,7 @@ import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
 import { send } from './reader';
+import { loadPreferences } from '../preferences';
 import { resolveSelection } from '../selection/settings';
 import { prepareDirect, sameLookup, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
 import { BlockedRequest, checkAvailability, recordFailure, restriction } from '../models/availability';
@@ -125,15 +126,15 @@ async function translate(
       throw new Error('Cannot access page');
     }
   }
+  const address = { tabId, documentId: sender.documentId };
+  async function currentLookup(request: SelectionRequest) {
+    const page = await send(address, { type: 'status' });
+    const current = page && await resolveSelection(page.choice, request.operation.mode === 'translation');
+    return sameLookup(request, current?.selection);
+  }
   async function checkDispatch(): Promise<TranslationReply | { tab: chrome.tabs.Tab }> {
     await checkPage();
-    if ('operation' in input) {
-      // A lookup follows current choices until dispatch. Page tasks keep
-      // their original choices, including retries and newly added text.
-      const page = await send({ tabId, documentId: sender.documentId }, { type: 'status' });
-      const current = page && await resolveSelection(page.choice, input.operation.mode === 'translation');
-      if (!sameLookup(input, current?.selection)) return { error: 'changed' };
-    }
+    if ('operation' in input && !await currentLookup(input)) return { error: 'changed' };
     // The document may have been busy while the user replaced credentials
     // or the service imposed a cooldown. Never substitute fresh credentials.
     const [tab, saved, valid] = await Promise.all([chrome.tabs.get(tabId), loadModels(), currentRules(refs)]);
@@ -145,7 +146,6 @@ async function translate(
   const checked = await checkDispatch();
   if (!('tab' in checked)) return checked;
   const { tab } = checked;
-  const address = { tabId, documentId: sender.documentId };
   const lookup = 'operation' in input
     ? { id: input.operation.id, report: await reportPageUsage(address, sender.tab.incognito) }
     : undefined;
@@ -173,9 +173,10 @@ async function translate(
   }
   const canCache = tab.incognito === false && sender.tab.incognito === false
     && await chrome.permissions.contains(accessFor(profile.baseUrl));
-  const selectionCache = canCache && 'operation' in input && input.operation.mode === 'word'
+  const selectionCache = canCache && 'operation' in input
     ? await openSelectionCache(sender.url!, input, parse).catch(() => undefined) : undefined;
-  if (selectionCache?.hit) {
+  if (selectionCache?.hit && 'operation' in input) {
+    if (!await currentLookup(input)) return { error: 'changed' };
     const error = await deliveryError();
     if (error) return { error };
     await beforeSend();
@@ -227,6 +228,12 @@ async function translate(
     await value.settlement;
     if (!signal.aborted) waiting(false);
     return { withdrawn: true };
+  }
+  // A new page target does not replace an in-flight selection. Changing
+  // the selection account itself does, even for the same explicit profile.
+  if ('operation' in input && input.rules) {
+    const expected = input.rules.shared ? '' : model.id;
+    if ((await loadPreferences())?.selectionProfileId !== expected) return { error: 'changed' };
   }
   const error = await deliveryError();
   if (error) return { error };
