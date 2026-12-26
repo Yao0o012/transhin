@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { PromptDefaults } from '../prompts/catalog';
+import type { PromptChoices } from '../prompts/catalog';
 
-export function useDefaultPrompt() {
-  const [defaults, setDefaults] = useState<PromptDefaults | null>();
+export function usePromptChoices() {
+  const [choices, setChoices] = useState<PromptChoices | null>();
   useEffect(() => {
     let version = 0;
     async function refresh() {
       const read = ++version;
-      const summary = await chrome.runtime.sendMessage({ type: 'prompt.summary' }).catch(() => null);
-      if (read === version) setDefaults(summary ?? null);
+      const summary = await chrome.runtime.sendMessage({ type: 'prompt.summary', includeChoices: true }).catch(() => null);
+      if (read === version) setChoices(summary ?? null);
     }
     function changed(changes: Record<string, chrome.storage.StorageChange>) {
       if (changes.promptCatalog) void refresh();
@@ -17,5 +17,5 @@ export function useDefaultPrompt() {
     void refresh();
     return () => chrome.storage.local.onChanged.removeListener(changed);
   }, []);
-  return defaults;
+  return choices;
 }

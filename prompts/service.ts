@@ -1,4 +1,4 @@
-import { duplicateName, samePrompt, type PromptCatalog, type PromptDefaults, type PromptRef, type PromptRequest } from './catalog';
+import { duplicateName, samePrompt, type PromptCatalog, type PromptChoices, type PromptRef, type PromptRequest } from './catalog';
 
 async function loadPrompts() {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
@@ -6,13 +6,12 @@ async function loadPrompts() {
   return promptCatalog ?? { prompts: [] };
 }
 
-export async function loadDefaultPrompt(): Promise<PromptDefaults> {
+export async function loadPromptChoices(): Promise<PromptChoices> {
   const { prompts, defaultId } = await loadPrompts();
-  if (defaultId === undefined) return {};
-  const prompt = prompts.find(item => item.id === defaultId);
-  if (!prompt) throw new Error('Missing default prompt');
-  const { id, name, revision } = prompt;
-  return { prompt: { id, name, revision } };
+  const choices = prompts.map(({ id, name, revision }) => ({ id, name, revision }));
+  const prompt = choices.find(item => item.id === defaultId);
+  if (defaultId !== undefined && !prompt) throw new Error('Missing default prompt');
+  return { prompt, choices };
 }
 
 export async function promptBody(ref: PromptRef) {
@@ -20,10 +19,13 @@ export async function promptBody(ref: PromptRef) {
   return prompts.find(prompt => samePrompt(prompt, ref))?.body;
 }
 
-export async function handlePrompts(message: PromptRequest | { type: 'prompt.summary' }, sender: chrome.runtime.MessageSender) {
+export async function handlePrompts(message: PromptRequest | { type: 'prompt.summary'; includeChoices?: boolean }, sender: chrome.runtime.MessageSender) {
   if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0) return;
   const page = sender.url?.split(/[?#]/)[0];
-  if (page === chrome.runtime.getURL('popup.html') && message.type === 'prompt.summary') return loadDefaultPrompt();
+  if (page === chrome.runtime.getURL('popup.html') && message.type === 'prompt.summary') {
+    const summary = await loadPromptChoices();
+    return message.includeChoices === true ? summary : { prompt: summary.prompt };
+  }
   if (page !== chrome.runtime.getURL('options.html')) return;
   if (message.type === 'prompt.read') return loadPrompts();
   if (message.type !== 'prompt.save' && message.type !== 'prompt.delete' && message.type !== 'prompt.default') return;
