@@ -67,10 +67,10 @@ export async function chat(
 ): Promise<string> {
   const body = JSON.stringify({ model: profile.modelId, stream: false, messages });
   const data = await request(profile, profile.baseUrl + '/chat/completions', body, dispatch);
-  const choice = data?.choices?.[0];
+  const choice = Array.isArray(data?.choices) ? data.choices[0] : undefined;
   const value = choice?.message?.content;
   if (typeof value !== 'string' || !value.trim() || (profile.apiKey && value.includes(profile.apiKey))
-    || (choice.finish_reason && choice.finish_reason !== 'stop')) {
+    || (choice.finish_reason !== undefined && choice.finish_reason !== 'stop')) {
     throw new ModelError('invalid');
   }
   return value.trim();
