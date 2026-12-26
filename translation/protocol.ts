@@ -77,6 +77,7 @@ export type TaskProgress = {
   phase: 'running' | 'paused' | 'cancelled';
   limit?: LimitBlock;
   waiting: boolean;
+  waitingForSettlement: boolean;
   stabilizing: boolean;
   issue?: { code: 'auth' | 'quota' | 'permission' | 'changed' | 'rules'; model: ModelRef };
   total: number;

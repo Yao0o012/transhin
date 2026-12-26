@@ -184,7 +184,7 @@ async function translate(
     }
   }
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const value = await withTranslationSlot<string | TranslationReply>(profile, async queued => {
+  const value = await withTranslationSlot<string | TranslationReply | { settlement: Promise<void> }>(profile, async queued => {
     if (queued) {
       const current = await checkDispatch();
       if (!('tab' in current)) return current;
@@ -199,7 +199,7 @@ async function translate(
     return withUsage(address, sender.tab.incognito, messages, allocation => {
       sentDay = allocation.day;
       return chat(profile, messages, { signal, beforeSend: confirm, ...allocation });
-    }).catch(async error => {
+    }, lookup ? undefined : signal).catch(async error => {
       if (error instanceof BlockedRequest && error.retryAt) return { waitUntil: error.retryAt };
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
@@ -210,7 +210,15 @@ async function translate(
     documentId: sender.documentId,
     prefetch: !('operation' in input) && !input.manual,
   });
-  if (typeof value !== 'string') return value;
+  if (typeof value !== 'string') {
+    if (!('settlement' in value)) return value;
+    // Give back the network slot before waiting. The document will choose
+    // a fresh batch after settlement, without charging a retry.
+    waiting(true);
+    await value.settlement;
+    if (!signal.aborted) waiting(false);
+    return { withdrawn: true };
+  }
   const error = await deliveryError();
   if (error) return { error };
   const reply = parse(value);
