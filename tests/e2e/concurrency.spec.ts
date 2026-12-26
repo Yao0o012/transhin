@@ -383,10 +383,10 @@ test('D22 · reducing three cloud slots to one drains existing calls, raising to
   calls[3]!.finish(completion('第四'));
   await expect(windows[3]!.getByText('第四')).toBeVisible();
   await expect.poll(() => calls.length).toBe(5);
-  for (const i of [4, 0]) {
-    calls[i]!.finish(completion('完成'));
-    await expect(windows[i]!.getByText('完成')).toBeVisible();
-  }
+  await windows[4]!.close();
+  await expect.poll(() => closed).toEqual([2, 1, 3, 4]);
+  calls[0]!.finish(completion('完成'));
+  await expect(settings.getByText('完成')).toBeVisible();
   expect(closed).toEqual([2, 1, 3, 4, 0]);
   expect(model.peak).toBe(3);
 });
@@ -435,4 +435,71 @@ test('D21/D22 · selections, manual retries and samples alternate with two long 
   await expect(second.locator('p').last()).toHaveText('Second ending.译Second ending.');
   expect(model.peak).toBe(1);
   expect(closed).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
+test('D22 · raising the local limit fills an active article immediately and respects a later pause', async ({ extension }) => {
+  const model = await heldModel(extension, local);
+  const { calls, settings, closed } = model;
+  const article = await startPage(extension, settings, ['Alpha.', 'Beta.', 'Gamma.', 'Delta.']);
+  await expect.poll(() => calls.length).toBe(1);
+  await settings.getByRole('link', { name: 'Usage and performance' }).click();
+  await setConcurrency(settings, 'Local', 2);
+  await expect.poll(() => calls.length).toBe(2);
+  expect(closed).toEqual([]);
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Pause' }).click();
+  await expect(panel.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await panel.close();
+  await setConcurrency(settings, 'Local', 3);
+  async function finish(index: number, source: string) {
+    const { id, text } = singleParagraph((await translationRequest(calls[index]!.request)).paragraphs);
+    expect(text).toBe(source);
+    calls[index]!.finish(translated([{ id, text: '译' + text }]));
+    await expect(article.locator('p').nth(index)).toHaveText(text + '译' + text);
+  }
+  await finish(1, 'Beta.');
+  await finish(0, 'Alpha.');
+  expect(calls).toHaveLength(2);
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await reopened.getByRole('button', { name: 'Resume' }).click();
+  await expect.poll(() => calls.length).toBe(4);
+  await finish(2, 'Gamma.');
+  await finish(3, 'Delta.');
+  await expect(reopened.getByText('4 completed')).toBeVisible();
+  expect(model.peak).toBe(2);
+});
+
+test('D22 · changing a waiting selection and cancelling a queued article discard both before local capacity grows', async ({ extension }) => {
+  const model = await heldModel(extension, local);
+  const { settings, closed, calls } = model;
+  await testSample(settings);
+  await expect.poll(() => calls.length).toBe(1);
+  const article = await startPage(extension, settings, 'Choose <span>another</span> sentence.');
+  await article.locator('p').selectText();
+  await selectionButton(article).click();
+  await expect(waiting(article)).toBeVisible();
+  await article.locator('span').first().selectText();
+  await expect(waiting(article)).toHaveCount(0);
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByText('1 cancelled')).toBeVisible();
+  await panel.close();
+  await article.locator('span').first().selectText();
+  await selectionButton(article).click();
+  await expect(waiting(article)).toBeVisible();
+  const editor = await newWindow(settings, settings.url() + '#usage');
+  await setConcurrency(editor, 'Local', 2);
+  await expect.poll(() => calls.length).toBe(2);
+  const lookup = await selectionRequest(calls[1]!.request);
+  expect(lookup.text).toBe('another');
+  calls[1]!.finish(selectionResult(lookup, '另一'));
+  await expect(article.getByRole('dialog')).toContainText('另一');
+  calls[0]!.finish(completion('早安'));
+  await expect(settings.getByText('早安')).toBeVisible();
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByText('1 cancelled')).toBeVisible();
+  expect(closed).toEqual([1, 0]);
+  expect(model.peak).toBe(2);
+  expect(calls).toHaveLength(2);
 });

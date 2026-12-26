@@ -39,14 +39,18 @@ function dispatch(pool: Pool) {
 }
 
 export function updateConcurrency(changes: Record<string, chrome.storage.StorageChange>) {
-  if (!changes.cloudConcurrency && !changes.localConcurrency) return;
+  if (!changes.cloudConcurrency && !changes.localConcurrency) return false;
   revision++;
+  let raised = false;
   for (const pool of pools.values()) {
     const change = changes[pool.kind + 'Concurrency'];
     if (!change) continue;
-    pool.limit = validConcurrency(change.newValue) ? change.newValue : defaultConcurrency[pool.kind];
+    const limit = validConcurrency(change.newValue) ? change.newValue : defaultConcurrency[pool.kind];
+    if (limit > pool.limit) raised = true;
+    pool.limit = limit;
     dispatch(pool);
   }
+  return raised;
 }
 
 export type SlotOptions = {
