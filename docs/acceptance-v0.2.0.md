@@ -1,6 +1,6 @@
 # Transhin v0.2.0 本地加载验收
 
-2026-12-26 · [#16 规格与清单](specs/v0.2.0.md) · [#33 交付任务](https://github.com/jnyer/transhin/issues/33) · [复测指南](TESTING.md)
+2026-12-26 · [#16 规格与清单](specs/v0.2.0.md) · [#33 交付任务](https://github.com/jnyer/transhin/issues/33) · [审查与修复记录](reviews/v0.2.0.md) · [复测指南](TESTING.md)
 
 > **请以[审查修复后复测](#审查修复后复测)核对当前本地加载包。** 下文至「数据检查与未执行项」保留初次验收的环境、结果和已知缺口。
 

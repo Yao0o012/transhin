@@ -31,7 +31,11 @@ ADR 用递增编号和具体英文短名。若改变已有方案，新 ADR 说�
 
 ## 版本规格
 
-v0.2.0 日常阅读见 [GitHub Issue #16](https://github.com/jnyer/transhin/issues/16)、[规格快照](specs/v0.2.0.md)和 [17 个子任务与直接依赖](specs/v0.2.0-tickets.md)。可按 [B01–B25 查找对应任务](specs/v0.2.0-tickets.md#按验收场景查找任务)。[初次验收](acceptance-v0.2.0.md)按 B01–B25 和 A01–A13 记录观察结果。[审查修复后复测](acceptance-v0.2.0.md#审查修复后复测)另列修复提交、实测包校验值、站点屏蔽和剩余验证缺口。
+v0.2.0 日常阅读见 [GitHub Issue #16](https://github.com/jnyer/transhin/issues/16)、[规格快照](specs/v0.2.0.md)和 [17 个子任务与直接依赖](specs/v0.2.0-tickets.md)。可按 [B01–B25 查找对应任务](specs/v0.2.0-tickets.md#按验收场景查找任务)。
+
+- [初次验收](acceptance-v0.2.0.md)按 B01–B25 和 A01–A13 记录观察结果。
+- [代码审查与修复](reviews/v0.2.0.md)保留两份原始报告，并按原编号追溯两轮修复与独立复测。
+- [审查修复后复测](acceptance-v0.2.0.md#审查修复后复测)列出受测提交、实测包校验值、站点屏蔽和剩余验证缺口。
 
 ## 首版追溯
 
