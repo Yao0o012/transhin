@@ -1,7 +1,8 @@
+import type { BatchLimits } from './batch';
 import { maxAutomaticRetries } from '../models/failure';
 import { request, retryDeadline, wait } from './client';
 import { updateLinks } from './formats';
-import { readingGroup } from './context';
+import { groupKey, readingBatch, readingGroup } from './context';
 import { restoreCode } from './code';
 import { inputKey, isCurrent, prepareLayout, render, type ReadingUnit } from './document';
 import { positionOf, samePosition, watchReading } from './stability';
@@ -12,7 +13,7 @@ import type { InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from '
 
 type Work = {
   retries: number;
-  retrySlot?: { request: number; key: string; index: number };
+  retrySlot?: { request: number; offset: number; key: string; index: number };
   accepted?: boolean;
   filtered?: boolean;
   translation?: Paragraph;
@@ -163,6 +164,10 @@ export class ReadingTask {
           this.publish();
           continue;
         }
+        // A settings edit affects the next selection, including in an active task.
+        const limits = await chrome.runtime.sendMessage<unknown, BatchLimits | null>({ type: 'batch.limits' })
+          .catch(() => null) ?? { batchParagraphs: 1, batchCodePoints: 1 };
+        if (!this.canDispatch || !this.queue.length) break;
         const activation = this.activation;
         const ranges = this.priorityOrder();
         const order = ranges[0]!;
@@ -187,19 +192,23 @@ export class ReadingTask {
         const adjacent = (before: ReadingUnit, after: ReadingUnit) => {
           const left = this.active.get(before)!.work.retrySlot;
           const right = this.active.get(after)!.work.retrySlot;
-          return left ? left.index + 1 === right?.index : !right;
+          return left ? left.offset + 1 === right?.offset : !right;
         };
-        const group = readingGroup(this.queue, order, available, adjacent);
-        // Only now do we know the actual input, including order and context.
-        // A manual retry belongs just to the position the reader selected.
-        const pending = group.map(item => this.active.get(item)!.work);
-        const key = JSON.stringify(group.map(inputKey));
-        const cached = !pending[0]!.manual && this.results.get(key);
-        if (cached) {
-          // Leave unconfirmed slots queued. Re-select them without resending
-          // neighbours that already have an accepted translation or failure.
-          const reusable = new Map<Work, Work>();
-          for (const [index, result] of cached) reusable.set(pending[index]!, result);
+        const groups = readingBatch(this.queue, order, available, adjacent, limits);
+        // Context and position in that context determine reuse. Other groups
+        // sharing the same network request never contribute to this key.
+        const batch = groups.flat();
+        const pending = batch.map(item => this.active.get(item)!.work);
+        const byContext = new Map(groups.map(group =>
+          [groupKey(group), group.map(item => this.active.get(item)!.work)]));
+        const reusable = new Map<Work, Work>();
+        for (const [key, members] of byContext) {
+          if (members[0]!.manual) continue;
+          const cached = this.results.get(key);
+          if (cached) for (const [index, result] of cached) reusable.set(members[index]!, result);
+        }
+        if (reusable.size) {
+          // Re-select any unconfirmed positions around the new gaps.
           this.finish(reusable);
           continue;
         }
@@ -212,7 +221,7 @@ export class ReadingTask {
               const work = this.active.get(this.queue[index]!)!.work;
               return !pending.includes(work) && !recipients.has(work);
             });
-            if (!waiting.some(index => this.queue[index]!.text === group[0]!.text)) return;
+            if (!waiting.some(index => groups.some(items => this.queue[index]!.text === items[0]!.text))) return;
             for (let i = 0; i < waiting.length;) {
               // readingGroup checks its neighbours. As at dispatch, its
               // first candidate needs an independent readability check.
@@ -220,11 +229,10 @@ export class ReadingTask {
                 i++;
                 continue;
               }
-              const copy = readingGroup(this.queue, waiting.slice(i, i + 3), available, adjacent);
+              const copy = readingGroup(this.queue, waiting.slice(i, i + 3), available, adjacent, limits);
               i += copy.length;
-              if (copy.length === group.length && available(copy[0]!) && JSON.stringify(copy.map(inputKey)) === key) {
-                copy.forEach((item, index) => recipients.set(this.active.get(item)!.work, pending[index]!));
-              }
+              const source = available(copy[0]!) && byContext.get(groupKey(copy));
+              if (source) copy.forEach((item, index) => recipients.set(this.active.get(item)!.work, source[index]!));
             }
           };
           ranges.forEach(join);
@@ -232,17 +240,20 @@ export class ReadingTask {
         }
         // A retry can reuse the same reading unit. Never accept its earlier response ID.
         const requestNumber = ++this.requestNumber;
-        const paragraphs = group.map(({ id, text, formats, breaks }) => ({
-          id: `${id}-${requestNumber}`, text, formats, breaks,
-        }));
+        const paragraphs = groups.flatMap((items, index) => items.map(({ text, formats, breaks }) => ({
+          // Keep the document and its reading positions local, including on HTTP pages.
+          id: crypto.getRandomValues(new Uint32Array(3)).join('-'),
+          text, formats, breaks, group: groups.length > 1 ? index + 1 : undefined,
+        })));
         const { retries } = pending[0]!;
         const verify = () => {
-          if (!this.canDispatch || !group.every((item, i) =>
+          if (!this.canDispatch || !batch.every((item, i) =>
             this.active.get(item)?.work === pending[i] && isCurrent(item))) return false;
           // The queue and DOM boundaries may have changed during permission checks.
-          const current = readingGroup(this.queue, this.priorityOrder()[0]!, available, adjacent);
-          return current.length === group.length && current.every((item, i) => item === group[i])
-            && JSON.stringify(current.map(inputKey)) === key;
+          const current = readingBatch(this.queue, this.priorityOrder()[0]!, available, adjacent, limits);
+          return current.length === groups.length && current.every((items, i) =>
+            byContext.has(groupKey(items)) && items.length === groups[i]!.length
+            && items.every((item, j) => item === groups[i]![j]));
         };
         const reply = await request({ ...this.selection, paragraphs }, signal, verify, retries);
         this.joinFlight = undefined;
@@ -266,9 +277,13 @@ export class ReadingTask {
           this.nextRequest = deadline;
           // A split gets its own next retry group, including its copies.
           if (retries < maxAutomaticRetries) {
+            // The request offset preserves adjacency after a split. Reuse
+            // on return is scoped to the original group and index.
+            const slots = [...byContext].flatMap(([key, members]) => members.map((_, index) => ({ key, index })));
             for (const work of affected) {
               work.retries = retries + 1;
-              work.retrySlot = { request: requestNumber, key, index: pending.indexOf(recipients.get(work) ?? work) };
+              const offset = pending.indexOf(recipients.get(work) ?? work);
+              work.retrySlot = { request: requestNumber, offset, ...slots[offset]! };
             }
             continue;
           }
@@ -286,7 +301,7 @@ export class ReadingTask {
         }
         const localIds = 'translations' in reply && reply.localIds;
         const settled = new Map<Work, Work>();
-        group.forEach((sender, i) => {
+        batch.forEach((sender, i) => {
           const { id } = paragraphs[i]!;
           if (localIds && !localIds.includes(id)) return;
           // Retired positions still reference their pending work. Commit a
@@ -306,12 +321,14 @@ export class ReadingTask {
         }
         this.finish(settled, localIds ? undefined : retries);
         if (!localIds && !pending[0]!.manual) {
-          const accepted = new Map<number, Work>();
-          pending.forEach((work, i) => {
-            const result = settled.get(work);
-            if (result?.accepted) accepted.set(i, result);
-          });
-          if (accepted.size) this.results.set(key, accepted);
+          for (const [key, members] of byContext) {
+            const accepted = new Map<number, Work>();
+            members.forEach((work, i) => {
+              const result = settled.get(work);
+              if (result?.accepted) accepted.set(i, result);
+            });
+            if (accepted.size) this.results.set(key, accepted);
+          }
         }
       }
     } finally {

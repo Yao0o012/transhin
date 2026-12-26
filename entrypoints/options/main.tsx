@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Prompts } from '../../ui/Prompts';
+import { BatchSettings } from '../../ui/BatchSettings';
 import { Glossary } from '../../ui/Glossary';
 import { Brand } from '../../ui/Brand';
 import { DefaultTranslationStyle } from '../../ui/TranslationStyle';
@@ -164,6 +165,7 @@ function Settings() {
     { id: 'advanced', title: t('Advanced', '高级设置'), icon: 'M5 4v16m14-16v16M12 4v16M2 9h6m1 6h6m1-8h6' },
     { id: 'prompts', title: t('Custom prompts', '自定义提示词'), icon: 'M4 4h16v13H9l-5 4Z M8 8h8 M8 12h5' },
     { id: 'glossary', title: t('Glossary', '用户术语表'), icon: 'M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M3 19a2 2 0 0 1 2-2h15 M8 8h7 M8 12h4' },
+    { id: 'usage', title: t('Usage and performance', '用量与性能'), icon: 'M4 19V5m0 14h16M8 15v-3m5 3V8m5 7V5' },
     { id: 'privacy', title: t('Privacy', '隐私'), icon: 'm12 3 8 3v5q0 6-8 10-8-4-8-10V6z M9 12l2 2 4-5' },
   ];
   const [hash, setHash] = useState(location.hash);
@@ -199,6 +201,7 @@ function Settings() {
         {current.id === 'advanced' && <Advanced />}
         {current.id === 'prompts' && <Prompts />}
         {current.id === 'glossary' && <Glossary />}
+        {current.id === 'usage' && <div className="space-y-5"><BatchSettings /></div>}
         {current.id === 'privacy' && <Privacy />}
       </main>
     </div>
