@@ -188,7 +188,7 @@ test('C23 · losing the sender and rebuilding its recipient cannot replenish a s
   await panel.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
   await expect.poll(() => sent.length).toBe(1);
-  await article.locator('#original').evaluate(node => { node.hidden = true; });
+  await article.locator('#original').evaluate(node => node.setAttribute('hidden', ''));
   await expect(panel.getByText('1 skipped')).toBeVisible();
   held.resolve();
   const copy = article.locator('#copy');
