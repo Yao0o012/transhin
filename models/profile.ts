@@ -57,6 +57,13 @@ export function accessFor(baseUrl: string) {
   return { origins: [new URL(baseUrl).origin + '/*'] };
 }
 
+// Chrome's host permissions cover all ports, even for a loopback model.
+export function accessRemoved(baseUrl: string, origins: string[]) {
+  const { protocol, hostname } = new URL(baseUrl);
+  return origins.some(origin => origin === '<all_urls>' || origin === '*://*/*'
+    || origin === protocol + '//*/*' || origin === protocol + '//' + hostname + '/*');
+}
+
 export async function requestAccess(baseUrl: string) {
   if (!normalizeBaseUrl(baseUrl)) return false;
   return chrome.permissions.request(accessFor(baseUrl)).catch(() => false);

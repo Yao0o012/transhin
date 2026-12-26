@@ -1,3 +1,4 @@
+import { accessRemoved } from '../models/profile';
 import { createSelectionReader } from '../selection/reader';
 import { ReadingTask } from '../translation/task';
 import { progressChannel, sameSelection, type PageChoice, type PageCommand, type PageStatus, type TaskAction } from '../translation/protocol';
@@ -85,13 +86,18 @@ export default defineUnlistedScript(() => {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) task?.activate();
   });
-  chrome.runtime.onMessage.addListener((message: PageCommand | { type: 'activate' }, sender, reply) => {
+  chrome.runtime.onMessage.addListener((message: PageCommand | { type: 'access.removed'; origins: string[] } | { type: 'activate' }, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
     if (message.type === 'activate') {
       task?.activate();
       return;
     }
     const background = sender.url === chrome.runtime.getURL('background.js');
+    if (message.type === 'access.removed') {
+      if (!background) return;
+      if (task && accessRemoved(task.selection.model.baseUrl, message.origins)) task.stopPermission();
+      return;
+    }
     if (!background && sender.url !== chrome.runtime.getURL('popup.html')) return;
     // A permission prompt can outlive the article even when documentId is unchanged.
     if (message.type === 'status' || message.articleId !== articleId) {

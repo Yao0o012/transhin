@@ -57,10 +57,12 @@ function Progress({ phase, waiting, stabilizing, issue, total, completed, failed
     paused: t('Paused', '已暂停'),
     cancelled: issue ? t('Stopped', '已停止') : t('Cancelled', '已取消'),
   };
+  const host = issue && new URL(issue.model.baseUrl).host;
   const advice = {
     changed: t('The model settings changed. Confirm your selection to retranslate.', '模型配置已更改，请确认选择后重新翻译。'),
     ...modelAdvice(t),
-    permission: t('Allow access to the model service.', '请允许访问模型服务。'),
+    permission: t(`Allow access to ${host} in Settings using “Load models”.`,
+      `请在设置中点击“获取模型列表”授权访问 ${host}。`),
   };
   const processed = total - pending;
   return <div className="space-y-2 tabular-nums">
@@ -70,7 +72,7 @@ function Progress({ phase, waiting, stabilizing, issue, total, completed, failed
     </div>
     {stabilizing && (pending > 0 || phase === 'paused') && <p className="text-xs text-muted">{settling}</p>}
     {issue && <p role="alert" className="rounded-lg bg-tint px-3 py-2 text-xs leading-relaxed wrap-anywhere">
-      <strong>{issue.modelId}</strong> · {advice[issue.code]} {issue.code !== 'changed' && t('Test again in Settings.', '请在设置中重新试译。')}
+      <strong>{issue.model.modelId}</strong> · {advice[issue.code]} {['auth', 'quota'].includes(issue.code) && t('Test again in Settings.', '请在设置中重新试译。')}
     </p>}
     {total > 0 && <div role="progressbar" aria-label={t('Paragraphs processed', '已处理段落')}
       aria-valuenow={processed} aria-valuemin={0} aria-valuemax={total}

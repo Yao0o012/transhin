@@ -33,10 +33,19 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   useEffect(() => {
     let current = true;
     setNeedsAccess(false);
-    if (profile) chrome.permissions.contains(accessFor(profile.baseUrl)).then(allowed => {
-      if (current) setNeedsAccess(!allowed);
-    });
-    return () => { current = false; };
+    function checkAccess() {
+      if (profile) chrome.permissions.contains(accessFor(profile.baseUrl)).then(allowed => {
+        if (current) setNeedsAccess(!allowed);
+      });
+    }
+    checkAccess();
+    chrome.permissions.onRemoved.addListener(checkAccess);
+    chrome.permissions.onAdded.addListener(checkAccess);
+    return () => {
+      current = false;
+      chrome.permissions.onRemoved.removeListener(checkAccess);
+      chrome.permissions.onAdded.removeListener(checkAccess);
+    };
   }, [profile]);
 
   async function update(command: Exclude<PageCommand, { type: 'status' }>) {

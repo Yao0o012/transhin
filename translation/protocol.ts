@@ -37,7 +37,7 @@ export type TaskProgress = {
   phase: 'running' | 'paused' | 'cancelled';
   waiting: boolean;
   stabilizing: boolean;
-  issue?: { code: 'auth' | 'quota' | 'permission' | 'changed'; modelId: string };
+  issue?: { code: 'auth' | 'quota' | 'permission' | 'changed'; model: ModelRef };
   total: number;
   skipped: number;
   completed: number;

@@ -218,7 +218,7 @@ export class ReadingTask {
   private finishWork(work: Work, sender: ReadingUnit, reply: TranslationReply) {
     const error = 'error' in reply ? reply.error : undefined;
     if (error === 'auth' || error === 'quota' || error === 'permission' || error === 'changed') {
-      this.issue = { code: error, modelId: this.selection.model.modelId };
+      this.issue = { code: error, model: this.selection.model };
       if (error !== 'changed' && this.active.has(sender)) this.failed++;
       this.cancel();
       return;
@@ -241,6 +241,12 @@ export class ReadingTask {
     }
     this.queue = remaining;
     this.publish();
+  }
+
+  stopPermission() {
+    if (this.controller.signal.aborted) return;
+    this.issue = { code: 'permission', model: this.selection.model };
+    this.cancel();
   }
 
   private display(unit: ReadingUnit, text: string) {

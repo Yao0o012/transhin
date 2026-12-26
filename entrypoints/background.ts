@@ -35,6 +35,14 @@ export default defineBackground(() => {
     if (command === 'translate-selection') void translateSelection(tab).catch(() => showCommandPanel(tab));
   });
   chrome.runtime.onConnect.addListener(handleTranslation);
+  // A new grant must never revive a waiting, paused or in-flight operation.
+  chrome.permissions.onRemoved.addListener(async ({ origins }) => {
+    if (!origins?.length) return;
+    for (const tab of await chrome.tabs.query({})) {
+      if (tab.id === undefined) continue;
+      void chrome.tabs.sendMessage(tab.id, { type: 'access.removed', origins }, { frameId: 0 }).catch(() => {});
+    }
+  });
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     // Wakes an inactive reader, if this tab has one. Never inject on activation.
     void chrome.tabs.sendMessage(tabId, { type: 'activate' }, { frameId: 0 }).catch(() => {});
