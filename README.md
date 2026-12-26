@@ -61,7 +61,7 @@
 3. 关闭面板继续翻译。切走标签页会暂停新请求，返回后继续。手动「暂停」后需点「继续」。改选后任务仍沿用原参数，点击「重新翻译」才会替换任务。
 4. 「取消」停止跟进并保留已显示的译文。「恢复原文」还会移除译文、提示和划词浮窗。已有任务时，整页快捷键一律恢复原文，包括暂停、等待和取消后。已发请求仍可能计费。换文章后请重新启动。
 
-**上下文和版式**　同一优先范围内连续、稳定的自然段可一起发送，每组最多 3 段、合计 2,000 个 Unicode 码点。超长单段完整单发。标题、不同评论、列表项、单元格或未稳定的中间段会隔开上下文。进度按段落位置和版本计，单段重试只发失败段。遇到超时、临时网络故障或限流，每段最多自动重试两次。
+**上下文和版式**　同一优先范围内连续、稳定的自然段可一起发送，每个上下文组最多 3 段。多个组可合成一次请求，默认最多 10 段、合计 2,000 个 Unicode 码点。可在「用量与性能」调低上限或恢复默认，下一批生效。模型被要求只参考同组语境，服务可以读取同批全部内容。超长单段完整单发。标题、不同评论、列表项、单元格或未稳定的中间段会隔开上下文。进度按段落位置和版本计，单段重试只发失败段。遇到超时、临时网络故障或限流，每段最多自动重试两次。
 
 **核对用量**　在面板查看服务报告的本页和今日整页翻译用量，在「用量与性能」查看今日汇总。只报告总数时列为「未拆分」。同一篇中恢复原文或更换模型，已用 Token 继续累计。换文章或刷新页面后，本页重新计数。
 
@@ -134,7 +134,7 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 3. Closing the panel keeps translation running. Switching tabs pauses new requests until you return. A manual **Pause** lasts until you click **Resume**. After changing the model or target, click **Retranslate** to replace the running task.
 4. **Cancel** stops following the page and keeps completed translations. **Restore original** also clears translations, notices and the lookup dialog. When a task exists, the page shortcut always restores the original, even after pausing or cancelling and while waiting. Requests already sent may still incur charges. Start again after switching articles.
 
-**Context and formatting**　Adjacent stable paragraphs in the same priority range may travel together, up to three paragraphs and 2,000 Unicode code points in total. A longer paragraph travels alone in full. Headings, separate comments, list items, cells and unsettled paragraphs separate groups. Progress counts individual positions and versions. **Retry** sends only the failed paragraph. Timeouts, transient network errors and rate limits allow up to two automatic retries per paragraph.
+**Context and formatting**　Adjacent stable paragraphs in the same priority range form context groups of up to three. One request may carry several groups, up to 10 paragraphs and 2,000 Unicode code points in total by default. Lower or reset these limits under **Usage and performance** for the next batch. The model is asked to use only the context within each group. The service can read the entire batch. A longer paragraph travels alone in full. Headings, separate comments, list items, cells and unsettled paragraphs separate groups. Progress counts individual positions and versions. **Retry** sends only the failed paragraph. Timeouts, transient network errors and rate limits allow up to two automatic retries per paragraph.
 
 **Check usage**　The panel shows service-reported token counts for page translation on this page and today. Open **Usage and performance** for today's summary. A total without a breakdown appears as **Unsplit**. Restoring the original or switching models keeps the count for this article. Opening another article or refreshing the page starts a new page count.
 

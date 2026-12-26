@@ -2,6 +2,7 @@ import { UsageSummary } from '../../ui/UsageSummary';
 import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Prompts } from '../../ui/Prompts';
+import { BatchSettings } from '../../ui/BatchSettings';
 import { Glossary } from '../../ui/Glossary';
 import { Brand } from '../../ui/Brand';
 import { DefaultTranslationStyle } from '../../ui/TranslationStyle';
@@ -203,6 +204,7 @@ function Settings() {
         {current.id === 'glossary' && <Glossary />}
         {current.id === 'usage' && <div className="space-y-5">
           <UsageSummary />
+          <BatchSettings />
         </div>}
         {current.id === 'privacy' && <Privacy />}
       </main>

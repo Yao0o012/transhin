@@ -1,7 +1,7 @@
 import { expect, type Extension } from './extension';
 import { customModel, openSettings, saveModel } from './models';
 
-export type Paragraph = { id: string; text: string };
+export type Paragraph = { id: string; text: string; group?: number };
 export type TranslationRequest = { target: string; paragraphs: Paragraph[] };
 
 export async function openArticle(extension: Extension, html: string) {
@@ -23,9 +23,20 @@ export async function translationRequest(request: Request) {
   const input = await modelInput<TranslationRequest>(request);
   const { paragraphs } = input;
   expect(paragraphs.length).toBeGreaterThan(0);
-  expect(paragraphs.length).toBeLessThanOrEqual(3);
+  expect(paragraphs.length).toBeLessThanOrEqual(10);
   expect(new Set(paragraphs.map(item => item.id)).size).toBe(paragraphs.length);
-  for (const { id, text } of paragraphs) {
+  const sizes = new Map<number, number>();
+  for (const { id, text, group } of paragraphs) {
+    if (paragraphs.length > 3 || paragraphs[0]!.group !== undefined) {
+      expect(Number.isInteger(group)).toBe(true);
+      expect(group).toBeGreaterThan(0);
+      expect(group).toBeLessThanOrEqual(sizes.size + 1);
+      expect(group).toBeGreaterThanOrEqual(sizes.size);
+    } else expect(group).toBeUndefined();
+    const number = group ?? 1;
+    const size = (sizes.get(number) ?? 0) + 1;
+    expect(size).toBeLessThanOrEqual(3);
+    sizes.set(number, size);
     expect(id).toMatch(/\S/);
     expect(text).toMatch(/\S/);
   }

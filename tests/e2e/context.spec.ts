@@ -46,7 +46,7 @@ test('C15 · three consecutive paragraphs share context and reversed results app
   await expect(article.locator('body > p')).toHaveText('Next section.下一节。');
 });
 
-test('C16 · group up to three units and 2,000 readable code points, keeping longer units intact', async ({ extension }) => {
+test('C16/D16/D17 · batch adjacent groups of up to three units within 2,000 readable code points, keeping longer units intact', async ({ extension }) => {
   const command = '🚀'.repeat(595);
   const middle = 'b'.repeat(700);
   const other = 'a'.repeat(700);
@@ -61,9 +61,13 @@ test('C16 · group up to three units and 2,000 readable code points, keeping lon
     <article><p>${long}</p><p>End.</p></article>`);
   await article.setViewportSize({ width: 1600, height: 1200 });
   const groups: string[][] = [];
-  mockTranslations(extension, ({ paragraphs }) => {
+  const numbers: (number | undefined)[][] = [];
+  const instructions: string[] = [];
+  mockTranslations(extension, async ({ paragraphs }, request) => {
     groups.push(paragraphs.map(item => item.text));
-    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+    numbers.push(paragraphs.map(item => item.group));
+    instructions.push((await request.json()).messages[0].content);
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text })).reverse();
   });
   const panel = await extension.openPopup(article);
   await panel.getByRole('button', { name: 'Translate this page' }).click();
@@ -71,10 +75,15 @@ test('C16 · group up to three units and 2,000 readable code points, keeping lon
   await expect(panel.getByText('Waiting for new text')).toBeVisible();
   await expect(panel.getByText('12 / 12')).toBeVisible();
   expect(groups).toEqual([
-    ['One.', 'Two.', 'Three.'], ['Four.'],
+    ['One.', 'Two.', 'Three.', 'Four.'],
     ['Run [[CODE_0]].', middle, last],
     ['Use [[CODE_0]].', other], [last + 'e'],
     [long], ['End.'],
+  ]);
+  expect(numbers[0]).toEqual([1, 1, 1, 2]);
+  expect(instructions[0]).toMatch(/only within (?:the )?same group/i);
+  await expect(article.locator('article:first-of-type p')).toHaveText([
+    'One.译 One.', 'Two.译 Two.', 'Three.译 Three.', 'Four.译 Four.',
   ]);
   await expect(panel.getByText('12 completed')).toBeVisible();
   await expect(article.locator('article:last-child p').first()).toHaveText(long + '译 ' + long);

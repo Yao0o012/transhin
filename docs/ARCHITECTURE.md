@@ -43,6 +43,7 @@ flowchart LR
 | `status`、`choose`、`start`、`retranslate`、`restore` | 面板或后台 → 当前文档 | 核对活动标签页的顶层文档，按 `tabId + documentId` 注入 `reader.js` 并发送后续命令。自 v0.2.0 起，`status` 还返回文档内的文章编号 `articleId`。后续命令携带此编号，避免服务授权期间换文章后误发。 |
 | `page.verify` | 顶层文档 → 后台 | 面板取得服务许可或整页快捷键发起任务后，后台核对原文档的网页访问、活动标签页、当前有效选择及服务许可。文档再次检查文章编号和临时选择，通过后才创建或替换任务。 |
 | `translate-selection` | 后台 → 顶层文档 | 按当前文章编号交给[划词入口](../selection/reader.ts)复核实时选区。网页小按钮从本地进入同一路径。菜单文本不作为模型输入。 |
+| `batch.limits` | 内容脚本 → 后台 | 每次整页选批只读取当前批量上限，复核提供消息的顶层文档。 |
 | `selection.settings` | 内容脚本 → 后台 | 返回本次划词的无密钥模型引用、目标语言、适用术语版本、界面语言和外观。短语与句段增加共用状态、风格和适用提示词引用。尚未迁移时提示打开扩展页。 |
 | `prompt.summary` | 面板或设置页 → 后台 | 读取默认提示词摘要，按需取得选择列表，不含正文。 |
 | `prompt.*`、`glossary.*` 的目录读写 | 设置页 → 后台 | 受信任的设置页管理全文。保存、删除或设置默认项时在锁内重读和核对版本。 |
@@ -63,6 +64,7 @@ flowchart LR
 | --- | --- | --- |
 | `chrome.storage.local` 的 `models` | 持久模型目录，含配置 ID、名称、供应商、基础地址、密钥、模型 ID、修订号与可选默认 ID | 读取前设为 `TRUSTED_CONTEXTS`。用名为 `catalog` 的 Web Lock 串行保存、删除、设默认。读回目录剔除密钥，只给出 `hasKey`。 |
 | `chrome.storage.local` 的 `interfaceLanguage`、`theme`、`target`（v0.2.0） | 偏好跨重启保留。首版在扩展页面 `localStorage` 保存这三项 | [面板或设置页](../ui/preferences.tsx)首次读取时通过 `preferences` Web Lock 串行迁移，后续只写改动的字段。页面监听存储和浏览器语言变化。后台通过 [loadPreferences](../preferences.ts) 读取同一份偏好，未确认旧值时应提示先打开扩展页。 |
+| `chrome.storage.local` 的 `batchParagraphs`、`batchCodePoints` | [批量设置](../ui/BatchSettings.tsx)保存每批段数和原文 Unicode 码点上限 | [读取与校验](../translation/batch.ts)缺省为 10 和 2,000，调低同时约束上下文组和批次。 |
 | `chrome.storage.local` 的 `selectionProfileId`（v0.2.0） | 「高级设置 → 划词模型」指定的配置标识。空字符串或升级前尚无此项时与整页共用 | [面板与设置](../ui/SelectionSummary.tsx)和[后台](../selection/settings.ts)共用[选择规则](../preferences.ts)。先确定配置标识，再查找账户。显式引用已删除的配置时保留失效状态，等用户重选。 |
 | `chrome.storage.local` 的 `defaultStyle` | 风格标识及偏好修订号，缺省为通用翻译 | [风格选择](../translation/styles.ts)与其他偏好共用 `preferences` 锁。修订号防止并发覆盖。已启动的翻译固定风格，改选只影响下一次操作。 |
 | `chrome.storage.local` 的 `promptCatalog`、`glossary`、`glossaryRevisions` | 提示词和默认引用、术语表、各语言和通用范围的修订计数 | 分别在受信任上下文读写，缺省无提示词、无词条。模型、提示词和词条的修订彼此独立。 |

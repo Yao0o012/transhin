@@ -1,4 +1,5 @@
 import { closeTab, leaveArticle, readUsage } from '../usage/service';
+import { loadBatchLimits } from '../translation/batch';
 import { currentRules, notifyRuleChange } from '../translation/rules';
 import { handlePrompts } from '../prompts/service';
 import { handleGlossary } from '../glossary/service';
@@ -69,6 +70,10 @@ export default defineBackground(() => {
     }
     if (message?.type === 'usage.read') {
       readUsage(sender, message.address).then(reply, () => reply(null));
+      return true;
+    }
+    if (message?.type === 'batch.limits' && isReader(sender)) {
+      loadBatchLimits().then(reply, () => reply(null));
       return true;
     }
     if (message?.type === 'rules.check' && isReader(sender)) {
