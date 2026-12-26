@@ -98,6 +98,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | C08–C10 | [确定性术语匹配](../glossary/protect.test.ts)、冲突提示、跨强调与隐藏边界、纯术语零请求和计数、仅占位失败与重试 | [glossary](../tests/e2e/glossary.spec.ts) |
 | C11、C12 | 冲突提示词和技术风格、同组重复术语、仿冒标记、跨段借用命令与独立重试。另测[跨标签的字面标记](../translation/document.test.ts)、[编号位数变化与格式范围](../glossary/protect.test.ts)和[逐项校验](../translation/response.test.ts) | [glossary](../tests/e2e/glossary.spec.ts)、[prompts](../tests/e2e/prompts.spec.ts) |
 | C20、C21 | [逐项对齐](../translation/response.test.ts)、乱序与重复标识、整包破损与密钥回显。核对逐段归属、失败计数、重试期间的进度、拒绝移位按钮和旧请求标识、恢复原文 | [group-retry](../tests/e2e/group-retry.spec.ts)、[retry](../tests/e2e/retry.spec.ts) |
+| D10、D11、D23、D24 | 多组同发时混入未知、前次和重复标识，检查不同副本的失败位置、双击重试、网页移入的输入框、跨组保护标识、纯文本回退与本地重挂。核对整包截断和候选答案回显虚构密钥时的实际收件与缓存 | [多组响应与单段重试](../tests/e2e/batch-retry.spec.ts) |
 | A01 | 首次设置、偏好、打开面板零模型请求 | [first-run](../tests/e2e/first-run.spec.ts)、[preferences](../tests/e2e/preferences.spec.ts) |
 | A02–A04 | 持久化、密钥隔离、列表失败后手填、试译、连接地址与权限 | [model-catalog](../tests/e2e/model-catalog.spec.ts)、[custom-model](../tests/e2e/custom-model.spec.ts)、[cloud-models](../tests/e2e/cloud-models.spec.ts)、[local-model](../tests/e2e/local-model.spec.ts) |
 | A05–A08 | 段落切分、屏外正文、目标语言、过滤、排版和交互 | [document](../tests/e2e/document.spec.ts)、[language](../tests/e2e/language.spec.ts)、[reading](../tests/e2e/reading.spec.ts) |
