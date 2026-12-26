@@ -24,7 +24,8 @@ function readableEdge(node: ChildNode, side: 'firstChild' | 'lastChild') {
 }
 
 function consecutive(before: ReadingUnit, after: ReadingUnit) {
-  return before.node.matches(proseParagraph) && after.node.matches(proseParagraph)
+  return after.separatedFrom !== before.id
+    && before.node.matches(proseParagraph) && after.node.matches(proseParagraph)
     && nextSource(before.node.nextSibling) === after.node
     && !nextSource(before.end.nextSibling) && nextSource(after.node.firstChild) === after.start
     && readableEdge(before.end, 'lastChild') && readableEdge(after.start, 'firstChild');

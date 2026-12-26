@@ -1,0 +1,232 @@
+import { expect, test } from './extension';
+import { mockTranslations, openArticle } from './reading';
+
+test('C22 · an edited paragraph and a hidden paragraph discard their own in-flight results', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>First.</p><p>Second.</p><p>Third.</p>');
+  const group = Promise.withResolvers<void>();
+  const changed = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(item => item.text));
+    if (sent.length === 1) await group.promise;
+    if (sent.length === 2) await changed.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + sent.length + ' ' + text })).reverse();
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const original = ['First.', 'Second.', 'Third.'];
+  await expect.poll(() => sent).toEqual([original]);
+  const clock = await extension.context.newCDPSession(article);
+  await clock.send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
+  const advance = async (budget: number) => {
+    const expired = new Promise<void>(resolve => clock.once('Emulation.virtualTimeBudgetExpired', () => resolve()));
+    await clock.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget });
+    await expired;
+  };
+  const paragraphs = article.locator('p');
+  await article.evaluate(() => {
+    const items = document.querySelectorAll('p');
+    items[1]!.textContent = 'Revised.';
+    items[2]!.hidden = true;
+  });
+  await expect(panel.getByText('2 skipped')).toBeVisible();
+  group.resolve();
+  await expect(panel.getByText('3 / 3')).toBeVisible();
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await expect(paragraphs).toHaveText(['First.译 1 First.', 'Revised.', 'Third.']);
+  await advance(999);
+  expect(sent).toEqual([original]);
+  await advance(1);
+  await expect.poll(() => sent).toEqual([original, ['Revised.']]);
+  await expect(panel.getByText('3 / 4')).toBeVisible();
+  await expect(panel.getByText('1 pending')).toBeVisible();
+  changed.resolve();
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await paragraphs.last().evaluate(node => node.removeAttribute('hidden'));
+  await advance(1000);
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  await expect(panel.getByText('4 / 4')).toBeVisible();
+  expect(sent).toEqual([original, ['Revised.'], ['Third.']]);
+  await expect(paragraphs).toHaveText(['First.译 1 First.', 'Revised.译 2 Revised.', 'Third.译 3 Third.']);
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(paragraphs).toHaveText(['First.', 'Revised.', 'Third.']);
+});
+
+test('C22/C24 · resume sends only the latest command and handles a returning version by itself', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Start.</p><p>Run <code>old</code>.</p><p>Last.</p>');
+  const initial = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    if (sent.length === 1) await initial.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + sent.length + ' ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const original = ['Start.', 'Run [[CODE_0]].', 'Last.'];
+  await expect.poll(() => sent).toEqual([original]);
+  await panel.getByRole('button', { name: 'Pause' }).click();
+  await expect(panel.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await panel.close();
+  const other = await extension.context.newPage();
+  await other.bringToFront();
+  await article.evaluate(() => {
+    document.querySelector('code')!.textContent = 'draft';
+    document.querySelectorAll('p')[2]!.hidden = true;
+  });
+  initial.resolve();
+  const paragraphs = article.locator('p');
+  await expect(paragraphs).toHaveText(['Start.译 1 Start.', 'Run draft.', 'Last.']);
+  await article.evaluate(() => {
+    document.querySelector('code')!.textContent = 'final';
+    document.querySelectorAll('p')[2]!.hidden = false;
+    document.body.insertAdjacentHTML('beforeend', '<p>New.</p>');
+  });
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await expect(reopened.getByText('3 pending')).toBeVisible();
+  expect(sent).toEqual([original]);
+  await reopened.getByRole('button', { name: 'Resume' }).click();
+  await expect(reopened.getByText('4 completed')).toBeVisible();
+  expect(sent).toEqual([original, ['Run [[CODE_0]].'], ['Last.'], ['New.']]);
+  await expect(paragraphs).toHaveText(['Start.译 1 Start.', 'Run final.译 2 Run final.', 'Last.译 3 Last.', 'New.译 4 New.']);
+});
+
+test('C19/C24 · removing a queued position does not join the paragraphs on either side', async ({ extension }) => {
+  const article = await openArticle(extension,
+    '<h1>Heading.</h1><p>First.</p><p>Withdrawn.</p><p>Next.</p><p>Last.</p>');
+  const held = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    if (sent.length === 1) await held.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => sent).toEqual([['Heading.']]);
+  await expect(panel.getByText('5 pending')).toBeVisible();
+  await panel.close();
+  await article.locator('p').nth(1).evaluate(node => node.remove());
+  held.resolve();
+  await expect(article.locator('p')).toHaveText(['First.译 First.', 'Next.译 Next.', 'Last.译 Last.']);
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByText('4 completed')).toBeVisible();
+  await expect(reopened.getByText('1 skipped')).toBeVisible();
+  await expect(reopened.getByText('5 / 5')).toBeVisible();
+  expect(sent).toEqual([['Heading.'], ['First.'], ['Next.', 'Last.']]);
+});
+
+test('C24 · resume retires CSS-hidden results, failures and queued text before cancelling a live group', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <style></style><nav><a href="#topic" onclick="this.textContent='Visited'">Jump</a></nav>
+    <p id="topic" style="display:flex">Kept.</p><p class="old">Old.</p><p class="old">Missing.</p>
+    <p class="old">Withdrawn.</p><p>Next.</p><p>Last.</p><input aria-label="Draft">`);
+  await article.getByLabel('Draft').fill('Private draft');
+  const first = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  let pending: AbortSignal | undefined;
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    sent.push(paragraphs.map(p => p.text));
+    if (sent.length === 1) await first.promise;
+    else {
+      pending = request.signal;
+      await late.promise;
+    }
+    return paragraphs.filter(p => p.text !== 'Missing.').map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const original = ['Kept.', 'Old.', 'Missing.'];
+  await expect.poll(() => sent).toEqual([original]);
+  await panel.getByRole('button', { name: 'Pause' }).click();
+  await expect(panel.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  first.resolve();
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await expect(panel.getByText('1 failed')).toBeVisible();
+  await expect(article.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await article.evaluate(() => {
+    // CSSOM changes need not produce a DOM mutation, resize or transition event.
+    document.querySelector('style')!.sheet!.insertRule('.old { display:none }');
+  });
+  await panel.getByRole('button', { name: 'Resume' }).click();
+  await expect.poll(() => sent).toEqual([original, ['Next.', 'Last.']]);
+  await expect(panel.getByText('3 skipped')).toBeVisible();
+  await expect(panel.getByText('0 failed')).toBeVisible();
+  await expect(article.locator('.old')).toHaveText(['Old.', 'Missing.', 'Withdrawn.']);
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => pending?.aborted).toBe(true);
+  late.resolve();
+  await expect(panel.getByText('2 cancelled')).toBeVisible();
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await expect(article.locator('#topic')).toHaveCSS('flex-wrap', 'wrap');
+  await expect(article.locator('p')).toHaveText(['Kept.译 Kept.', 'Old.', 'Missing.', 'Withdrawn.', 'Next.', 'Last.']);
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(panel.getByRole('button', { name: 'Translate this page' })).toBeEnabled();
+  await expect(article.locator('#topic')).toHaveText('Kept.');
+  await expect(article.locator('#topic')).toHaveCSS('flex-wrap', 'nowrap');
+  await expect(article.getByLabel('Draft')).toHaveValue('Private draft');
+  await panel.close();
+  await article.getByRole('link', { name: 'Jump' }).click();
+  await expect(article).toHaveURL(/#topic$/);
+  await expect(article.getByRole('link', { name: 'Visited' })).toBeVisible();
+  expect(sent).toEqual([original, ['Next.', 'Last.']]);
+});
+
+test('C22 · a version hidden by a CSS rule at write-back can settle again when revealed', async ({ extension }) => {
+  const article = await openArticle(extension, '<style></style><p>First.</p><p class="middle">Second.</p><p>Last.</p>');
+  const release = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    await release.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + sent.length + ' ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const original = ['First.', 'Second.', 'Last.'];
+  await expect.poll(() => sent).toEqual([original]);
+  await article.evaluate(() => document.querySelector('style')!.sheet!.insertRule('.middle { display:none }'));
+  release.resolve();
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['First.译 1 First.', 'Second.', 'Last.译 1 Last.']);
+  await article.locator('.middle').evaluate(p => p.removeAttribute('class'));
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  await expect(panel.getByText('3 / 3')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['First.译 1 First.', 'Second.译 2 Second.', 'Last.译 1 Last.']);
+  expect(sent).toEqual([original, ['Second.']]);
+});
+
+test('C24 · a CSS change detected before dispatch leaves the queued position eligible on reveal', async ({ extension }) => {
+  const article = await openArticle(extension, '<style></style><h1>Heading.</h1><p>First.</p><p>Last.</p>');
+  const release = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    await release.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => sent).toEqual([['Heading.']]);
+  await expect(panel.getByText('3 pending')).toBeVisible();
+  await article.evaluate(() => document.querySelector('style')!.sheet!.insertRule('p { display:none }'));
+  release.resolve();
+  await expect(panel.getByText('2 skipped')).toBeVisible();
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  expect(sent).toEqual([['Heading.']]);
+  await article.locator('style').evaluate(node => node.remove());
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  await expect(panel.getByText('3 / 3')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['First.译 First.', 'Last.译 Last.']);
+  expect(sent).toEqual([['Heading.'], ['First.'], ['Last.']]);
+});
