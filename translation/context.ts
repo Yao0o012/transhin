@@ -40,6 +40,7 @@ export function readingGroup(
   queue: readonly ReadingUnit[],
   order: readonly number[],
   available: (unit: ReadingUnit) => boolean,
+  adjacent: (before: ReadingUnit, after: ReadingUnit) => boolean,
 ) {
   const group = [queue[order[0]!]!];
   if (!available(group[0]!)) return group;
@@ -49,8 +50,8 @@ export function readingGroup(
     if (!available(unit) || !isCurrent(unit)) break;
     length += readableLength(unit);
     if (length > 2000) break;
-    if (consecutive(group.at(-1)!, unit)) group.push(unit);
-    else if (consecutive(unit, group[0]!)) group.unshift(unit);
+    if (adjacent(group.at(-1)!, unit) && consecutive(group.at(-1)!, unit)) group.push(unit);
+    else if (adjacent(unit, group[0]!) && consecutive(unit, group[0]!)) group.unshift(unit);
     else break;
   }
   return group;
