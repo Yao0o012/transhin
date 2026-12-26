@@ -135,7 +135,11 @@ test('B03/B05/B17 · cropped ancestors block word context and cross-range select
     await selectionButton(article).click();
     await expect(article.getByRole('dialog')).toContainText('No sentence context');
     await article.keyboard.press('Escape');
-    await paragraph.selectText();
+    // Deliver the changed selection before pressing the browser accelerator.
+    await paragraph.evaluate(node => new Promise<void>(resolve => {
+      document.addEventListener('selectionchange', () => resolve(), { once: true });
+      getSelection()!.selectAllChildren(node);
+    }));
     await extension.shortcut('U');
     await expect(article.getByRole('alert')).toContainText('Select readable text');
     await article.keyboard.press('Escape');
