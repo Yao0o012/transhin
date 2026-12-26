@@ -4,6 +4,8 @@ import { accessFor, normalizeBaseUrl, type Connection, type QueryError } from '.
 import { usesModelStudio } from './providers';
 import type { StoredProfile } from './service';
 
+export const transportTimeout = 25_000;
+
 export class ModelError extends Error {
   constructor(readonly code: QueryError, readonly retryAt?: number) {
     super(code);
@@ -14,6 +16,7 @@ type Dispatch = {
   signal?: AbortSignal;
   beforeSend?: () => Promise<void>;
   assertCurrentDay?: () => void;
+  sending?: () => Promise<void>;
   sent?: () => Promise<void>;
   report?: (tokens: UsageTotals) => Promise<void>;
 };
@@ -48,6 +51,8 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
     throw new ModelError('permission');
   }
   const { signal } = dispatch;
+  await dispatch.sending?.();
+  signal?.throwIfAborted();
   await dispatch.beforeSend?.();
   const body = payload && JSON.stringify(payload);
   const projection = payload && dispatch.report && estimateTokens(payload.messages);
@@ -57,7 +62,7 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
   signal?.throwIfAborted();
   // No await between the final calendar check and handing off to fetch.
   dispatch.assertCurrentDay?.();
-  const timeout = AbortSignal.timeout(25_000);
+  const timeout = AbortSignal.timeout(transportTimeout);
   const transport = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const interrupted = Promise.withResolvers<never>();
   let failure = new ModelError('network');
@@ -121,7 +126,7 @@ function echoesCredential(value: string, apiKey: string) {
 export async function listModels(connection: Connection, beforeSend?: Dispatch['beforeSend']): Promise<string[]> {
   const { baseUrl, provider, apiKey } = connection;
   const paged = usesModelStudio(provider, baseUrl);
-  const timeout = AbortSignal.timeout(25_000);
+  const timeout = AbortSignal.timeout(transportTimeout);
   const ids = new Set<string>();
   for (let page = 1; ; page++) {
     const url = paged

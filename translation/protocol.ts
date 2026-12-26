@@ -33,10 +33,10 @@ export type DispatchCheck = DispatchVerification | { waiting: boolean };
 export type Receipt = { accepted: string[] };
 export type TranslationReply =
   | { withdrawn: true }
-  | { limit: LimitBlock }
+  | { limit: LimitBlock | { storage: true } }
   | { translations: Paragraph[]; localIds?: string[]; cacheHit?: true }
   | { result: string }
-  | { error: QueryError | 'changed' | 'rules'; retryAt?: number }
+  | { error: QueryError | 'changed' | 'rules' | 'interrupted'; retryAt?: number }
   | { waitUntil: number }
   | { inactive: true };
 
@@ -77,7 +77,7 @@ export function progressChannel(articleId: number) {
 export type TaskAction = 'pause' | 'resume' | 'cancel';
 export type TaskProgress = {
   phase: 'running' | 'paused' | 'cancelled';
-  limit?: LimitBlock;
+  limit?: LimitBlock | { storage: true };
   waiting: boolean;
   waitingForSettlement: boolean;
   stabilizing: boolean;
