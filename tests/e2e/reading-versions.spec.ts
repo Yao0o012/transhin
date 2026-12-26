@@ -1,14 +1,14 @@
 import { expect, test } from './extension';
 import { customModel } from './models';
-import { mockTranslations, openArticle, translationRequest, singleParagraph } from './reading';
+import { serial, mockTranslations, openArticle, translationRequest, singleParagraph } from './reading';
 
 test('B20 · progress counts a skipped version immediately and keeps the total through a manual retry', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>First.</p><hr><p>Second.</p>');
+  const article = await serial.openArticle(extension, '<p>First.</p><hr><p>Second.</p>');
   const sent: string[] = [];
   const old = Promise.withResolvers<void>();
   const revised = Promise.withResolvers<void>();
   const retried = Promise.withResolvers<void>();
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
     const retry = sent.includes(text);
     sent.push(text);
@@ -70,11 +70,11 @@ test('B17 · edits, replacement, hiding, collapse and ancestor removal retire ou
     <details open><summary>Details</summary><p>${name} collapse.</p></details>
     <aside><p>${name} remove.</p></aside>
   </section>`;
-  const article = await openArticle(extension, group('Done') + group('Failed') + '<p>Held.</p>' + group('Queued'));
+  const article = await serial.openArticle(extension, group('Done') + group('Failed') + '<p>Held.</p>' + group('Queued'));
   await article.setViewportSize({ width: 1024, height: 1600 });
   const held = Promise.withResolvers<void>();
   const sent: string[] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     sent.push(...paragraphs.map(item => item.text));
     if (paragraphs.some(item => item.text === 'Held.')) await held.promise;
     return paragraphs.filter(item => !item.text.startsWith('Failed')).map(({ id, text }) => ({ id, text: '译 ' + text }));

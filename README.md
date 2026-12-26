@@ -63,7 +63,7 @@
 
 **上下文和版式**　同一优先范围内连续、稳定的自然段可一起发送，每个上下文组最多 3 段。多个组可合成一次请求，默认最多 10 段、合计 2,000 个 Unicode 码点。可在「用量与性能」调低上限或恢复默认，下一批生效。模型被要求只参考同组语境，服务可以读取同批全部内容。超长单段完整单发。标题、不同评论、列表项、单元格或未稳定的中间段会隔开上下文。进度按段落位置和版本计，单段重试只发失败段。遇到超时、临时网络故障或限流，每段最多自动重试两次。
 
-**并发上限**　同一模型配置在所有窗口共用翻译名额，默认云端 3 路、本机回环服务 1 路。整页、划词、重试和试译都计入。划词浮窗和试译按钮会显示等待状态。获取模型列表不占名额。同一账户保存为多份配置时，并发请求可能叠加。
+**并发上限**　同一模型配置在所有窗口共用翻译名额，默认云端 3 路、本机回环服务 1 路。在「用量与性能」中可分别设为 1–8 路或恢复默认。调低上限会让已有请求自然结束。多篇文章轮流获取名额。划词、单段重试和试译优先于下一轮整页预取，两类请求都在等待时交替发送。一篇文章也能同时翻译多批。先返回的批次核对后立即显示，重开面板可查看各段进度。划词浮窗和试译按钮会显示等待状态。获取模型列表不占名额。同一账户保存为多份配置时，并发请求可能叠加。
 
 **核对用量**　在面板查看本页和今日用量，在「用量与性能」查看今日汇总。整页和划词共用本页计数，包括单独指定的划词模型。每次模型请求单独计量，包括失败和重试。浮窗成功显示一次就记一次划词，跨段选区也只算一次。固定示例试译按实际发送次数计入今日，获取模型列表不计翻译用量。
 
@@ -145,7 +145,7 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 
 **Context and formatting**　Adjacent stable paragraphs in the same priority range form context groups of up to three. One request may carry several groups, up to 10 paragraphs and 2,000 Unicode code points in total by default. Lower or reset these limits under **Usage and performance** for the next batch. The model is asked to use only the context within each group. The service can read the entire batch. A longer paragraph travels alone in full. Headings, separate comments, list items, cells and unsettled paragraphs separate groups. Progress counts individual positions and versions. **Retry** sends only the failed paragraph. Timeouts, transient network errors and rate limits allow up to two automatic retries per paragraph.
 
-**Concurrent translations**　Each model profile allows three cloud requests or one local loopback request at a time by default. All windows share the limit for pages, selections, retries and sample translations. The selection dialog and sample button show when a request is waiting. Loading a model list uses no translation slot. Separate profiles for one account can increase the combined number of requests.
+**Concurrent translations**　Each model profile allows three cloud requests or one local loopback request at a time by default. All windows share the limit. Set each limit to 1–8 or restore defaults under **Usage and performance**. Lowering the limit lets requests in progress finish. Pages take turns. Selections, manual retries and sample translations get the first available slot ahead of page requests, then alternate with them while both are waiting. A single page can use several slots. Each batch appears as soon as its results are verified. Reopen the popup to check paragraph progress. The selection dialog and sample button show when a request is waiting. Loading a model list uses no translation slot. Separate profiles for one account can increase the combined number of requests.
 
 **Check usage**　The panel shows usage for this page and today. Open **Usage and performance** for today's summary. Page translation and selections share the page total, even when you choose a separate selection model. Each model request counts, including failures and retries. A selection counts once when its result appears, even across paragraphs. Each test translation sent counts toward today's usage only. Loading the model list uses no translation tokens.
 

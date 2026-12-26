@@ -1,9 +1,21 @@
-import { expect, test } from './extension';
-import { customModel } from './models';
-import { mockTranslations, openArticle, translated, translationRequest, singleParagraph } from './reading';
+import { expect, test, type Extension } from './extension';
+import { serial, mockTranslations, openArticle, translated, translationRequest, singleParagraph } from './reading';
+
+// These navigation checks count a new model call on every invocation,
+// including an unchanged passage on a different route of the same origin.
+async function disableCache(extension: Extension) {
+  const settings = await extension.context.newPage();
+  await settings.goto(`chrome-extension://${extension.id}/options.html#usage`);
+  const enabled = settings.getByRole('checkbox', { name: 'Local translation cache' });
+  await enabled.uncheck();
+  await expect(enabled).toBeEnabled();
+  await expect(enabled).not.toBeChecked();
+  await settings.close();
+}
 
 test('B22/B23 · anchors keep the active task, changing paths clears results and stops queued work', async ({ extension }) => {
-  const article = await openArticle(extension, `
+  await disableCache(extension);
+  const article = await serial.openArticle(extension, `
     <nav><a href="#later" onclick="this.textContent='Visited'">Contents</a></nav>
     <input aria-label="Notes">
     <p style="display:flex" id="notes/summary">Introduction.</p><hr><p id="later">In flight.</p><hr><p id="last">Queued.</p>
@@ -12,7 +24,7 @@ test('B22/B23 · anchors keep the active task, changing paths clears results and
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
   let pending: AbortSignal | undefined;
-  mockTranslations(extension, async ({ paragraphs }, request) => {
+  serial.mockTranslations(extension, async ({ paragraphs }, request) => {
     const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     if (text === 'In flight.' && !pending) {
@@ -62,6 +74,7 @@ test('B22/B23 · anchors keep the active task, changing paths clears results and
 });
 
 test('B23 · query changes and hash routes end the task, including history traversal', async ({ extension }) => {
+  await disableCache(extension);
   const article = await openArticle(extension, '<p>Shared heading.</p>');
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
@@ -132,9 +145,9 @@ test('B23 · a service grant cannot forward a previous article’s start command
 });
 
 test('B22/B23 · navigation during backoff ends retries and resets an open panel', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>Failed.</p><hr><p>Throttled.</p><hr><p>Still queued.</p>');
+  const article = await serial.openArticle(extension, '<p>Failed.</p><hr><p>Throttled.</p><hr><p>Still queued.</p>');
   const sent: string[] = [];
-  extension.mockModel(customModel.baseUrl, async request => {
+  extension.mockModel(serial.model.baseUrl, async request => {
     const { paragraphs } = await translationRequest(request);
     const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
@@ -196,6 +209,7 @@ test('B22 · reload, cross-document navigation and tab closure release outstandi
 });
 
 test('B23 · hashbang and query routes without slashes stop the active article', async ({ extension }) => {
+  await disableCache(extension);
   const article = await openArticle(extension, '<p>First article.</p>');
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {

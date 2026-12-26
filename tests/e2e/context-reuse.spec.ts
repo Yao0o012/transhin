@@ -1,6 +1,6 @@
 import { expect, test } from './extension';
 import { customModel } from './models';
-import { mockTranslations, openArticle, translated, translationRequest, type Paragraph } from './reading';
+import { serial, mockTranslations, openArticle, translated, translationRequest, type Paragraph } from './reading';
 
 type Linked = Paragraph & { formats?: { id: string; kind: string; start: number; end: number }[] };
 
@@ -22,10 +22,10 @@ test('C23 · a paused discussion shares in-flight context by group and position,
   const shop = business.map(text => `<p>${text}</p>`).join('');
   const html = `<article id="one">${port('first')}</article>
     <article id="shop">${shop}</article><article id="two">${port('second')}</article>`;
-  const article = await openArticle(extension, html);
+  const article = await serial.openArticle(extension, html);
   const sent: string[][] = [];
   const held = Promise.withResolvers<void>();
-  mockTranslations(extension, async ({ paragraphs }, request) => {
+  serial.mockTranslations(extension, async ({ paragraphs }, request) => {
     sent.push(paragraphs.map(p => p.text));
     expect(await request.text()).not.toMatch(/\/first|\/second|reader\.test/);
     await held.promise;
@@ -140,11 +140,11 @@ test('C23 · offscreen copies share a full input while changed commands and form
   const command = (literal: string, last = 'now') =>
     `<article><p>Run <code>${literal}</code> ${last}.</p><p>It is open.</p></article>`;
   const first = command('tcp');
-  const article = await openArticle(extension, first + command('udp') + command('tcp', '<strong>now</strong>')
+  const article = await serial.openArticle(extension, first + command('udp') + command('tcp', '<strong>now</strong>')
     + `<main style="margin-top:400vh">${first}</main>`);
   const held = Promise.withResolvers<void>();
   const sent: string[][] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     sent.push(paragraphs.map(p => p.text));
     await held.promise;
     return paragraphs.map(({ id, text }) => ({ id, text: '译' + sent.length + ' ' + text }));
@@ -240,11 +240,11 @@ test('C22/C23 · a discussion returning after a blank redraw keeps its own conte
 });
 
 test('C22/C23 · a silently hidden lead cannot supply context when a queued copy joins a request', async ({ extension }) => {
-  const article = await openArticle(extension, `<style></style><h1>Heading.</h1><article>${port('a')}</article>
+  const article = await serial.openArticle(extension, `<style></style><h1>Heading.</h1><article>${port('a')}</article>
     <article id="other">${port('b')}</article>`);
   const sent: string[][] = [];
   const held = Promise.withResolvers<void>();
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     sent.push(paragraphs.map(p => p.text));
     await held.promise;
     return contextual(paragraphs);
@@ -264,10 +264,10 @@ test('C22/C23 · a silently hidden lead cannot supply context when a queued copy
 });
 
 test('C22/C23 · a singleton hidden before its reply arrives cannot reuse an unaccepted translation', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>Photo.</p>');
+  const article = await serial.openArticle(extension, '<p>Photo.</p>');
   const held = Promise.withResolvers<void>();
   const sent: string[][] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     sent.push(paragraphs.map(p => p.text));
     await held.promise;
     return paragraphs.map(({ id, text }) => ({ id, text: '译' + sent.length + text }));

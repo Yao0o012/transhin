@@ -1,5 +1,5 @@
 import { expect, test, type Extension } from './extension';
-import { mockTranslations, openArticle } from './reading';
+import { serial, mockTranslations, openArticle } from './reading';
 
 test('C22 · an edited paragraph and a hidden paragraph discard their own in-flight results', async ({ extension }) => {
   const article = await openArticle(extension, '<p>First.</p><p>Second.</p><p>Third.</p>');
@@ -96,11 +96,11 @@ test('C22/C24 · resume sends only the latest command and handles a returning ve
 });
 
 test('C19/C24 · removing a queued position does not join the paragraphs on either side', async ({ extension }) => {
-  const article = await openArticle(extension,
+  const article = await serial.openArticle(extension,
     '<h1>Heading.</h1><p>First.</p><p>Withdrawn.</p><p>Next.</p><p>Last.</p>');
   const held = Promise.withResolvers<void>();
   const sent: string[][] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     sent.push(paragraphs.map(p => p.text));
     if (sent.length === 1) await held.promise;
     return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
@@ -122,7 +122,7 @@ test('C19/C24 · removing a queued position does not join the paragraphs on eith
 });
 
 test('C24 · resume retires CSS-hidden results, failures and queued text before cancelling a live group', async ({ extension }) => {
-  const article = await openArticle(extension, `
+  const article = await serial.openArticle(extension, `
     <style></style><nav><a href="#topic" onclick="this.textContent='Visited'">Jump</a></nav>
     <p id="topic" style="display:flex">Kept.</p><p class="old">Old.</p><p class="old">Missing.</p>
     <hr><p class="old">Withdrawn.</p><p>Next.</p><p>Last.</p><input aria-label="Draft">`);
@@ -131,7 +131,7 @@ test('C24 · resume retires CSS-hidden results, failures and queued text before 
   const late = Promise.withResolvers<void>();
   const sent: string[][] = [];
   let pending: AbortSignal | undefined;
-  mockTranslations(extension, async ({ paragraphs }, request) => {
+  serial.mockTranslations(extension, async ({ paragraphs }, request) => {
     sent.push(paragraphs.map(p => p.text));
     if (sent.length === 1) await first.promise;
     else {
@@ -206,10 +206,10 @@ test('C22 · a version hidden by a CSS rule at write-back can settle again when 
 });
 
 test('C24 · a CSS change detected before dispatch leaves the queued position eligible on reveal', async ({ extension }) => {
-  const article = await openArticle(extension, '<style></style><h1>Heading.</h1><p>First.</p><p>Last.</p>');
+  const article = await serial.openArticle(extension, '<style></style><h1>Heading.</h1><p>First.</p><p>Last.</p>');
   const release = Promise.withResolvers<void>();
   const sent: string[][] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     sent.push(paragraphs.map(p => p.text));
     await release.promise;
     return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
@@ -232,10 +232,10 @@ test('C24 · a CSS change detected before dispatch leaves the queued position el
 });
 
 test('C19/C22/C31 · withdraw a prepared group when a paragraph disappears before dispatch', async ({ extension }) => {
-  const article = await openArticle(extension, '<h1>Intro.</h1><p id="stale">Withdraw this.</p><p>Active.</p>');
+  const article = await serial.openArticle(extension, '<h1>Intro.</h1><p id="stale">Withdraw this.</p><p>Active.</p>');
   const gate = Promise.withResolvers<void>();
   const sent: string[][] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     sent.push(paragraphs.map(item => item.text));
     await gate.promise;
     return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));

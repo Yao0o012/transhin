@@ -142,7 +142,7 @@ export async function handleModels(message: ModelRequest | OptionsRequest, sende
   if (page !== 'options') return;
   if (message.type === 'model.test') {
     const incognito = sender.tab?.incognito ?? (await chrome.windows.getLastFocused()).incognito;
-    return probe(message.profile, options, incognito);
+    return probe(message.profile, { ...options, documentId: sender.documentId }, incognito);
   }
   if (message.type === 'model.list') return list(message.connection);
   if (message.type === 'model.default' || message.type === 'model.delete') {

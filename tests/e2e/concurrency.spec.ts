@@ -115,13 +115,15 @@ test('D21/D22 · withdrawing a queued sample and closing an in-flight window fre
   expect(model.peak).toBe(1);
 });
 
-async function startPage(extension: Extension, settings: Page, text = 'A short sentence.') {
+async function startPage(extension: Extension, settings: Page, text: string | string[] = 'A short sentence.') {
   const url = 'https://reader.test/' + crypto.randomUUID();
-  extension.mockModel(url, () => new Response(`<p>${text}</p>`, { headers: { 'Content-Type': 'text/html' } }));
+  const html = typeof text === 'string' ? `<p>${text}</p>`
+    : text.map(sentence => `<article><p>${sentence}</p></article>`).join('');
+  extension.mockModel(url, () => new Response(html, { headers: { 'Content-Type': 'text/html' } }));
   const article = await newWindow(settings, url);
   const panel = await extension.openPopup(article);
   await panel.getByRole('button', { name: 'Translate this page' }).click();
-  await expect(panel.getByText('1 pending')).toBeVisible();
+  await expect(panel.getByText(`${typeof text === 'string' ? 1 : text.length} pending`)).toBeVisible();
   await panel.close();
   return article;
 }
@@ -346,4 +348,158 @@ test('D10/D21 · cache hits display while the only local slot is occupied, the m
   expect(middle.text).toBe('Middle.');
   calls[2]!.finish(translated([{ id: middle.id, text: '中段。' }]));
   await expect(article.locator('p')).toHaveText(['First.开头。', 'Middle.中段。', 'Last.结尾。']);
+});
+
+async function setConcurrency(settings: Page, kind: 'Cloud' | 'Local', value: number) {
+  const input = settings.getByLabel(kind + ' requests');
+  await input.fill(String(value));
+  await input.press('Enter');
+  await expect(settings.getByText('Concurrency settings saved')).toBeVisible();
+}
+
+test('D22 · reducing three cloud slots to one drains existing calls, raising to two admits a waiting sample', async ({ extension }) => {
+  const model = await heldModel(extension);
+  const { settings, calls, closed } = model;
+  const windows = [settings];
+  for (let i = 0; i < 5; i++) {
+    if (i) windows.push(await newWindow(settings));
+    await testSample(windows[i]!);
+    if (i < 3) await expect.poll(() => calls.length).toBe(i + 1);
+    else await expect(waiting(windows[i]!)).toBeVisible();
+  }
+  const editor = await newWindow(settings, settings.url() + '#usage');
+  await setConcurrency(editor, 'Cloud', 1);
+  expect(closed).toEqual([]);
+  for (const i of [2, 1]) {
+    calls[i]!.finish(completion('完成'));
+    await expect(windows[i]!.getByText('完成')).toBeVisible();
+    await expect(waiting(windows[3]!)).toBeVisible();
+    expect(calls).toHaveLength(3);
+  }
+  await setConcurrency(editor, 'Cloud', 2);
+  await expect.poll(() => calls.length).toBe(4);
+  await expect(waiting(windows[4]!)).toBeVisible();
+  expect(closed).toEqual([2, 1]);
+  calls[3]!.finish(completion('第四'));
+  await expect(windows[3]!.getByText('第四')).toBeVisible();
+  await expect.poll(() => calls.length).toBe(5);
+  await windows[4]!.close();
+  await expect.poll(() => closed).toEqual([2, 1, 3, 4]);
+  calls[0]!.finish(completion('完成'));
+  await expect(settings.getByText('完成')).toBeVisible();
+  expect(closed).toEqual([2, 1, 3, 4, 0]);
+  expect(model.peak).toBe(3);
+});
+
+test('D21/D22 · selections, manual retries and samples alternate with two long pages on one local profile', async ({ extension }) => {
+  const model = await heldModel(extension, local);
+  const { calls, closed, settings } = model;
+  const retry = await startPage(extension, settings, 'Retry this.');
+  await expect.poll(() => calls.length).toBe(1);
+  calls[0]!.finish(new Response(null, { status: 400 }));
+  await expect(retry.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await startPage(extension, settings, 'Held.');
+  await expect.poll(() => calls.length).toBe(2);
+  const first = await startPage(extension, settings, ['First <span>chapter</span>.', 'First ending.']);
+  const second = await startPage(extension, settings, ['Second chapter.', 'Second ending.']);
+  await first.locator('span').first().selectText();
+  await selectionButton(first).click();
+  await expect(waiting(first)).toBeVisible();
+  await retry.getByRole('button', { name: 'Retry' }).click();
+  await expect(retry.getByText('Retrying…')).toBeVisible();
+  await testSample(settings);
+  await expect(waiting(settings)).toBeVisible();
+  expect(closed).toEqual([0]);
+  expect(calls).toHaveLength(2);
+  async function finishPage(index: number, expected: string) {
+    await expect.poll(() => calls.length).toBe(index + 1);
+    const { id, text } = singleParagraph((await translationRequest(calls[index]!.request)).paragraphs);
+    expect(text).toBe(expected);
+    calls[index]!.finish(translated([{ id, text: '译' + text }]));
+  }
+  await finishPage(1, 'Held.');
+  await expect.poll(() => calls.length).toBe(3);
+  const lookup = await selectionRequest(calls[2]!.request);
+  expect(lookup.text).toBe('chapter');
+  calls[2]!.finish(selectionResult(lookup, '章节'));
+  await expect(first.getByRole('dialog')).toContainText('章节');
+  await finishPage(3, 'First chapter.');
+  await finishPage(4, 'Retry this.');
+  await finishPage(5, 'Second chapter.');
+  await expect.poll(() => calls.length).toBe(7);
+  expect((await calls[6]!.request.json()).messages[1].content).toBe('Good morning.');
+  calls[6]!.finish(completion('早上好'));
+  await finishPage(7, 'First ending.');
+  await finishPage(8, 'Second ending.');
+  await expect(first.locator('p').last()).toHaveText('First ending.译First ending.');
+  await expect(second.locator('p').last()).toHaveText('Second ending.译Second ending.');
+  expect(model.peak).toBe(1);
+  expect(closed).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
+test('D22 · raising the local limit fills an active article immediately and respects a later pause', async ({ extension }) => {
+  const model = await heldModel(extension, local);
+  const { calls, settings, closed } = model;
+  const article = await startPage(extension, settings, ['Alpha.', 'Beta.', 'Gamma.', 'Delta.']);
+  await expect.poll(() => calls.length).toBe(1);
+  await settings.getByRole('link', { name: 'Usage and performance' }).click();
+  await setConcurrency(settings, 'Local', 2);
+  await expect.poll(() => calls.length).toBe(2);
+  expect(closed).toEqual([]);
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Pause' }).click();
+  await expect(panel.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await panel.close();
+  await setConcurrency(settings, 'Local', 3);
+  async function finish(index: number, source: string) {
+    const { id, text } = singleParagraph((await translationRequest(calls[index]!.request)).paragraphs);
+    expect(text).toBe(source);
+    calls[index]!.finish(translated([{ id, text: '译' + text }]));
+    await expect(article.locator('p').nth(index)).toHaveText(text + '译' + text);
+  }
+  await finish(1, 'Beta.');
+  await finish(0, 'Alpha.');
+  expect(calls).toHaveLength(2);
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await reopened.getByRole('button', { name: 'Resume' }).click();
+  await expect.poll(() => calls.length).toBe(4);
+  await finish(2, 'Gamma.');
+  await finish(3, 'Delta.');
+  await expect(reopened.getByText('4 completed')).toBeVisible();
+  expect(model.peak).toBe(2);
+});
+
+test('D22 · changing a waiting selection and cancelling a queued article discard both before local capacity grows', async ({ extension }) => {
+  const model = await heldModel(extension, local);
+  const { settings, closed, calls } = model;
+  await testSample(settings);
+  await expect.poll(() => calls.length).toBe(1);
+  const article = await startPage(extension, settings, 'Choose <span>another</span> sentence.');
+  await article.locator('p').selectText();
+  await selectionButton(article).click();
+  await expect(waiting(article)).toBeVisible();
+  await article.locator('span').first().selectText();
+  await expect(waiting(article)).toHaveCount(0);
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByText('1 cancelled')).toBeVisible();
+  await panel.close();
+  await article.locator('span').first().selectText();
+  await selectionButton(article).click();
+  await expect(waiting(article)).toBeVisible();
+  const editor = await newWindow(settings, settings.url() + '#usage');
+  await setConcurrency(editor, 'Local', 2);
+  await expect.poll(() => calls.length).toBe(2);
+  const lookup = await selectionRequest(calls[1]!.request);
+  expect(lookup.text).toBe('another');
+  calls[1]!.finish(selectionResult(lookup, '另一'));
+  await expect(article.getByRole('dialog')).toContainText('另一');
+  calls[0]!.finish(completion('早安'));
+  await expect(settings.getByText('早安')).toBeVisible();
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByText('1 cancelled')).toBeVisible();
+  expect(closed).toEqual([1, 0]);
+  expect(model.peak).toBe(2);
+  expect(calls).toHaveLength(2);
 });

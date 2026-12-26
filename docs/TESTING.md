@@ -133,6 +133,10 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 
 Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../models/failure.test.ts)、[阅读单元](../translation/document.test.ts)、[语言筛选](../translation/language.test.ts)和[按标识对齐](../translation/response.test.ts)。先给可复现的输入和独立期望，再通过公开行为验证。保留真实浏览器对布局、权限和实际请求的检查。
 
+[D03 并发设置](../tests/e2e/concurrency-settings.spec.ts)核对两种界面的键盘编辑、错误提示、重启与恢复默认。[D21、D22 跨窗口调度](../tests/e2e/concurrency.spec.ts)从本机模拟服务检查云端和回环地址的在途峰值、调低与调高后补位、主动操作与两篇文章的实发顺序，以及取消和切页。[受控时钟与文档轮换](../models/concurrency.test.ts)单独检查长时间等待和同一文档多次排队。
+
+[D16、D20、D21、D27 单页并发](../tests/e2e/page-concurrency.spec.ts)在本机模拟服务挂起多个批次，只放行其中一批，按实际连接、段落标识、富文本位置及面板进度核对补位和取消。需要严格先后顺序的旧版用例通过 [serial](../tests/e2e/reading.ts) 使用默认一路的回环服务。同源换文章后需要逐次实发的[导航测试](../tests/e2e/navigation.spec.ts)先在设置页关闭本地译文缓存。
+
 ## 多段回归怎么判定
 
 - 先核对每次请求的全部段落、顺序和标识，再核对每个原文位置、译文、失败入口和进度。要保留独立请求的对照样例，可放在不同文章、评论或明确的语义边界两侧。另保留同组多段的乱序、丢项和局部过期检查。

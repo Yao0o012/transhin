@@ -1,4 +1,5 @@
 import { closeTab, leaveArticle, readUsage } from '../usage/service';
+import { loadConcurrency } from '../models/concurrency-limits';
 import { loadBatchLimits } from '../translation/batch';
 import { currentRules, notifyRuleChange } from '../translation/rules';
 import { handlePrompts } from '../prompts/service';
@@ -7,6 +8,7 @@ import { handleGlossary } from '../glossary/service';
 import { showCommandPanel, togglePage, translateSelection, verifyPage } from '../translation/commands';
 import { resolveSelection } from '../selection/settings';
 import { handleTranslation, hasPageAccess, isReader } from '../translation/service';
+import { updateConcurrency } from '../models/concurrency';
 import { handleModels, handleSample } from '../models/service';
 import { loadPreferences } from '../preferences';
 
@@ -16,6 +18,11 @@ async function menuTitle() {
   const preferences = await loadPreferences();
   const language = preferences?.language ?? navigator.language;
   return /^zh(?:-|$)/i.test(language) ? '翻译选中文本' : 'Translate selected text';
+}
+
+// Wakes only existing readers. Each one checks access and its own task state.
+function activate(tabId: number) {
+  void chrome.tabs.sendMessage(tabId, { type: 'activate' }, { frameId: 0 }).catch(() => {});
 }
 
 export default defineBackground(() => {
@@ -29,6 +36,11 @@ export default defineBackground(() => {
   }
   chrome.runtime.onStartup.addListener(refreshMenu);
   chrome.storage.local.onChanged.addListener(changes => {
+    if (updateConcurrency(changes)) {
+      void chrome.tabs.query({ active: true }).then(tabs => {
+        for (const tab of tabs) if (tab.id !== undefined) activate(tab.id);
+      });
+    }
     if (changes.promptCatalog || changes.glossaryRevisions) void notifyRuleChange();
     if (changes.interfaceLanguage) void refreshMenu();
   });
@@ -54,10 +66,7 @@ export default defineBackground(() => {
     }
   });
   chrome.tabs.onRemoved.addListener(tabId => { void closeTab(tabId); });
-  chrome.tabs.onActivated.addListener(({ tabId }) => {
-    // Wakes an inactive reader, if this tab has one. Never inject on activation.
-    void chrome.tabs.sendMessage(tabId, { type: 'activate' }, { frameId: 0 }).catch(() => {});
-  });
+  chrome.tabs.onActivated.addListener(({ tabId }) => activate(tabId));
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (typeof message?.type === 'string' && message.type.startsWith('prompt.')) {
       handlePrompts(message, sender).then(reply, () => reply(null));
@@ -81,7 +90,8 @@ export default defineBackground(() => {
       return true;
     }
     if (message?.type === 'batch.limits' && isReader(sender)) {
-      loadBatchLimits().then(reply, () => reply(null));
+      Promise.all([loadBatchLimits(), loadConcurrency()])
+        .then(([limits, concurrency]) => reply({ ...limits, concurrency }), () => reply(null));
       return true;
     }
     if (message?.type === 'rules.check' && isReader(sender)) {

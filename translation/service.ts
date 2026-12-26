@@ -197,7 +197,12 @@ async function translate(
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
     });
-  }, { signal, waiting: 'operation' in input ? waiting : undefined });
+  }, {
+    signal,
+    waiting: 'operation' in input ? waiting : undefined,
+    documentId: sender.documentId,
+    prefetch: !('operation' in input) && !input.manual,
+  });
   if (typeof value !== 'string') return value;
   const error = await deliveryError();
   if (error) return { error };

@@ -1,32 +1,98 @@
 import { isLoopback, type ModelRef } from './profile';
+import { defaultConcurrency, loadConcurrency, validConcurrency, type Concurrency } from './concurrency-limits';
 
-export const defaultConcurrency = { cloud: 3, local: 1 };
+// One turn per document, FIFO within a document. Rotate by reinserting
+// the document at the end of the Map only if another batch is waiting.
+type Queue = Map<string, Set<() => void>>;
 
-type Pool = { active: number; waiting: Array<() => void> };
+function next(queue: Queue) {
+  const [id, requests] = queue.entries().next().value!;
+  const resume = requests.values().next().value!;
+  requests.delete(resume);
+  queue.delete(id);
+  if (requests.size) queue.set(id, requests);
+  resume();
+}
+
+type Pool = {
+  kind: keyof Concurrency;
+  limit: number;
+  active: number;
+  interactive: Queue;
+  pages: Queue;
+  pageTurn: boolean;
+};
 const pools = new Map<string, Pool>();
 
-export type SlotOptions = { signal?: AbortSignal; waiting?: (queued: boolean) => void };
+let revision = 0;
+
+function dispatch(pool: Pool) {
+  while (pool.active < pool.limit && (pool.pages.size || pool.interactive.size)) {
+    // Give the first contested slot to a direct action. If both queues
+    // remain busy, the next slot belongs to a page.
+    const page = pool.pages.size > 0 && (pool.pageTurn || !pool.interactive.size);
+    const queue = page ? pool.pages : pool.interactive;
+    pool.pageTurn = !page && pool.pages.size > 0;
+    pool.active++;
+    next(queue);
+  }
+}
+
+export function updateConcurrency(changes: Record<string, chrome.storage.StorageChange>) {
+  if (!changes.cloudConcurrency && !changes.localConcurrency) return false;
+  revision++;
+  let raised = false;
+  for (const pool of pools.values()) {
+    const change = changes[pool.kind + 'Concurrency'];
+    if (!change) continue;
+    const limit = validConcurrency(change.newValue) ? change.newValue : defaultConcurrency[pool.kind];
+    if (limit > pool.limit) raised = true;
+    pool.limit = limit;
+    dispatch(pool);
+  }
+  return raised;
+}
+
+export type SlotOptions = {
+  signal?: AbortSignal;
+  waiting?: (queued: boolean) => void;
+  documentId?: string;
+  prefetch?: boolean;
+};
 
 export async function withTranslationSlot<T>(model: ModelRef, run: (queued: boolean) => Promise<T>, options: SlotOptions = {}): Promise<T> {
   const { signal, waiting } = options;
   signal?.throwIfAborted();
-  const limit = isLoopback(new URL(model.baseUrl)) ? defaultConcurrency.local : defaultConcurrency.cloud;
   const key = model.id + ':' + model.revision;
-  const pool = pools.get(key) ?? { active: 0, waiting: [] };
-  pools.set(key, pool);
-  const queued = pool.active >= limit;
+  // Changes applied during the initial storage read supersede its snapshot.
+  while (!pools.has(key)) {
+    const current = revision;
+    const limits = await loadConcurrency();
+    signal?.throwIfAborted();
+    if (current !== revision || pools.has(key)) continue;
+    const kind = isLoopback(new URL(model.baseUrl)) ? 'local' : 'cloud';
+    pools.set(key, { kind, limit: limits[kind], active: 0, interactive: new Map(), pages: new Map(), pageTurn: false });
+  }
+  const pool = pools.get(key)!;
+  const queued = pool.active >= pool.limit;
   if (queued) {
+    const queue = options.prefetch ? pool.pages : pool.interactive;
     waiting?.(true);
     await new Promise<void>((resolve, reject) => {
+      const id = options.documentId ?? '';
+      const requests = queue.get(id) ?? new Set<() => void>();
       function cancel() {
-        pool.waiting.splice(pool.waiting.indexOf(resume), 1);
+        requests.delete(resume);
+        if (!requests.size) queue.delete(id);
+        if (!pool.pages.size) pool.pageTurn = false;
         reject(signal?.reason);
       }
       function resume() {
         signal?.removeEventListener('abort', cancel);
         resolve();
       }
-      pool.waiting.push(resume);
+      requests.add(resume);
+      queue.set(id, requests);
       signal?.addEventListener('abort', cancel, { once: true });
     });
   } else pool.active++;
@@ -35,9 +101,8 @@ export async function withTranslationSlot<T>(model: ModelRef, run: (queued: bool
     if (queued) waiting?.(false);
     return await run(queued);
   } finally {
-    // Hand the slot directly to an existing waiter before admitting new arrivals.
-    const next = pool.waiting.shift();
-    if (next) next();
-    else if (!--pool.active) pools.delete(key);
+    pool.active--;
+    dispatch(pool);
+    if (!pool.active) pools.delete(key);
   }
 }

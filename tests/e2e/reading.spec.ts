@@ -1,6 +1,6 @@
 import { test, expect } from './extension';
 import { customModel, openSettings, saveModel } from './models';
-import { openArticle, mockTranslations } from './reading';
+import { serial, openArticle, mockTranslations } from './reading';
 
 test('A05 · a single click translates rendered paragraphs down to the end of the article', async ({ extension }) => {
   const article = await openArticle(extension, '<p>First paragraph.</p><p style="margin-top:300vh">End of article.</p>');
@@ -22,14 +22,14 @@ test('A05 · a single click translates rendered paragraphs down to the end of th
 });
 
 test('A08/A10/A12 · translations appear once, restoring stops an in-flight request without disturbing the page', async ({ extension }) => {
-  const article = await openArticle(extension, `<style>p { font: bold 19px/30px sans-serif; color: #765432 }</style>
+  const article = await serial.openArticle(extension, `<style>p { font: bold 19px/30px sans-serif; color: #765432 }</style>
     <p>First paragraph.</p><hr><p>Late response.</p><hr><p>Still queued.</p>
     <input aria-label="Name"><button onclick="this.textContent = 'Done'">Save</button>`);
   await article.getByLabel('Name').fill('Ada');
   const sent: string[] = [];
   const waiting = Promise.withResolvers<void>();
   const stopped = Promise.withResolvers<void>();
-  mockTranslations(extension, async ({ paragraphs }, request) => {
+  serial.mockTranslations(extension, async ({ paragraphs }, request) => {
     for (const { text } of paragraphs) {
       sent.push(text);
       if (text === 'Late response.') {
@@ -102,10 +102,10 @@ test('A04/A07 · only visible reading text reaches the authorized model, even wh
 });
 
 test('A09/B17 · only stable, readable replacements can be sent and receive new translations', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>Old introduction.</p><hr><p>Old middle.</p><hr><p>Conclusion.</p>');
+  const article = await serial.openArticle(extension, '<p>Old introduction.</p><hr><p>Old middle.</p><hr><p>Conclusion.</p>');
   const sent: string[] = [];
   const script = '<img src="https://wrong.test/image">终章。';
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     if (!sent.length) {
       await article.getByText('Old introduction.').evaluate(node => { node.textContent = 'Updated introduction.'; });
       await article.getByText('Old middle.').evaluate(node => {
@@ -151,7 +151,7 @@ test('A13 · denying access to a model names the blocked service and leaves the 
 });
 
 test('A05/A12 · an HTTP article keeps translating after closing the popup and stops on navigation', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>New article.</p>');
+  const article = await serial.openArticle(extension, '<p>New article.</p>');
   const paragraphs = Array.from({ length: 32 }, (_, i) => `This is paragraph number ${i + 1}.`);
   await article.route('http://article.test/**', route => route.fulfill({
     contentType: 'text/html',
@@ -160,7 +160,7 @@ test('A05/A12 · an HTTP article keeps translating after closing the popup and s
   await article.goto('http://article.test/');
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
-  mockTranslations(extension, async input => {
+  serial.mockTranslations(extension, async input => {
     sent.push(...input.paragraphs.map(item => item.text));
     if (sent.length === 31) await release.promise;
     return input.paragraphs.map(({ id }) => ({ id, text: `第 ${sent.length} 段。` }));
@@ -181,7 +181,7 @@ test('A05/A12 · an HTTP article keeps translating after closing the popup and s
 });
 
 test('A07 · changing ancestor visibility before dispatch keeps hidden text local', async ({ extension }) => {
-  const article = await openArticle(extension, `
+  const article = await serial.openArticle(extension, `
     <p>First.</p>
     <section><p>Newly private.</p></section>
     <div contenteditable><p contenteditable="false">Private editor.</p></div>
@@ -189,7 +189,7 @@ test('A07 · changing ancestor visibility before dispatch keeps hidden text loca
     <p style="position:absolute;clip:rect(0,0,0,0)">Private hidden label.</p>
     <p contenteditable="false">Read-only prose.</p>`);
   const sent: string[] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     if (!sent.length) await article.locator('section').evaluate(node => node.style.clipPath = 'inset(50%)');
     return paragraphs.map(({ id, text }) => {
       sent.push(text);

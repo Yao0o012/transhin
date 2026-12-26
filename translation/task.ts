@@ -1,4 +1,5 @@
-import type { BatchLimits } from './batch';
+import { isLoopback } from '../models/profile';
+import { defaultBatchLimits, type BatchLimits } from './batch';
 import { maxAutomaticRetries } from '../models/failure';
 import { request, retryDeadline, wait } from './client';
 import { updateLinks } from './formats';
@@ -21,6 +22,12 @@ type Work = {
   failed?: boolean;
   manual?: boolean;
 };
+type Flight = {
+  claimed: Set<Work>;
+  join?: () => void;
+};
+type DispatchLimits = BatchLimits & { concurrency: { local: number; cloud: number } };
+
 type Version = {
   work: Work;
   position: ReturnType<typeof positionOf>;
@@ -41,7 +48,8 @@ export class ReadingTask {
   private results = new Map<string, Map<number, Work>>();
   private retired = new Map<string, Version[]>();
   private queue: ReadingUnit[] = [];
-  private joinFlight?: () => void;
+  private flights = new Set<Flight>();
+  private inactive = false;
   private scrollY = window.scrollY;
   private direction: 'up' | 'down' = 'down';
   private nextRequest = 0;
@@ -94,7 +102,7 @@ export class ReadingTask {
       for (const unit of expired) this.expire(unit);
       if (expired.length) this.queue = this.queue.filter(unit => this.active.has(unit));
       for (const unit of units) this.admit(unit);
-      if (units.length) this.joinFlight?.();
+      if (units.length) for (const flight of this.flights) flight.join?.();
       this.publish();
       if (units.length) void this.drain();
     }, changes => this.generated.inspect(changes) ? () => this.repairAnchors() : undefined, unit => {
@@ -132,16 +140,17 @@ export class ReadingTask {
   }
 
   activate() {
+    this.inactive = false;
     this.activation++;
     this.rescan?.();
     void this.drain();
   }
 
   private get canDispatch() {
-    return !this.controller.signal.aborted && !this.paused && !this.limit && !document.hidden;
+    return !this.controller.signal.aborted && !this.paused && !this.limit && !this.inactive && !document.hidden;
   }
 
-  private priorityOrder() {
+  private priorityOrder(current?: Flight) {
     // A list item or section may contain other independent passages.
     const range = document.createRange();
     const positions = this.queue.map(({ start, end, node }) => {
@@ -150,10 +159,16 @@ export class ReadingTask {
       range.setEndAfter(end);
       return range.getBoundingClientRect();
     });
-    return readingRanges(positions, {
+    const ranges = readingRanges(positions, {
       height: innerHeight, width: innerWidth, direction: this.direction,
     }, (a, b) => !!(this.queue[a]!.end.compareDocumentPosition(this.queue[b]!.end)
       & Node.DOCUMENT_POSITION_FOLLOWING));
+    const others = [...this.flights].filter(flight => flight !== current);
+    if (!others.length) return ranges;
+    return ranges.map(range => range.filter(index => {
+      const work = this.active.get(this.queue[index]!)!.work;
+      return !others.some(flight => flight.claimed.has(work));
+    })).filter(range => range.length);
   }
 
   private async drain() {
@@ -171,209 +186,243 @@ export class ReadingTask {
           continue;
         }
         // A settings edit affects the next selection, including in an active task.
-        const limits = await chrome.runtime.sendMessage<unknown, BatchLimits | null>({ type: 'batch.limits' })
-          .catch(() => null) ?? { batchParagraphs: 1, batchCodePoints: 1 };
+        const limits = await chrome.runtime.sendMessage<unknown, DispatchLimits | null>({ type: 'batch.limits' })
+          .catch(() => null) ?? { batchParagraphs: 1, batchCodePoints: 1, concurrency: { local: 1, cloud: 1 } };
         if (!this.canDispatch || !this.queue.length) break;
-        const activation = this.activation;
+        const kind = isLoopback(new URL(this.selection.model.baseUrl)) ? 'local' : 'cloud';
+        if (this.flights.size >= limits.concurrency[kind]) break;
         const ranges = this.priorityOrder();
-        const order = ranges[0]!;
-        // Keep every position in the queue until the shared request settles.
-        // Its original sender can disappear while another position joins it.
-        const index = order[0]!;
-        const unit = this.queue[index]!;
-        if (!isCurrent(unit)) {
-          this.queue.splice(index, 1);
-          this.expire(unit);
-          this.rescan?.();
-          this.publish();
-          continue;
-        }
-        const { retrySlot } = this.active.get(unit)!.work;
-        const available = (item: ReadingUnit) => {
-          const { work, returning } = this.active.get(item)!;
-          return !returning && !work.manual && (!work.retrySlot || work.retrySlot.request === retrySlot?.request);
-        };
-        // A fresh copy can join the whole request. Never extend a retry
-        // with fresh text or wrap from one copy into the next.
-        const adjacent = (before: ReadingUnit, after: ReadingUnit) => {
-          const left = this.active.get(before)!.work.retrySlot;
-          const right = this.active.get(after)!.work.retrySlot;
-          return left ? left.offset + 1 === right?.offset : !right;
-        };
-        const shareContext = (before: ReadingUnit, after: ReadingUnit) => {
-          const left = this.active.get(before)!.work.cacheSlot;
-          const right = this.active.get(after)!.work.cacheSlot;
-          return adjacent(before, after) && (left ? left.key === right?.key && left.index + 1 === right.index : !right);
-        };
-        const groups = readingBatch(this.queue, order, available, adjacent, limits, shareContext);
-        // Context and position in that context determine reuse. Other groups
-        // sharing the same network request never contribute to this key.
-        const batch = groups.flat();
-        const pending = batch.map(item => this.active.get(item)!.work);
-        const byContext = new Map(groups.map(group =>
-          [groupKey(group), group.map(item => this.active.get(item)!.work)]));
-        const reusable = new Map<Work, Work>();
-        for (const [key, members] of byContext) {
-          if (members[0]!.manual) continue;
-          const cached = this.results.get(key);
-          if (cached) members.forEach((work, index) => {
-            const result = cached.get(index);
-            if (result) reusable.set(work, result);
-            else work.cacheSlot = { key, index };
-          });
-        }
-        if (reusable.size) {
-          // Re-select any unconfirmed positions around the new gaps.
-          this.finish(reusable);
-          continue;
-        }
-        // Bind equivalent queued groups before rendering can change their
-        // viewport priority. Each position keeps its own version and anchors.
-        const recipients = new Map<Work, Work>();
-        if (available(unit)) {
-          const join = (order: number[]) => {
-            const waiting = order.filter(index => {
-              const work = this.active.get(this.queue[index]!)!.work;
-              return !pending.includes(work) && !recipients.has(work);
-            });
-            if (!waiting.some(index => groups.some(items => this.queue[index]!.text === items[0]!.text))) return;
-            for (let i = 0; i < waiting.length;) {
-              // readingGroup checks its neighbours. As at dispatch, its
-              // first candidate needs an independent readability check.
-              if (!isCurrent(this.queue[waiting[i]!]!)) {
-                i++;
-                continue;
-              }
-              const copy = readingGroup(this.queue, waiting.slice(i, i + 3), available, shareContext, limits);
-              i += copy.length;
-              const source = available(copy[0]!) && byContext.get(groupKey(copy));
-              if (source) copy.forEach((item, index) => recipients.set(this.active.get(item)!.work, source[index]!));
-            }
-          };
-          ranges.forEach(join);
-          this.joinFlight = () => this.priorityOrder().forEach(join);
-        }
-        // A retry can reuse the same reading unit. Never accept its earlier response ID.
-        const requestNumber = ++this.requestNumber;
-        const paragraphs = groups.flatMap((items, index) => items.map(({ text, formats, breaks }) => ({
-          // Fixed width keeps the estimate stable on resume. getRandomValues also works on HTTP.
-          id: Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16).padStart(8, '0')).join(''),
-          text, formats, breaks, group: groups.length > 1 ? index + 1 : undefined,
-        })));
-        const { retries } = pending[0]!;
-        const verify = () => {
-          if (!this.canDispatch || !batch.every((item, i) =>
-            this.active.get(item)?.work === pending[i] && isCurrent(item))) return false;
-          // The queue and DOM boundaries may have changed during permission checks.
-          const current = readingBatch(this.queue, this.priorityOrder()[0]!, available, adjacent, limits, shareContext);
-          return current.length === groups.length && current.every((items, i) =>
-            byContext.has(groupKey(items)) && items.length === groups[i]!.length
-            && items.every((item, j) => item === groups[i]![j]));
-        };
-        const missedGroups = [...byContext].flatMap(([key, members], i) =>
-          members.every((work, j) => work.cacheSlot?.key === key && work.cacheSlot.index === j) ? [i + 1] : []);
-        const reply = await request({
-          ...this.selection, paragraphs, missedGroups, manual: pending[0]!.manual,
-        }, signal, verify, retries);
-        this.joinFlight = undefined;
-        if (signal.aborted) return;
-        if ('withdrawn' in reply) {
-          this.rescan?.();
-          continue;
-        }
-        if ('inactive' in reply) {
-          // Don't miss a reactivation that crossed the inactive reply in transit.
-          if (activation === this.activation) return;
-          continue;
-        }
-        if ('waitUntil' in reply) {
-          this.nextRequest = reply.waitUntil;
-          continue;
-        }
-        if ('limit' in reply) {
-          if (!verify()) {
-            this.rescan?.();
-            continue;
-          }
-          this.limit = reply.limit;
-          this.publish();
-          return;
-        }
-        const affected = new Set([...pending, ...recipients.keys()]);
-        const deadline = retryDeadline(reply, retries);
-        if (deadline) {
-          this.nextRequest = deadline;
-          // A split gets its own next retry group, including its copies.
-          if (retries < maxAutomaticRetries) {
-            // The request offset preserves adjacency after a split. Reuse
-            // on return is scoped to the original group and index.
-            const slots = [...byContext].flatMap(([key, members]) => members.map((_, index) => ({ key, index })));
-            for (const work of affected) {
-              work.retries = retries + 1;
-              const offset = pending.indexOf(recipients.get(work) ?? work);
-              work.retrySlot = { request: requestNumber, offset, ...slots[offset]! };
-            }
-            continue;
-          }
-        }
-        const error = 'error' in reply ? reply.error : undefined;
-        if (error === 'rules') return this.stop(error);
-        if (error === 'auth' || error === 'quota' || error === 'permission' || error === 'changed') {
-          this.issue = { code: error, model: this.selection.model };
-          if (error !== 'changed') {
-            this.rescan?.();
-            this.failed += this.queue.filter(item => affected.has(this.active.get(item)!.work)).length;
-          }
-          this.cancel();
-          return;
-        }
-        const localIds = 'translations' in reply && reply.localIds;
-        const cacheHit = 'translations' in reply && reply.cacheHit;
-        if (cacheHit) {
-          for (const [key, members] of byContext) {
-            members.forEach((work, index) => { work.cacheSlot = { key, index }; });
-          }
-          for (const [recipient, sender] of recipients) recipient.cacheSlot = sender.cacheSlot;
-        }
-        const settled = new Map<Work, Work>();
-        batch.forEach((sender, i) => {
-          const { id } = paragraphs[i]!;
-          const match = 'translations' in reply && reply.translations.find(item => item.id === id);
-          // Missing cache slots are still queued. Re-evaluate only the
-          // remaining continuous passages around the delivered results.
-          if ((localIds && !localIds.includes(id)) || (cacheHit && !match)) return;
-          // Retired positions still reference their pending work. Commit a
-          // result only to positions that survive the write-back check.
-          const work = { ...pending[i]! };
-          settled.set(pending[i]!, work);
-          const restored = match ? restoreCode(match.text, sender.code) : undefined;
-          if (match && restored !== undefined) {
-            if (localIds && restored === restoreCode(sender.text, sender.code)) work.filtered = true;
-            else work.translation = match;
-          } else work.failed = true;
-        });
-        for (const [recipient, sender] of recipients) {
-          const result = settled.get(sender);
-          if (result) settled.set(recipient, result);
-        }
-        const displayed = this.finish(settled, localIds || cacheHit ? undefined : retries);
-        reply.acknowledge?.(paragraphs.flatMap(({ id }, i) => {
-          const work = settled.get(pending[i]!);
-          return work && displayed.has(work) ? [id] : [];
-        }));
-        if (!localIds && !pending[0]!.manual) {
-          for (const [key, members] of byContext) {
-            const accepted = new Map<number, Work>();
-            members.forEach((work, i) => {
-              const result = settled.get(work);
-              if (result?.accepted) accepted.set(i, result);
-            });
-            if (accepted.size) this.results.set(key, accepted);
-          }
-        }
+        if (!ranges.length) break;
+
+        // Select in priority order. Once the document confirms a batch, its
+        // connection stays live while the next batch seeks a shared slot.
+        await this.startBatch(limits, ranges);
       }
     } finally {
       this.running = false;
+    }
+  }
+
+  private startBatch(limits: BatchLimits, ranges: number[][]) {
+    const ready = Promise.withResolvers<void>();
+    const flight: Flight = { claimed: new Set() };
+    this.flights.add(flight);
+    void this.processBatch(limits, ranges, flight, ready.resolve).finally(() => {
+      this.flights.delete(flight);
+      ready.resolve();
+      void this.drain();
+    });
+    return ready.promise;
+  }
+
+  private async processBatch(limits: BatchLimits, ranges: number[][], flight: Flight, confirmed: () => void) {
+    const { signal } = this.controller;
+    const activation = this.activation;
+    const order = ranges[0]!;
+    // Keep every position in the queue until the shared request settles.
+    // Its original sender can disappear while another position joins it.
+    const index = order[0]!;
+    const unit = this.queue[index]!;
+    if (!isCurrent(unit)) {
+      this.queue.splice(index, 1);
+      this.expire(unit);
+      this.rescan?.();
+      this.publish();
+      return;
+    }
+    const { retrySlot } = this.active.get(unit)!.work;
+    const available = (item: ReadingUnit) => {
+      const { work, returning } = this.active.get(item)!;
+      return !returning && !work.manual && (!work.retrySlot || work.retrySlot.request === retrySlot?.request);
+    };
+    // A fresh copy can join the whole request. Never extend a retry
+    // with fresh text or wrap from one copy into the next.
+    const adjacent = (before: ReadingUnit, after: ReadingUnit) => {
+      const left = this.active.get(before)!.work.retrySlot;
+      const right = this.active.get(after)!.work.retrySlot;
+      return left ? left.offset + 1 === right?.offset : !right;
+    };
+    const shareContext = (before: ReadingUnit, after: ReadingUnit) => {
+      const left = this.active.get(before)!.work.cacheSlot;
+      const right = this.active.get(after)!.work.cacheSlot;
+      return adjacent(before, after) && (left ? left.key === right?.key && left.index + 1 === right.index : !right);
+    };
+    const groups = readingBatch(this.queue, order, available, adjacent, limits, shareContext);
+    // Context and position in that context determine reuse. Other groups
+    // sharing the same network request never contribute to this key.
+    const batch = groups.flat();
+    const pending = batch.map(item => this.active.get(item)!.work);
+    for (const work of pending) flight.claimed.add(work);
+    const byContext = new Map(groups.map(group =>
+      [groupKey(group), group.map(item => this.active.get(item)!.work)]));
+    const reusable = new Map<Work, Work>();
+    for (const [key, members] of byContext) {
+      if (members[0]!.manual) continue;
+      const cached = this.results.get(key);
+      if (cached) members.forEach((work, index) => {
+        const result = cached.get(index);
+        if (result) reusable.set(work, result);
+        else work.cacheSlot = { key, index };
+      });
+    }
+    if (reusable.size) {
+      // Re-select any unconfirmed positions around the new gaps.
+      this.finish(reusable);
+      return;
+    }
+    // Bind equivalent queued groups before rendering can change their
+    // viewport priority. Each position keeps its own version and anchors.
+    const recipients = new Map<Work, Work>();
+    if (available(unit)) {
+      const join = (order: number[]) => {
+        const waiting = order.filter(index => {
+          const work = this.active.get(this.queue[index]!)!.work;
+          return !pending.includes(work) && !recipients.has(work);
+        });
+        if (!waiting.some(index => groups.some(items => this.queue[index]!.text === items[0]!.text))) return;
+        for (let i = 0; i < waiting.length;) {
+          // readingGroup checks its neighbours. As at dispatch, its
+          // first candidate needs an independent readability check.
+          if (!isCurrent(this.queue[waiting[i]!]!)) {
+            i++;
+            continue;
+          }
+          const copy = readingGroup(this.queue, waiting.slice(i, i + 3), available, shareContext, limits);
+          i += copy.length;
+          const source = available(copy[0]!) && byContext.get(groupKey(copy));
+          if (source) copy.forEach((item, index) => {
+            const work = this.active.get(item)!.work;
+            flight.claimed.add(work);
+            recipients.set(work, source[index]!);
+          });
+        }
+      };
+      ranges.forEach(join);
+      flight.join = () => this.priorityOrder().forEach(join);
+    }
+    // A retry can reuse the same reading unit. Never accept its earlier response ID.
+    const requestNumber = ++this.requestNumber;
+    const paragraphs = groups.flatMap((items, index) => items.map(({ text, formats, breaks }) => ({
+      // Fixed width keeps the estimate stable on resume. getRandomValues also works on HTTP.
+      id: Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16).padStart(8, '0')).join(''),
+      text, formats, breaks, group: groups.length > 1 ? index + 1 : undefined,
+    })));
+    const { retries } = pending[0]!;
+    const verify = () => {
+      if (!this.canDispatch || !batch.every((item, i) =>
+        this.active.get(item)?.work === pending[i] && isCurrent(item))) return false;
+      // An explicit retry never borrows neighbours or competes with the viewport.
+      if (pending[0]!.manual) return true;
+      // The queue and DOM boundaries may have changed during permission checks.
+      const current = readingBatch(this.queue, this.priorityOrder(flight)[0]!, available, adjacent, limits, shareContext);
+      return current.length === groups.length && current.every((items, i) =>
+        byContext.has(groupKey(items)) && items.length === groups[i]!.length
+        && items.every((item, j) => item === groups[i]![j]));
+    };
+    const beforeSend = () => {
+      if (!verify()) return false;
+      confirmed();
+      return true;
+    };
+    const missedGroups = [...byContext].flatMap(([key, members], i) =>
+      members.every((work, j) => work.cacheSlot?.key === key && work.cacheSlot.index === j) ? [i + 1] : []);
+    const reply = await request({
+      ...this.selection, paragraphs, missedGroups, manual: pending[0]!.manual,
+    }, signal, beforeSend, retries);
+    if (signal.aborted) return;
+    if ('withdrawn' in reply) {
+      this.rescan?.();
+      return;
+    }
+    if ('inactive' in reply) {
+      // Don't miss a reactivation that crossed the inactive reply in transit.
+      if (activation === this.activation) this.inactive = true;
+      return;
+    }
+    if ('waitUntil' in reply) {
+      this.nextRequest = reply.waitUntil;
+      return;
+    }
+    if ('limit' in reply) {
+      if (!verify()) {
+        this.rescan?.();
+        return;
+      }
+      this.limit = reply.limit;
+      this.publish();
+      return;
+    }
+    const affected = new Set([...pending, ...recipients.keys()]);
+    const deadline = retryDeadline(reply, retries);
+    if (deadline) {
+      this.nextRequest = deadline;
+      // A split gets its own next retry group, including its copies.
+      if (retries < maxAutomaticRetries) {
+        // The request offset preserves adjacency after a split. Reuse
+        // on return is scoped to the original group and index.
+        const slots = [...byContext].flatMap(([key, members]) => members.map((_, index) => ({ key, index })));
+        for (const work of affected) {
+          work.retries = retries + 1;
+          const offset = pending.indexOf(recipients.get(work) ?? work);
+          work.retrySlot = { request: requestNumber, offset, ...slots[offset]! };
+        }
+        return;
+      }
+    }
+    const error = 'error' in reply ? reply.error : undefined;
+    if (error === 'rules') return this.stop(error);
+    if (error === 'auth' || error === 'quota' || error === 'permission' || error === 'changed') {
+      this.issue = { code: error, model: this.selection.model };
+      if (error !== 'changed') {
+        this.rescan?.();
+        this.failed += this.queue.filter(item => affected.has(this.active.get(item)!.work)).length;
+      }
+      this.cancel();
+      return;
+    }
+    const localIds = 'translations' in reply && reply.localIds;
+    const cacheHit = 'translations' in reply && reply.cacheHit;
+    if (cacheHit) {
+      for (const [key, members] of byContext) {
+        members.forEach((work, index) => { work.cacheSlot = { key, index }; });
+      }
+      for (const [recipient, sender] of recipients) recipient.cacheSlot = sender.cacheSlot;
+    }
+    const settled = new Map<Work, Work>();
+    batch.forEach((sender, i) => {
+      const { id } = paragraphs[i]!;
+      const match = 'translations' in reply && reply.translations.find(item => item.id === id);
+      // Missing cache slots are still queued. Re-evaluate only the
+      // remaining continuous passages around the delivered results.
+      if ((localIds && !localIds.includes(id)) || (cacheHit && !match)) return;
+      // Retired positions still reference their pending work. Commit a
+      // result only to positions that survive the write-back check.
+      const work = { ...pending[i]! };
+      settled.set(pending[i]!, work);
+      const restored = match ? restoreCode(match.text, sender.code) : undefined;
+      if (match && restored !== undefined) {
+        if (localIds && restored === restoreCode(sender.text, sender.code)) work.filtered = true;
+        else work.translation = match;
+      } else work.failed = true;
+    });
+    for (const [recipient, sender] of recipients) {
+      const result = settled.get(sender);
+      if (result) settled.set(recipient, result);
+    }
+    const displayed = this.finish(settled, localIds || cacheHit ? undefined : retries);
+    reply.acknowledge?.(paragraphs.flatMap(({ id }, i) => {
+      const work = settled.get(pending[i]!);
+      return work && displayed.has(work) ? [id] : [];
+    }));
+    if (!localIds && !pending[0]!.manual) {
+      for (const [key, members] of byContext) {
+        const accepted = new Map<number, Work>();
+        members.forEach((work, i) => {
+          const result = settled.get(work);
+          if (result?.accepted) accepted.set(i, result);
+        });
+        if (accepted.size) this.results.set(key, accepted);
+      }
     }
   }
 
@@ -537,6 +586,9 @@ export class ReadingTask {
       } else {
         version.work = { retries: 0, manual: true };
         this.queue.unshift(unit);
+        // Join the shared queue as a user action even when this page has
+        // filled its prefetch slots. The background still enforces the cap.
+        if (this.canDispatch && this.nextRequest <= Date.now()) void this.startBatch(defaultBatchLimits, [[0]]);
       }
       this.publish();
       void this.drain();
@@ -549,7 +601,7 @@ export class ReadingTask {
     this.rescan = undefined;
     this.stabilizing = false;
     this.queue.length = 0;
-    this.joinFlight = undefined;
+    this.flights.clear();
     this.active.clear();
     this.results.clear();
     this.retired.clear();

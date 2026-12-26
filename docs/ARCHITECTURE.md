@@ -44,7 +44,7 @@ flowchart LR
 | `status`、`choose`、`start`、`retranslate`、`restore` | 面板或后台 → 当前文档 | 核对活动标签页的顶层文档，按 `tabId + documentId` 注入 `reader.js` 并发送后续命令。自 v0.2.0 起，`status` 还返回文档内的文章编号 `articleId`。后续命令携带此编号，避免服务授权期间换文章后误发。 |
 | `page.verify` | 顶层文档 → 后台 | 面板取得服务许可或整页快捷键发起任务后，后台核对原文档的网页访问、活动标签页、当前有效选择及服务许可。文档再次检查文章编号和临时选择，通过后才创建或替换任务。 |
 | `translate-selection` | 后台 → 顶层文档 | 按当前文章编号交给[划词入口](../selection/reader.ts)复核实时选区。网页小按钮从本地进入同一路径。菜单文本不作为模型输入。 |
-| `batch.limits` | 内容脚本 → 后台 | 每次整页选批只读取当前批量上限，复核提供消息的顶层文档。 |
+| `batch.limits` | 内容脚本 → 后台 | 每次整页选批读取批量和并发上限，复核发送消息的顶层文档。文档据此控制本页预取，实际发送的共享名额由后台分配。 |
 | `selection.settings` | 内容脚本 → 后台 | 返回本次划词的无密钥模型引用、目标语言、适用术语版本、界面语言和外观。短语与句段增加共用状态、风格和适用提示词引用。尚未迁移时提示打开扩展页。 |
 | `prompt.summary` | 面板或设置页 → 后台 | 读取默认提示词摘要，按需取得选择列表，不含正文。 |
 | `prompt.*`、`glossary.*` 的目录读写 | 设置页 → 后台 | 受信任的设置页管理全文。保存、删除或设置默认项时在锁内重读和核对版本。 |
@@ -70,6 +70,7 @@ flowchart LR
 | `chrome.storage.local` 的 `defaultStyle` | 风格标识及偏好修订号，缺省为通用翻译 | [风格选择](../translation/styles.ts)与其他偏好共用 `preferences` 锁。修订号防止并发覆盖。已启动的翻译固定风格，改选只影响下一次操作。 |
 | `chrome.storage.local` 的 `promptCatalog`、`glossary`、`glossaryRevisions` | 提示词和默认引用、术语表、各语言和通用范围的修订计数 | 分别在受信任上下文读写，缺省无提示词、无词条。模型、提示词和词条的修订彼此独立。 |
 | `chrome.storage.session` | [调用限制](../models/availability.ts)按 `restriction:<id>:<revision>` 保存，跨同一会话内的标签页共享 | 硬停止和限流截止时间可同时存在。对应锁保护限制合并。 |
+| `chrome.storage.local` 的 `cloudConcurrency`、`localConcurrency`（v0.4.0 开发版） | [并发设置](../ui/ConcurrencySettings.tsx)分别保存 1–8 路，云端默认 3 路、本机默认 1 路 | [后台](../entrypoints/background.ts)监听变更，更新等待队列的上限。上调后用 `activate` 唤醒活动标签页已注入的主文档，仍由原文档核对权限和任务状态。 |
 | 扩展后台内存（v0.4.0 开发版） | [翻译并发](../models/concurrency.ts)按配置 ID 和修订号维护在途数及等待队列 | 各窗口、标签页和翻译入口共用。传输结束或撤回后释放。后台重启后的校对与恢复属于 [#83](specs/v0.4.0-tickets.md)。 |
 | 当前文档内存及网页 | 页面临时配置、整页任务、选区、所在句、占位内容、失败提示与译文 | 取消释放整页去重数据，保留已显示译文。恢复还会关闭划词并清除生成物，保留文档的临时选择。新文档重新初始化，任务内去重随任务结束。 |
 | 普通窗口的扩展 IndexedDB（v0.4.0 开发版） | [本地缓存](../cache/database.ts)保存摘要、版本、已接收译文及计量信息 | 由后台访问。设置页通过 [cache.*](../cache/service.ts) 读取摘要、切换开关或确认清空。内容脚本不能按键查询或枚举。无痕跳过。 |
