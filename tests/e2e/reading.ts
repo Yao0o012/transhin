@@ -14,9 +14,13 @@ export async function openArticle(extension: Extension, html: string) {
   return page;
 }
 
-export async function translationRequest(request: Request): Promise<TranslationRequest> {
+export async function modelInput<T>(request: Request): Promise<T> {
   const body = await request.clone().json();
   return JSON.parse(body.messages[1].content);
+}
+
+export function translationRequest(request: Request) {
+  return modelInput<TranslationRequest>(request);
 }
 
 export function completion(content: string) {

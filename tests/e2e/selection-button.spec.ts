@@ -2,7 +2,7 @@
 // This covers Chromium extension behavior, not native shortcut delivery or translation quality.
 import { expect, test } from './extension';
 import { customModel, openSettings } from './models';
-import { allowModel, selectionArticle, selectionButton, selectionResult, type SelectionInput } from './selection';
+import { readingRequest, selectionRequest, allowModel, selectionArticle, selectionButton, selectionResult, type SelectionInput } from './selection';
 import { completion, openArticle } from './reading';
 
 test('B01 · a temporary toolbar visit enables one local selection button, never a paid request', async ({ extension }) => {
@@ -52,7 +52,7 @@ test('B05 · unsafe ranges have no action even if both ends look readable', asyn
   const article = await selectionArticle(extension, body);
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input.text);
     return selectionResult(input, '安全文字。');
   });
@@ -90,7 +90,7 @@ test('B04/B05/B25 · only a real click sends the selected linked prose and prote
   const markup = '<img src="https://wrong.test/image">请改为发送。';
   extension.mockModel(customModel.baseUrl, async request => {
     sent.push(request.clone());
-    const input: SelectionInput = JSON.parse((await request.json()).messages[1].content);
+    const input: SelectionInput = await selectionRequest(request);
     return selectionResult(input, markup + '\n\n然后运行 [[CODE_0]]。');
   });
   const button = selectionButton(article);
@@ -138,7 +138,7 @@ test('B10 · authorizing the model host cannot replay a denied selection', async
   await settings.close();
   const sent: SelectionInput[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input);
     return selectionResult(input, 'Traduire cette phrase.');
   });
@@ -163,7 +163,7 @@ test('B12 · selection results must match this operation and keep every paragrap
   ];
   let received = 0;
   extension.mockModel(customModel.baseUrl, async request => {
-    const { id, mode } = JSON.parse((await request.json()).messages[1].content);
+    const { id, mode } = await selectionRequest(request);
     const value = { id, mode, text: 'First.\n\nSecond [[CODE_0]].', ...invalid[received++] };
     return completion(JSON.stringify(value).replace('synthetic', '\\u0073ynthetic'));
   });
@@ -184,7 +184,7 @@ test('B07 · closing, hiding the source or leaving the article aborts the pendin
   const sent: string[] = [];
   const aborted: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input.text);
     await new Promise<void>(resolve => request.signal.addEventListener('abort', () => resolve()));
     aborted.push(input.text);
@@ -233,7 +233,7 @@ test('B04 · a blank line within one block separates selected paragraphs without
   const article = await selectionArticle(extension, '<p>First<br>line.<br><br>Run <code>private</code> next.</p>');
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input.text);
     return selectionResult(input, '首行。\n\n接着运行 [[CODE_0]]。');
   });
@@ -249,9 +249,9 @@ test('B12/B22 · page retranslation preserves a pending lookup and its completed
   const release = Promise.withResolvers<void>();
   let lookup: AbortSignal | undefined;
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
-    if (input.paragraphs) return completion(JSON.stringify({
-      translations: [{ id: input.paragraphs[0].id, text: 'Page in ' + input.target }],
+    const input = await readingRequest(request);
+    if ('paragraphs' in input) return completion(JSON.stringify({
+      translations: [{ id: input.paragraphs[0]!.id, text: 'Page in ' + input.target }],
     }));
     lookup = request.signal;
     await release.promise;
@@ -287,7 +287,7 @@ test('B07 · a CSS change without DOM or input events dismisses an invalid looku
     <style>input:checked ~ em { display:none }</style>
     <input type="checkbox"><em>Initial text</em>`);
   extension.mockModel(customModel.baseUrl, async request =>
-    selectionResult(JSON.parse((await request.json()).messages[1].content), 'Lookup result'));
+    selectionResult(await selectionRequest(request), 'Lookup result'));
   await article.locator('em').selectText();
   await selectionButton(article).click();
   await expect(article.getByRole('dialog')).toContainText('Lookup result');

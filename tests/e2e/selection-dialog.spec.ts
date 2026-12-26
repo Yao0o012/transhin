@@ -3,7 +3,7 @@
 import { expect, test } from './extension';
 import { completion, translated } from './reading';
 import { customModel, openSettings, saveModel } from './models';
-import { selectionArticle, selectionButton, selectionResult } from './selection';
+import { readingRequest, selectionRequest, selectionArticle, selectionButton, selectionResult } from './selection';
 
 test('B07 · only the open dialog consumes Escape and an outside click closes it without stealing the click', async ({ extension }) => {
   const article = await selectionArticle(extension, `
@@ -14,7 +14,7 @@ test('B07 · only the open dialog consumes Escape and an outside click closes it
       if (e.key === 'Escape') document.querySelector('output').value++;
     })</script>`);
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     return selectionResult(input, 'Translation ready.');
   });
   const dialog = article.getByRole('dialog');
@@ -41,7 +41,7 @@ test('B06 · keyboard users can scroll and copy a long result at the edge of the
   await article.setViewportSize({ width: 390, height: 420 });
   const result = '首行。\n' + '仅复制展示的译文。'.repeat(100) + '末行。';
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     return selectionResult(input, result);
   });
   await article.getByText('A long phrase.').selectText();
@@ -76,7 +76,7 @@ test('B06 · denied clipboard access keeps the result available for manual selec
   await extension.context.grantPermissions([], { origin: 'https://reader.test' });
   const result = 'Select this text manually.';
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     return selectionResult(input, result);
   });
   await article.getByText('Copy this.').selectText();
@@ -103,9 +103,9 @@ test('B12 · retry only the malformed selection while the page is running, then 
   const release = Promise.withResolvers<void>();
   const markup = '<script>document.body.remove()</script>译文。';
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
-    if (input.paragraphs) {
-      pages.push(input.paragraphs[0].text);
+    const input = await readingRequest(request);
+    if ('paragraphs' in input) {
+      pages.push(input.paragraphs[0]!.text);
       pageRequest = request;
       await release.promise;
       return translated([]);
@@ -159,7 +159,7 @@ test('B09/B12 · a retry never sends an old selection after changing its target 
   const article = await selectionArticle(extension, '<p>First phrase.</p><p>Second phrase.</p>');
   const sent: string[][] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push([input.text, input.target, request.headers.get('authorization')!]);
     return completion('malformed');
   });
@@ -193,7 +193,7 @@ test('B06 · dialog follows system colors, then respects the chosen language and
   const article = await selectionArticle(extension, '<p>First phrase.</p><p>Second phrase.</p><p>Third phrase.</p>');
   const release = Promise.withResolvers<void>();
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     if (input.text === 'Second phrase.') await release.promise;
     return selectionResult(input, '译文。');
   });
@@ -242,7 +242,7 @@ test('B07 · rapid double click sends once and a late reply cannot replace the n
   const returned = Promise.withResolvers<void>();
   let first: Request | undefined;
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input.text);
     if (input.text === 'Request A.') {
       first = request;
@@ -274,8 +274,8 @@ test('B03/B06 · copying a retried word includes the displayed meanings and excl
   const article = await selectionArticle(extension, '<p>The client opens a <em>port</em>.</p>');
   const sent: string[][] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const { id, mode, text, sentence } = JSON.parse((await request.json()).messages[1].content);
-    sent.push([mode, text, sentence]);
+    const { id, mode, text, sentence } = await selectionRequest(request);
+    sent.push([mode, text, sentence!]);
     if (sent.length === 1) return completion('malformed');
     return completion(JSON.stringify({ id, mode, text: '端口', alternatives: ['港口'] }));
   });

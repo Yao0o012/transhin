@@ -1,3 +1,4 @@
+import { maxAutomaticRetries } from '../models/failure';
 import { request, retryDeadline, wait } from './client';
 import { restoreCode } from './code';
 import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
@@ -152,7 +153,7 @@ export class ReadingTask {
         const deadline = retryDeadline(reply, work.retries);
         if (deadline) {
           this.nextRequest = deadline;
-          if (work.retries < 2) {
+          if (work.retries < maxAutomaticRetries) {
             work.retries++;
             continue;
           }

@@ -3,7 +3,7 @@
 import { expect, test } from './extension';
 import { customModel } from './models';
 import { completion } from './reading';
-import { selectionArticle, selectionButton } from './selection';
+import { selectionRequest, selectionArticle, selectionButton } from './selection';
 
 test('B03/B25 · a word sends only its sentence and shows this meaning before other senses', async ({ extension }) => {
   const article = await selectionArticle(extension, `
@@ -63,7 +63,7 @@ test('B03/B07 · editing a sibling in the sentence cancels an in-flight meaning 
   const gate = Promise.withResolvers<void>();
   let aborted = false;
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input);
     request.signal.addEventListener('abort', () => { aborted = true; });
     await gate.promise;
@@ -97,7 +97,7 @@ test('B03/B12 · a word requires a matching, nonempty primary meaning and can om
   ];
   let index = 0;
   extension.mockModel(customModel.baseUrl, async request => {
-    const { id, mode } = JSON.parse((await request.json()).messages[1].content);
+    const { id, mode } = await selectionRequest(request);
     const value = { id, mode, text: '端口', ...invalid[index++] };
     return completion(JSON.stringify(value).replace('synthetic', '\\u0073ynthetic'));
   });

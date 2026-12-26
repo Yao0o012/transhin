@@ -1,5 +1,6 @@
 import { selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
 import { recordFailure, restriction } from '../models/availability';
+import { validRetryCount } from '../models/failure';
 import { sameModel } from '../models/profile';
 import { alignTranslations } from './response';
 import { loadModels } from '../models/service';
@@ -17,6 +18,28 @@ function paragraphMessages({ target, paragraphs }: TranslationRequest) {
 
 type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: number };
 
+// Select the outbound format, response validation and error origin together.
+// JSON escapes may hide a credential from the transport's raw text check.
+function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: string) {
+  if ('operation' in input) return {
+    messages: selectionMessages(input),
+    pageTab: undefined,
+    parse(value: string): TranslationReply {
+      const result = selectionResult(input.operation, value, apiKey);
+      return result ? { result } : { error: 'invalid' };
+    },
+  };
+  return {
+    messages: paragraphMessages(input),
+    pageTab: tabId,
+    parse(value: string): TranslationReply {
+      const translations = alignTranslations(input.paragraphs, value)
+        .filter(({ text }) => !apiKey || !text.includes(apiKey));
+      return { translations };
+    },
+  };
+}
+
 class InactiveTab extends Error {}
 
 // A content script may survive Chrome blocking the site. Ask Chrome about
@@ -32,12 +55,12 @@ export async function hasPageAccess(sender: Reader) {
 async function translate(input: DispatchRequest, sender: Reader, signal: AbortSignal): Promise<TranslationReply> {
   const tabId = sender.tab.id;
   const { model, target, retries } = input;
-  if (![0, 1, 2].includes(retries)) return { error: 'invalid' };
+  if (!validRetryCount(retries)) return { error: 'invalid' };
   const { profiles } = await loadModels();
   const profile = profiles.find(item => item.id === model.id);
   if (!profile || !sameModel(profile, model)) return { error: 'changed' };
   if (typeof target !== 'string' || !target.trim()) return { error: 'invalid' };
-  const messages = 'operation' in input ? selectionMessages(input) : paragraphMessages(input);
+  const { messages, pageTab, parse } = prepareTranslation(input, tabId, profile.apiKey);
   if (!messages) return { error: 'invalid' };
   const block = await restriction(profile);
   if (block.stop) return { error: block.stop.code };
@@ -53,17 +76,10 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
       if (!(await chrome.tabs.get(tabId)).active) throw new InactiveTab();
     },
   }).catch(async error => {
-    await recordFailure(profile, error, { retries, pageTab: 'operation' in input ? undefined : tabId });
+    await recordFailure(profile, error, { retries, pageTab });
     throw error;
   });
-  // JSON escapes may hide a credential from the transport's raw text check.
-  if ('operation' in input) {
-    const result = selectionResult(input.operation, value, profile.apiKey);
-    return result ? { result } : { error: 'invalid' };
-  }
-  const translations = alignTranslations(input.paragraphs, value)
-    .filter(({ text }) => !profile.apiKey || !text.includes(profile.apiKey));
-  return { translations };
+  return parse(value);
 }
 
 type Reader = chrome.runtime.MessageSender & { tab: chrome.tabs.Tab & { id: number }; documentId: string };

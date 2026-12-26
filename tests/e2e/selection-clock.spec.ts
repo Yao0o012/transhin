@@ -2,14 +2,14 @@
 // extension messaging, model service, authorization and real selections remain live.
 import { expect, test } from './extension';
 import { customModel } from './models';
-import { selectionArticle, selectionButton, selectionResult } from './selection';
+import { selectionRequest, selectionArticle, selectionButton, selectionResult } from './selection';
 
 test('B24 · a selection retries after 500 ms and drops its next retry if the source changes', async ({ extension }) => {
   const page = await selectionArticle(extension, '<p>Original text.</p>');
   const release = Promise.withResolvers<void>();
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input.text);
     await release.promise;
     if (sent.length < 3) return new Response(null, { status: 504 });

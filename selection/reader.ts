@@ -1,3 +1,4 @@
+import { maxAutomaticRetries } from '../models/failure';
 import { accessRemoved } from '../models/profile';
 import type { AccountStop } from '../models/availability';
 import { modelAdvice } from '../ui/modelAdvice';
@@ -176,7 +177,7 @@ export function createSelectionReader(choice: () => PageChoice) {
       else if ('inactive' in reply) deadline = Date.now();
       else {
         const next = retryDeadline(reply, retries);
-        if (!next || retries >= 2) break;
+        if (!next || retries >= maxAutomaticRetries) break;
         retries++;
         deadline = next;
       }

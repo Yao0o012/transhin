@@ -2,7 +2,7 @@
 // The local model endpoint can verify the payload and request count, not translation quality.
 import { expect, test, type Extension } from './extension';
 import { customModel, openSettings, saveModel } from './models';
-import { allowModel, selectionButton, selectionResult, type SelectionInput } from './selection';
+import { selectionRequest, allowModel, selectionButton, selectionResult, type SelectionInput } from './selection';
 
 async function readyModel(extension: Extension) {
   const settings = await openSettings(extension);
@@ -28,7 +28,7 @@ test('B02/B07 · the selection shortcut starts once on a fresh page and enables 
   const sent: SelectionInput[] = [];
   const pending = Promise.withResolvers<void>();
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input);
     await pending.promise;
     return selectionResult(input, '选中文字');
@@ -78,7 +78,7 @@ test('B11 · selection binding follows Chrome and the mouse button still works a
   const article = await freshArticle(extension);
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input.text);
     return selectionResult(input, 'Selected: ' + input.text);
   });
@@ -163,7 +163,7 @@ test.describe('Selection command after upgrade', () => {
 
       const sent: SelectionInput[] = [];
       extension.mockModel(customModel.baseUrl, async request => {
-        const input = JSON.parse((await request.json()).messages[1].content);
+        const input = await selectionRequest(request);
         sent.push(input);
         return selectionResult(input, 'Valinn texti');
       });

@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './extension';
 import { customModel, notes, openSettings, saveModel } from './models';
 import { mockTranslations } from './reading';
-import { allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
+import { selectionRequest, allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
 
 async function revoke(panel: Page, model = customModel) {
   expect(await panel.evaluate(base => chrome.permissions.remove({
@@ -54,7 +54,7 @@ test('B10 · revoking the independent selection service aborts its request while
   const release = Promise.withResolvers<void>();
   let aborted = false;
   extension.mockModel(notes.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     lookups.push(input.text);
     if (lookups.length === 1) {
       request.signal.addEventListener('abort', () => { aborted = true; });
@@ -99,7 +99,7 @@ test('B10 · visiting the model host grants neither persistent reading nor permi
   await article.goto('https://model.test/story');
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input.text);
     return selectionResult(input, 'Translated.');
   });
@@ -174,7 +174,7 @@ test('B10 · crossing origins loses temporary page access and requires a fresh i
   const sent: string[] = [];
   let pending: AbortSignal | undefined;
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input.text);
     if (sent.length === 1) {
       pending = request.signal;

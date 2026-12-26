@@ -18,6 +18,12 @@ export function classifyFailure(status: number, body: unknown): QueryError {
   return 'invalid';
 }
 
+export const maxAutomaticRetries = 2;
+
+export function validRetryCount(retries: number) {
+  return Number.isInteger(retries) && retries >= 0 && retries <= maxAutomaticRetries;
+}
+
 export function backoff(code: 'network' | 'rate', retries: number) {
   return (code === 'rate' ? 1000 : 500) * 2 ** retries;
 }

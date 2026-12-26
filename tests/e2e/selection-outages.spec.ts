@@ -3,13 +3,13 @@
 import { expect, test } from './extension';
 import { completion, translated } from './reading';
 import { customModel, notes, openSettings, saveModel } from './models';
-import { allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
+import { readingRequest, selectionRequest, allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
 
 test('B24 · a selection retries a timeout and temporary failure twice before offering manual retry', async ({ extension }) => {
   const article = await selectionArticle(extension, '<p>Look up this phrase.</p>');
   const times: number[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     times.push(Date.now());
     if (times.length <= 3) return new Response(null, { status: times.length === 1 ? 504 : 503 });
     return selectionResult(input, 'Recovered.');
@@ -52,7 +52,7 @@ test('B24 · selection, page and sample share deadlines across tabs without spen
     const times = input.paragraphs ? pageTimes : selectionTimes;
     times.push(Date.now());
     if (times.length === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '3' } });
-    if (input.paragraphs) return translated([{ id: input.paragraphs[0].id, text: '页面译文。' }]);
+    if (input.paragraphs) return translated([{ id: input.paragraphs[0]!.id, text: '页面译文。' }]);
     if (times.length === 2) return new Response(null, { status: 503 });
     return selectionResult(input, '划词译文。');
   });
@@ -107,8 +107,8 @@ test('B24 · a failed selection stops the same account on an idle page, even aft
     }
     const input = JSON.parse(message);
     if (input.paragraphs) {
-      sent.push(input.paragraphs[0].text);
-      return translated([{ id: input.paragraphs[0].id, text: '已完成。' }]);
+      sent.push(input.paragraphs[0]!.text);
+      return translated([{ id: input.paragraphs[0]!.id, text: '已完成。' }]);
     }
     sent.push(input.text);
     return Response.json({ error: { message: 'private error ' + customModel.apiKey } }, { status: 401 });
@@ -144,9 +144,9 @@ test('B24 · an account stop interrupts a waiting selection without blocking an 
   const release = Promise.withResolvers<void>();
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await readingRequest(request);
     sent.push(request.headers.get('authorization')!);
-    if (input.paragraphs) {
+    if ('paragraphs' in input) {
       await release.promise;
       return Response.json({ error: { code: 'insufficient_quota', message: customModel.apiKey } }, { status: 429 });
     }
@@ -176,7 +176,7 @@ test('B24 · an account stop interrupts a waiting selection without blocking an 
   await settings.getByRole('link', { name: 'Advanced' }).click();
   await settings.getByRole('combobox', { name: 'Selection model' }).selectOption({ label: notes.name });
   extension.mockModel(notes.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(request.headers.get('authorization')!);
     return selectionResult(input, 'Independent translation.');
   });
@@ -193,11 +193,11 @@ test('B24 · closing a repeatedly throttled selection preserves the longer deadl
   const page: number[] = [];
   const lookup: number[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
-    if (input.paragraphs) {
+    const input = await readingRequest(request);
+    if ('paragraphs' in input) {
       page.push(Date.now());
       if (page.length === 1) await release.promise;
-      return translated([{ id: input.paragraphs[0].id, text: '第' + page.length + '段。' }]);
+      return translated([{ id: input.paragraphs[0]!.id, text: '第' + page.length + '段。' }]);
     }
     lookup.push(Date.now());
     return new Response(null, { status: 429 });
@@ -223,7 +223,7 @@ test('B12/B24 · a failed lookup cannot count an unsent paragraph as failed', as
   const article = await selectionArticle(extension, '<p>Pending text.</p>');
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    const input = JSON.parse((await request.json()).messages[1].content);
+    const input = await selectionRequest(request);
     sent.push(input.text);
     return new Response(null, { status: 401 });
   });
