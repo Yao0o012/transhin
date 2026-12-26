@@ -1,22 +1,33 @@
 import { restoreCode } from './code';
-import { isCurrent, type ReadingUnit } from './document';
+import { isCurrent, readable, type ReadingUnit } from './document';
 
 const proseParagraph = 'p:not([role], .comment, [data-comment-id], [itemprop~="comment"])';
 
 // Stay within consecutive, unambiguous prose. Walking the DOM (rather than
 // the filtered queue) keeps hidden, excluded and still-changing passages apart.
-function nextSource(node: ChildNode | null) {
-  for (let next = node; next; next = next.nextSibling) {
+function nextSource(node: ChildNode | null, step: 'nextSibling' | 'previousSibling' = 'nextSibling') {
+  for (let next = node; next; next = next[step]) {
     if (next.nodeType === Node.COMMENT_NODE || (next.nodeType === Node.TEXT_NODE && !next.textContent?.trim())) continue;
     if (next instanceof HTMLElement && next.hasAttribute('data-transhin')) continue;
     return next;
   }
 }
 
-function nextParagraph({ node, end }: ReadingUnit) {
-  if (!node.matches(proseParagraph) || nextSource(end.nextSibling)) return;
-  const next = nextSource(node.nextSibling);
-  if (next instanceof HTMLElement && next.matches(proseParagraph)) return next;
+// An inline wrapper may begin or end with a hidden label or control.
+function readableEdge(node: ChildNode, side: 'firstChild' | 'lastChild') {
+  if (node.nodeType === Node.TEXT_NODE) return true;
+  let edge: ChildNode | undefined = node;
+  while (edge instanceof HTMLElement) {
+    edge = nextSource(edge[side], side === 'firstChild' ? 'nextSibling' : 'previousSibling');
+  }
+  return edge?.nodeType === Node.TEXT_NODE && !!edge.parentElement && readable(edge.parentElement);
+}
+
+function consecutive(before: ReadingUnit, after: ReadingUnit) {
+  return before.node.matches(proseParagraph) && after.node.matches(proseParagraph)
+    && nextSource(before.node.nextSibling) === after.node
+    && !nextSource(before.end.nextSibling) && nextSource(after.node.firstChild) === after.start
+    && readableEdge(before.end, 'lastChild') && readableEdge(after.start, 'firstChild');
 }
 
 function readableLength({ text, code }: ReadingUnit) {
@@ -26,28 +37,20 @@ function readableLength({ text, code }: ReadingUnit) {
 
 export function readingGroup(
   queue: readonly ReadingUnit[],
-  positions: readonly DOMRect[],
-  first: number,
+  order: readonly number[],
   available: (unit: ReadingUnit) => boolean,
 ) {
-  const visible = (index: number) => {
-    const { top, bottom, left, right } = positions[index]!;
-    return left < innerWidth && right > 0 && top < innerHeight && bottom > 0;
-  };
-  const group = [queue[first]!];
-  if (!visible(first) || !available(group[0]!)) return group;
+  const group = [queue[order[0]!]!];
+  if (!available(group[0]!)) return group;
   let length = readableLength(group[0]!);
-  while (group.length < 3 && length < 2000) {
-    const next = nextParagraph(group.at(-1)!);
-    if (!next) break;
-    const index = queue.findIndex(unit => unit.node === next);
-    const unit = queue[index];
-    if (!unit || !visible(index) || !available(unit)) break;
-    // An excluded input or label can also sit inside either paragraph edge.
-    if (nextSource(next.firstChild) !== unit.start || !isCurrent(unit)) break;
+  while (group.length < Math.min(3, order.length) && length < 2000) {
+    const unit = queue[order[group.length]!]!;
+    if (!available(unit) || !isCurrent(unit)) break;
     length += readableLength(unit);
     if (length > 2000) break;
-    group.push(unit);
+    if (consecutive(group.at(-1)!, unit)) group.push(unit);
+    else if (consecutive(unit, group[0]!)) group.unshift(unit);
+    else break;
   }
   return group;
 }
