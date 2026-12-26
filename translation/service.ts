@@ -57,7 +57,6 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
     return { id, text: protectedSource, formats: scoped };
   });
   function restore(item: Paragraph) {
-    if (apiKey && item.text.includes(apiKey)) return [];
     const text = protectedText.get(item.id)!.restore(item.text);
     if (text === undefined || (apiKey && text.includes(apiKey))) return [];
     const formats = text === item.text ? item.formats?.map(format => ({
@@ -75,7 +74,7 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
     messages: paragraphMessages({ ...input, paragraphs }, prompt),
     pageTab: tabId,
     parse(value: string): TranslationReply {
-      return { translations: alignTranslations(paragraphs, value).flatMap(restore) };
+      return { translations: alignTranslations(paragraphs, value, apiKey).flatMap(restore) };
     },
   };
 }

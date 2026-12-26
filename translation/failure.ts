@@ -12,8 +12,8 @@ export function showFailure(unit: ReadingUnit, language: InterfaceLanguage, retr
   button.textContent = chinese ? '重试' : 'Retry';
   let pending = false;
   button.addEventListener('click', event => {
-    // A page script must not be able to generate billable requests.
-    if (!event.isTrusted || pending) return;
+    // A page can invoke a click or move the real control to unrelated content.
+    if (!event.isTrusted || pending || button.parentNode !== hint || unit.end.nextSibling !== hint) return;
     event.preventDefault();
     event.stopPropagation();
     pending = true;
