@@ -26,10 +26,10 @@ export function availableTokens(limit: number, usage: ScopeUsage) {
 
 export function checkTokenLimits(
   limits: TokenLimits,
-  usage: { page: ScopeUsage; today: ScopeUsage },
+  usage: { page?: ScopeUsage; today: ScopeUsage },
   required: number,
 ): LimitBlock | undefined {
-  const page = limits.limitPage && required > availableTokens(limits.pageTokenLimit, usage.page);
+  const page = !!usage.page && limits.limitPage && required > availableTokens(limits.pageTokenLimit, usage.page);
   const today = limits.limitDay && required > availableTokens(limits.dailyTokenLimit, usage.today);
   if (page || today) return { page, today, required };
 }

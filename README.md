@@ -71,6 +71,8 @@
 
 **整页额度**　在「用量与性能」可分别修改或关闭单页和每日上限，默认 50,000 和 200,000 Token，包含输入和输出。关闭仍计量，重开按已用计算。面板分列已用和在途预留。额度不足时保留进度和译文，调整后请点「继续」重新核对剩余正文。已发请求的结算量可能超出上限。
 
+**划词和试译**　同篇文章的划词、整页翻译、重译和新增正文共用两项额度。试译只受每日额度限制。若剩余额度不足，浮窗或试译结果会提示受限范围。检查「用量与性能」后，请主动点「重试」或「测试翻译」。调整额度或恢复授权不会自动补发，也不会解除模型服务的限流或账户限制。
+
 整页译文尽量保留强调、斜体、删除线、行内命令和链接。译文链接使用可核实的原文目标，点击时才访问。网站反复更改链接目标时，译文链接会退为文字，请使用原链接。格式不可靠时显示完整纯文本。不能确认段落归属或还原命令与术语时，保留原文并提示重试。**完成只表示通过了结构检查。** 请对照原文核实重要的否定、数值和指代。
 
 **排查问题**　若一行文字只露出一部分，或缩放和裁切使可见范围难以判断，扩展可能跳过整段受影响的文字，选区也可能无法翻译。局部失败可点击「重试」。模型服务的密钥或账户余额异常时检查账户、保存修改并重新试译，再恢复原文并重新开始。Chrome 内部页面、商店、PDF 和嵌入框架内的正文不支持翻译。
@@ -150,6 +152,8 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 A total without a breakdown appears as **Unsplit**. Input and output counts show how many tokens were estimated locally when reliable figures were missing. If neither the output text nor its count arrives, the estimate made before sending may be high. Check your provider's bill for actual charges. Restoring the original or switching models keeps the count for this article. Opening another article or refreshing the page starts a new page count.
 
 **Page translation limits**　Under **Usage and performance**, change or turn off either limit. The defaults are 50,000 tokens per page and 200,000 per day, including input and output. Usage still counts while a limit is off. The panel shows reserved tokens separately from usage. If a limit pauses translation, your progress and translations remain. After adjusting the limits, click **Resume** to recheck the remaining text. Actual usage can exceed the reserved amount and the limit.
+
+**Selections and samples**　Selections, page translations, retranslations and new text in the same article share both limits. Samples only use the daily allowance. If a request would exceed a limit, the selection dialog or sample result tells you which one. Check **Usage and performance**, then click **Retry** or **Test translation**. Changing limits or restoring permissions won't resend a blocked request or lift provider restrictions.
 
 Page translations can include emphasis, italics, strikethrough, inline commands and links. A translated link uses a verified original destination and opens only when activated. If a site repeatedly changes that destination, the translated link becomes plain text. Use the original link instead. If formatting is unreliable, the complete translation appears as plain text. If Transhin cannot verify the paragraph or its protected terms and commands, it leaves the original and offers a retry. **Completion indicates that structural checks passed.** Compare negations, numbers and references with the original.
 

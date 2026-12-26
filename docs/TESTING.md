@@ -93,10 +93,12 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | 场景 | 重点检查 | 主要浏览器测试 |
 | --- | --- | --- |
 | D01、D03、D32、D33、D36 | [单组额度边界](../usage/limits.test.ts)、中英文设置、关闭重开、实际收件复算及调低上限后超额结算。挂起最后一次权限检查后取消，核对两项预留即时释放。暂停后改写，确认继续仅发最新正文 | [整页额度](../tests/e2e/quota.spec.ts) |
+| D28、D30、D32、D34、D37 | 同篇换模型、重译及追加正文。划词和试译轮流占用预留，核对真实收件、缺失用量估算及拒绝后不补发。另测服务限流、余额、鉴权及主动重试 | [划词、试译和重译额度](../tests/e2e/quota-actions.spec.ts) |
 | C05、C07、C13、C14 | 规则修改提示、暂停、等待新正文、在途连接中止和退避期间的账户限制。用隔离 Chromium 停止后台工作线程，验证恢复后的划词重试及[旧版本核对](../translation/rules.test.ts) | [规则变更](../tests/e2e/rule-changes.spec.ts) |
 | C08–C10 | [确定性术语匹配](../glossary/protect.test.ts)、冲突提示、跨强调与隐藏边界、纯术语零请求和计数、仅占位失败与重试 | [glossary](../tests/e2e/glossary.spec.ts) |
 | C11、C12 | 冲突提示词和技术风格、同组重复术语、仿冒标记、跨段借用命令与独立重试。另测[跨标签的字面标记](../translation/document.test.ts)、[编号位数变化与格式范围](../glossary/protect.test.ts)和[逐项校验](../translation/response.test.ts) | [glossary](../tests/e2e/glossary.spec.ts)、[prompts](../tests/e2e/prompts.spec.ts) |
 | C20、C21 | [逐项对齐](../translation/response.test.ts)、乱序与重复标识、整包破损与密钥回显。核对逐段归属、失败计数、重试期间的进度、拒绝移位按钮和旧请求标识、恢复原文 | [group-retry](../tests/e2e/group-retry.spec.ts)、[retry](../tests/e2e/retry.spec.ts) |
+| D10、D11、D23、D24 | 多组同发时混入未知、前次和重复标识，检查不同副本的失败位置、双击重试、网页移入的输入框、跨组保护标识、纯文本回退与本地重挂。核对整包截断和候选答案回显虚构密钥时的实际收件与缓存 | [多组响应与单段重试](../tests/e2e/batch-retry.spec.ts) |
 | A01 | 首次设置、偏好、打开面板零模型请求 | [first-run](../tests/e2e/first-run.spec.ts)、[preferences](../tests/e2e/preferences.spec.ts) |
 | A02–A04 | 持久化、密钥隔离、列表失败后手填、试译、连接地址与权限 | [model-catalog](../tests/e2e/model-catalog.spec.ts)、[custom-model](../tests/e2e/custom-model.spec.ts)、[cloud-models](../tests/e2e/cloud-models.spec.ts)、[local-model](../tests/e2e/local-model.spec.ts) |
 | A05–A08 | 段落切分、屏外正文、目标语言、过滤、排版和交互 | [document](../tests/e2e/document.spec.ts)、[language](../tests/e2e/language.spec.ts)、[reading](../tests/e2e/reading.spec.ts) |

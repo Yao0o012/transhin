@@ -119,9 +119,16 @@ export async function chat(
 ): Promise<string> {
   const body: ChatBody = { model: profile.modelId, stream: false, messages };
   const data = await request(profile, profile.baseUrl + '/chat/completions', body, dispatch);
-  const choice = Array.isArray(data?.choices) ? data.choices[0] : undefined;
+  const choices = Array.isArray(data?.choices) ? data.choices : [];
+  // Only the first answer is displayed, but a credential echo in any
+  // candidate invalidates the whole response before delivery or caching.
+  for (const candidate of choices) {
+    const text = candidate?.message?.content;
+    if (typeof text === 'string' && echoesCredential(text, profile.apiKey)) throw new ModelError('invalid');
+  }
+  const choice = choices[0];
   const value = choice?.message?.content;
-  if (typeof value !== 'string' || !value.trim() || echoesCredential(value, profile.apiKey)
+  if (typeof value !== 'string' || !value.trim()
     || (choice.finish_reason !== undefined && choice.finish_reason !== 'stop')) {
     throw new ModelError('invalid');
   }

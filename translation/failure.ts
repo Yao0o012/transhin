@@ -12,20 +12,28 @@ export function showFailure(unit: ReadingUnit, language: InterfaceLanguage, retr
   const label = document.createTextNode(chinese ? '重试' : 'Retry');
   button.append(label);
   const message = document.createTextNode(chinese ? '翻译失败。' : 'Translation failed. ');
+  const status = document.createElement('span');
+  status.style.cssText = 'all:unset!important';
+  status.append(message);
   let pending = false;
   button.addEventListener('click', event => {
-    // A page can invoke a click or move the real control to unrelated content.
-    if (!event.isTrusted || pending || button.parentNode !== hint || unit.end.nextSibling !== hint) return;
+    // A trusted click on a site control moved inside the button also bubbles here.
+    if (!event.isTrusted || event.target !== button || pending) return;
+    if (button.parentNode !== hint || unit.end.nextSibling !== hint) return;
     event.preventDefault();
     event.stopPropagation();
     pending = true;
+    // Keep a neighbouring site control out from under the second click.
+    const width = status.offsetWidth + button.offsetWidth;
+    status.style.setProperty('display', 'inline-block', 'important');
+    status.style.setProperty('min-width', width + 'px', 'important');
     button.disabled = true;
     label.remove();
     button.replaceWith(...button.childNodes);
     message.data = chinese ? '正在重试…' : 'Retrying…';
     retry();
   });
-  hint.append(message, button);
+  hint.append(status, button);
   insertOutput(unit, hint);
   return hint;
 }

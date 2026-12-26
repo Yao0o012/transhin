@@ -94,6 +94,8 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
   const errors = {
     rate, quota,
     changed: t('Model settings changed. Reopen Settings and check the model.', '模型配置已更改。请重新打开设置并核对模型。'),
+    dailyLimit: t('Daily limit would be exceeded. Check Usage and performance, then test again.',
+      '今天的剩余额度不足以试译。请在「用量与性能」中查看额度后重新试译。'),
     permission: t(`Allow access to ${host} to test this model.`, `请允许访问 ${host} 后再试译。`),
     auth: profile.hasKey
       ? auth

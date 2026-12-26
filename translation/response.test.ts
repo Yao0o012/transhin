@@ -186,3 +186,20 @@ test('C28 · moving a protected term to another link keeps the words but discard
   }] });
   expect(alignTranslations([source], content)).toEqual([{ id: 'links', text }]);
 });
+
+test('D23 · an unfinished marker name cannot stand in for prose or trail a valid translation', () => {
+  const batch = [
+    { id: 'a', group: 1, text: 'Run [[CODE_0]].' },
+    { id: 'b', group: 1, text: 'Then stop.' },
+    { id: 'c', group: 1, text: 'Confirm.' },
+    { id: 'd', group: 2, text: 'Start [[CODE_1]].' },
+  ];
+  const stop = { id: 'b', text: '接下来停止。' };
+  const confirm = { id: 'c', text: '确认。' };
+  const content = JSON.stringify({ translations: [
+    { id: 'd', text: '启动 [[CODE_1]]，[[CODE' },
+    confirm, stop,
+    { id: 'a', text: '[[CODE_0]] [[CODE' },
+  ] });
+  expect(alignTranslations(batch, content)).toEqual([stop, confirm]);
+});
