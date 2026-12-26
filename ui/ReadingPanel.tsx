@@ -1,3 +1,4 @@
+import { UsageSummary } from './UsageSummary';
 import { useGlossarySummary, usePromptChoices } from './useRuleSummaries';
 import { connectReader, send } from '../translation/reader';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -119,6 +120,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   if (!profiles.length && !status?.active) return <>
     {error === 'page' && <p role="alert" className="px-5 py-3 text-xs">{pageAdvice}</p>}
     {children}
+    <div className="px-5"><UsageSummary panel address={page} key={status?.articleId} /></div>
   </>;
 
   const host = profile && new URL(profile.baseUrl).host;
@@ -234,5 +236,6 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         if (!result) setError('page');
       }).catch(() => setError('page'))} />}
     <SelectionSummary count={glossary?.count} catalog={catalog} page={status?.choice ?? {}} prompts={prompts} />
+    <UsageSummary panel address={page} key={status?.articleId} />
   </main>;
 }

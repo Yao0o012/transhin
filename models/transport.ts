@@ -1,3 +1,4 @@
+import { reportedTokens, type Tokens } from '../usage/tokens';
 import { classifyFailure, retryAfter } from './failure';
 import { accessFor, normalizeBaseUrl, type Connection, type QueryError } from './profile';
 import { usesModelStudio } from './providers';
@@ -9,7 +10,11 @@ export class ModelError extends Error {
   }
 }
 
-type Dispatch = { signal?: AbortSignal; beforeSend?: () => Promise<void> };
+type Dispatch = {
+  signal?: AbortSignal;
+  beforeSend?: () => Promise<void>;
+  report?: (tokens: Tokens) => Promise<void>;
+};
 
 async function request(profile: Connection, url: string, body?: string, dispatch: Dispatch = {}) {
   const base = normalizeBaseUrl(profile.baseUrl);
@@ -31,6 +36,8 @@ async function request(profile: Connection, url: string, body?: string, dispatch
     if (response.ok && !(error instanceof SyntaxError)) throw new ModelError('network');
     return null;
   });
+  const usage = reportedTokens(data?.usage);
+  if (usage && dispatch.report) await dispatch.report(usage);
   if (!response.ok || data?.error) {
     const code = classifyFailure(response.status, data);
     throw new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));

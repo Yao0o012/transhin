@@ -117,6 +117,7 @@ export default defineUnlistedScript(() => {
     stopPage();
   }
   function leaveArticle() {
+    if (chrome.runtime.id) void chrome.runtime.sendMessage({ type: 'usage.leave', articleId }).catch(() => {});
     articleId++;
     restore();
     popup?.disconnect();

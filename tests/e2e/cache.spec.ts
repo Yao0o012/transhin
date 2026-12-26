@@ -1,6 +1,6 @@
-import { expect, test, type Extension } from './extension';
+import { allowIncognito, expect, test } from './extension';
 import { customModel, openSettings, saveModel } from './models';
-import { mockTranslations, singleParagraph } from './reading';
+import { mockTranslations, singleParagraph, translationRequest } from './reading';
 import { addTerm } from './glossary';
 import { addPrompt } from './prompts';
 import { selectionArticle } from './selection';
@@ -23,10 +23,14 @@ test.use({ loadAtStartup: true });
 test('D05 · restoring and reopening a new path of the same origin reuses an accepted translation', async ({ extension }) => {
   const article = await selectionArticle(extension, articleHtml);
   const received: string[] = [];
-  mockTranslations(extension, ({ paragraphs }) => {
-    const { id, text } = singleParagraph(paragraphs);
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { id, text } = singleParagraph((await translationRequest(request)).paragraphs);
     received.push(text);
-    return [{ id, text: '私密示例。' }];
+    const content = JSON.stringify({ translations: [{ id, text: '私密示例。' }] });
+    return Response.json({
+      usage: { prompt_tokens: 8, completion_tokens: 4 },
+      choices: [{ message: { content } }],
+    });
   });
   const panel = await extension.openPopup(article);
   expect(extension.requests.filter(url => url.startsWith('POST'))).toEqual([]);
@@ -73,6 +77,8 @@ test('D05 · restoring and reopening a new path of the same origin reuses an acc
   await reopened.getByRole('button', { name: 'Translate this page' }).click();
   await expect(next.locator('p')).toHaveText(source + '私密示例。');
   expect(received).toEqual([source]);
+  await expect(reopened.getByRole('region', { name: 'This page', exact: true })).toContainText('0 tokens');
+  await expect(reopened.getByRole('region', { name: 'Today', exact: true })).toContainText('12 tokens');
 });
 
 async function cacheEntries(settings: Page) {
@@ -173,22 +179,6 @@ test('D14 · only a confirmed clear removes data, and the next translation goes 
   await expect(article.locator('p')).toHaveText(source + '译文 2');
   expect(received).toBe(2);
 });
-
-async function allowIncognito(extension: Extension) {
-  const details = extension.context.pages()[0]!;
-  await details.goto('chrome://extensions/?id=' + extension.id);
-  // Changing Incognito access reloads the unpacked extension, which requires Developer mode.
-  const toggle = (name: RegExp) => details.getByRole('button', { name }).or(details.getByRole('switch', { name }));
-  await toggle(/^Developer mode|^开发者模式/).click();
-  const permission = toggle(/^Allow in Incognito|^在无痕模式下启用/);
-  await permission.click();
-  const state = await permission.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed';
-  await expect(permission).toHaveAttribute(state, 'true');
-  const browser = await extension.context.browser()!.newBrowserCDPSession();
-  await expect.poll(async () => (await browser.send('Extensions.getExtensions')).extensions
-    .find(item => item.id === extension.id)?.enabled).toBe(true);
-  await browser.detach();
-}
 
 test('D40 · only regular rereads refresh a regular entry and Incognito windows always send', async ({ extension }) => {
   await allowIncognito(extension);
