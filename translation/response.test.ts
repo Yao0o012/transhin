@@ -156,3 +156,17 @@ test('C28 · translated spans can reorder siblings without crossing or inventing
     expect(align(formats)).toEqual([{ id: 'steps', text }]);
   }
 });
+
+test('C28 · a valid link id cannot turn model-written addresses or markup into clickable labels', () => {
+  const source = {
+    id: 'guide', text: 'Read the guide.',
+    formats: [{ id: 'reference', kind: 'a' as const, start: 9, end: 14 }],
+  };
+  for (const label of ['https://wrong.test/', '[指南](https://wrong.test/)', '<a href="/wrong">指南</a>']) {
+    const text = '阅读' + label;
+    const content = JSON.stringify({ translations: [{
+      id: 'guide', text, formats: [{ id: 'reference', start: 2, end: text.length }],
+    }] });
+    expect(alignTranslations([source], content)).toEqual([{ id: 'guide', text }]);
+  }
+});

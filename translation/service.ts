@@ -1,4 +1,5 @@
 import { promptBody } from '../prompts/service';
+import { normalizeTerm } from '../glossary/entry';
 import { loadGlossary } from '../glossary/service';
 import { protectParagraphs } from '../glossary/protect';
 import { prepareDirect, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
@@ -35,15 +36,20 @@ type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: numb
 // JSON escapes may hide a credential from the transport's raw text check.
 async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: string, prompt?: string) {
   const terms = (await loadGlossary()).filter(entry => entry.target === null || entry.target === input.target);
-  if ('operation' in input && input.operation.mode === 'translation') return prepareDirect(input, terms, apiKey, prompt);
-  if ('operation' in input) return {
-    messages: selectionMessages(input),
-    pageTab: undefined,
-    parse(value: string): TranslationReply {
-      const result = selectionResult(input.operation, value, apiKey);
-      return result ? { result } : { error: 'invalid' };
-    },
-  };
+  if ('operation' in input) {
+    const { operation } = input;
+    if (operation.mode === 'translation') return prepareDirect(input, terms, apiKey, prompt);
+    const word = operation.mode === 'word' && operation.wholeWord && normalizeTerm(operation.text);
+    const term = word && terms.find(entry => entry.source === word);
+    return {
+      messages: selectionMessages(input),
+      pageTab: undefined,
+      parse(value: string): TranslationReply {
+        const result = selectionResult(operation, value, apiKey, term ? term.translation ?? operation.text : undefined);
+        return result ? { result } : { error: 'invalid' };
+      },
+    };
+  }
   const group = protectParagraphs(input.paragraphs, terms);
   const protectedText = new Map(input.paragraphs.map(({ id }, index) => [id, group[index]!]));
   const paragraphs = input.paragraphs.map(({ id }) => {

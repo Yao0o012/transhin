@@ -20,9 +20,14 @@ export function wordBlock(start: Text) {
   return block;
 }
 
-export function wordContext(word: string, start: Text, startOffset: number) {
+type WordLookup = {
+  wholeWord: boolean;
+  context?: { sentence: string; offset: number };
+};
+
+export function wordLookup(word: string, start: Text, startOffset: number): WordLookup {
   const block = wordBlock(start);
-  if (!block) return;
+  if (!block) return { wholeWord: false };
   let unit = '';
   let position = -1;
   function visit(node: Node) {
@@ -39,9 +44,16 @@ export function wordContext(word: string, start: Text, startOffset: number) {
     }
   }
   visit(block);
-  if (position < 0 || !unit.startsWith(word, position)) return;
+  // The selection alone looks like a word even for “port” in “support”.
+  // A complete word can match a local term without a safe sentence.
+  const occurrence = words.segment(unit).containing(position);
+  if (occurrence?.index !== position || occurrence.segment !== word) return { wholeWord: false };
   position = unit.slice(0, position).replace(/\s+/g, ' ').length;
-  const part = sentences.segment(unit.replace(/\s+/g, ' ')).containing(position);
+  return { wholeWord: true, context: sentenceAt(unit.replace(/\s+/g, ' '), position, word) };
+}
+
+function sentenceAt(unit: string, position: number, word: string) {
+  const part = sentences.segment(unit).containing(position);
   if (!part || part.segment.includes(barrier)) return;
   const sentence = part.segment.trim();
   const offset = position - part.index - part.segment.indexOf(sentence);

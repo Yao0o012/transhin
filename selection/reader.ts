@@ -131,7 +131,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     // mutations. Recheck only the active lookup, never the rest of the page.
     visibilityTimer ??= window.setInterval(checkSource, 350);
     // A sibling outside the range can change a word's meaning.
-    const context = source.context && source.word && wordBlock(source.word.node);
+    const context = source.word && wordBlock(source.word.node);
     const root = context ?? source.range.commonAncestorContainer;
     guard.observe(root, { attributes: true, childList: true, characterData: true, subtree: true });
     for (let parent = root.parentElement; parent; parent = parent.parentElement) {
@@ -153,7 +153,7 @@ export function createSelectionReader(choice: () => PageChoice) {
   }
 
   async function run(source: SelectedText, signal: AbortSignal, original?: LookupSelection) {
-    const resolved = await settings(!source.word);
+    const resolved = await settings(!source.lookup);
     if (signal.aborted) return;
     if (!valid(source)) return close();
     if (!resolved) return view.display(source.range, migrationNotice, 'error');
@@ -166,7 +166,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     if (!resolved.selection) {
       return view.display(source.range, t('Choose a model in Settings.', '请在设置中选择模型。'), 'error');
     }
-    if (!source.word && !resolved.selection.rules) {
+    if (!source.lookup && !resolved.selection.rules) {
       return view.display(source.range, t('The prompt was deleted. Check the panel.', '提示词已删除，请在面板中重新选择。'), 'error');
     }
     const selection = original ?? resolved.selection;
@@ -175,8 +175,11 @@ export function createSelectionReader(choice: () => PageChoice) {
     const id = crypto.getRandomValues(new Uint32Array(3)).join('-');
     const input: SelectionRequest = {
       ...selection,
-      operation: source.word
-        ? { id, mode: 'word', text: source.text, language: resolved.language, ...source.context }
+      operation: source.lookup
+        ? {
+          id, mode: 'word', text: source.text, language: resolved.language,
+          wholeWord: source.lookup.wholeWord, ...source.lookup.context,
+        }
         : { id, mode: 'translation', text: source.text },
     };
     let reply = await request(input, signal);
@@ -196,7 +199,7 @@ export function createSelectionReader(choice: () => PageChoice) {
       while (!signal.aborted && Date.now() < deadline) await wait(deadline - Date.now(), signal);
       while (!signal.aborted && document.hidden) await waitForVisibility(signal);
       if (signal.aborted) return;
-      const latest = await settings(!source.word);
+      const latest = await settings(!source.lookup);
       if (signal.aborted) return;
       if (!valid(source)) return close();
       if (!sameLookup(selection, latest?.selection)) return view.display(source.range, changed, 'error');

@@ -1,5 +1,6 @@
 import { readDocument, sameFormats, type ReadingUnit } from './document';
 import { filterUnits } from './language';
+import { sameLinks } from './formats';
 
 type StabilityWindow = { timer: ReturnType<typeof setTimeout>; elapsed: boolean };
 type Candidate = { unit: ReadingUnit; position: ReturnType<typeof positionOf>; settling?: StabilityWindow; admitted?: boolean };
@@ -50,6 +51,7 @@ export function watchReading(
   signal: AbortSignal,
   publish: (units: ReadingUnit[], stabilizing: boolean, expired: ReadingUnit[]) => void,
   checkOutputs?: (changes: MutationRecord[]) => (() => void) | undefined,
+  refreshLinks?: (unit: ReadingUnit) => void,
 ) {
   let current: Candidate[] = [];
   let stabilizing = false;
@@ -89,16 +91,22 @@ export function watchReading(
     }
     current = readDocument(doc).map(unit => {
       const matches = previous.get(unit.node) ?? previous.get(unit.text);
-      const index = matches?.findIndex(item => sameText(unit, item.unit)
-        && (!item.admitted || sameFormats(unit, item.unit)) && samePosition(item.position, unit));
+      const index = matches?.findIndex(item => {
+        if (!sameText(unit, item.unit) || !samePosition(item.position, unit)) return false;
+        if (!item.admitted || sameFormats(unit, item.unit)) return true;
+        // A site can wrap already translated plain text in links. Keep the
+        // original plain result at this position without inventing link ranges.
+        return item.unit.node === unit.node && !item.unit.formats && unit.formats?.every(f => f.kind === 'a');
+      });
       if (!matches || index === undefined || index < 0) {
         settling ??= waitForStability();
         return { unit, position: positionOf(unit), settling };
       }
       const candidate = matches.splice(index, 1)[0]!;
-      // Reflow during the initial wait keeps the text clock but updates the
-      // pending semantics. Already admitted versions must match exactly.
+      // Reflow during the initial wait keeps the text clock but updates the pending semantics.
       candidate.unit.formats = unit.formats;
+      const linksChanged = !sameLinks(candidate.unit.links, unit.links);
+      candidate.unit.links = unit.links;
       // Preserve the request ID while replacing every DOM reference together.
       if (candidate.unit.node !== unit.node || candidate.unit.start !== unit.start || candidate.unit.end !== unit.end) {
         candidate.unit.node = unit.node;
@@ -106,6 +114,7 @@ export function watchReading(
         candidate.unit.end = unit.end;
         candidate.position = positionOf(unit);
       }
+      if (linksChanged) refreshLinks?.(candidate.unit);
       return candidate;
     });
 

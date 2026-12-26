@@ -1,4 +1,6 @@
-import { appendFormatted, inlineKind, sourceFormats, translatedFormats, type InlineFormat } from './formats';
+import {
+  appendFormatted, inlineKind, linkTarget, sourceFormats, translatedFormats, type InlineFormat, type LinkTarget,
+} from './formats';
 import { applyEdits, codeMarkers, editedPosition, marker, prose, protect, restoreCode, type TextEdit } from './code';
 
 const excluded = [
@@ -62,7 +64,13 @@ function visible(node: Element): boolean {
     && !(style.width === '0px' && /^(hidden|clip)$/.test(style.overflowX));
 }
 
-type Buffer = { text: string; commands?: Map<number, string>; formats?: InlineFormat[]; breaks?: number[] };
+type Buffer = {
+  text: string;
+  commands?: Map<number, string>;
+  formats?: InlineFormat[];
+  breaks?: number[];
+  links?: Map<string, LinkTarget>;
+};
 
 // Only record the position of an interruption in readable prose. Do not
 // collect hidden text or introduce characters into the model's input.
@@ -109,6 +117,10 @@ function readingText(child: ChildNode, buffer: Buffer) {
     if (buffer.text[format.start] === ' ') format.start++;
     format.end = buffer.text.length - Number(buffer.text.endsWith(' '));
     if (format.end <= format.start) formats!.pop();
+    else if (format.kind === 'a') {
+      const link = linkTarget(element as HTMLAnchorElement);
+      if (link) (buffer.links ??= new Map()).set(format.id, link);
+    }
   }
 }
 
@@ -124,12 +136,15 @@ function translatable(text: string) {
   return !(/\d/.test(words) && /^[\s\d.,/-]+$/.test(numericDate));
 }
 
-type Passage = { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[]; formats?: InlineFormat[]; breaks?: number[] };
+type Passage = Omit<Buffer, 'commands'> & { node: HTMLElement; start: ChildNode; end: ChildNode; code: string[] };
 export type ReadingUnit = Passage & { id: string; separatedFrom?: string };
 
 // Flush before a nested block so an item's translation stays above its sublist.
 function passages(node: HTMLElement, collect: (passage: Passage) => void, descend: boolean) {
-  const emptyBuffer = () => ({ text: '', commands: new Map<number, string>(), formats: [] as InlineFormat[], breaks: [] as number[] });
+  const emptyBuffer = () => ({
+    text: '', commands: new Map<number, string>(), formats: [] as InlineFormat[], breaks: [] as number[],
+    links: undefined as Buffer['links'],
+  });
   let buffer = emptyBuffer();
   let start: ChildNode | undefined;
   let end: ChildNode | undefined;
@@ -149,6 +164,7 @@ function passages(node: HTMLElement, collect: (passage: Passage) => void, descen
       const breaks = buffer.breaks.filter(point => point < text.length)
         .flatMap(point => editedPosition(edits, point) ?? []);
       collect({ node, start, end, text: source.text, code, formats: sourceFormats(source.text, source.formats ?? []),
+        links: buffer.links,
         breaks: breaks.length ? breaks : undefined });
     }
     buffer = emptyBuffer();
@@ -249,7 +265,7 @@ export function render(unit: ReadingUnit, text: string, formats?: InlineFormat[]
   const output = unit.node.ownerDocument.createElement('span');
   output.style.cssText = 'all:unset!important;display:block!important;opacity:0.85!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important';
   const checked = translatedFormats(unit, text, formats);
-  if (checked) appendFormatted(output, text, unit.code, checked);
+  if (checked) appendFormatted(output, text, unit.code, checked, unit.links);
   else output.textContent = restored;
   insertOutput(unit, output);
   return output;
