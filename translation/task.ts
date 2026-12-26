@@ -7,9 +7,9 @@ import { positionOf, samePosition, watchReading } from './stability';
 import { nextReadingIndex } from './viewport';
 import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
-import type { InterfaceLanguage, PageSelection, TaskProgress } from './protocol';
+import type { InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from './protocol';
 
-type Work = { retries: number; filtered?: boolean; translation?: string; failed?: boolean; manual?: boolean };
+type Work = { retries: number; filtered?: boolean; translation?: Paragraph; failed?: boolean; manual?: boolean };
 type Version = {
   work: Work;
   position: ReturnType<typeof positionOf>;
@@ -20,8 +20,8 @@ type Version = {
 const maxRepairs = 3;
 
 // The model, revision and target are fixed for the lifetime of one ReadingTask.
-function inputKey({ text, code }: ReadingUnit) {
-  return JSON.stringify([text, code]);
+function inputKey({ text, code, formats }: ReadingUnit) {
+  return JSON.stringify([text, code, formats]);
 }
 
 export class ReadingTask {
@@ -153,7 +153,7 @@ export class ReadingTask {
           this.finish(cached);
           continue;
         }
-        const paragraphs = group.map(({ id, text }) => ({ id, text }));
+        const paragraphs = group.map(({ id, text, formats }) => ({ id, text, formats }));
         const { retries } = pending[0]!;
         const reply = await request({ ...this.selection, paragraphs }, signal, retries);
         if (signal.aborted) return;
@@ -191,7 +191,7 @@ export class ReadingTask {
           const restored = match ? restoreCode(match.text, sender.code) : undefined;
           if (match && restored !== undefined) {
             if (localIds && restored === restoreCode(sender.text, sender.code)) work.filtered = true;
-            else work.translation = match.text;
+            else work.translation = match;
           } else work.failed = true;
         });
         if (!localIds && !pending[0]!.manual) this.results.set(key, pending);
@@ -265,8 +265,8 @@ export class ReadingTask {
     this.cancel();
   }
 
-  private display(unit: ReadingUnit, text: string) {
-    const output = render(unit, text);
+  private display(unit: ReadingUnit, translation: Paragraph) {
+    const output = render(unit, translation.text, translation.formats);
     if (!output) return this.showRetry(unit);
     const version = this.active.get(unit)!;
     version.output = output;

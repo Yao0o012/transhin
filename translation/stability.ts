@@ -1,4 +1,4 @@
-import { readDocument, type ReadingUnit } from './document';
+import { readDocument, sameFormats, type ReadingUnit } from './document';
 import { filterUnits } from './language';
 
 type Candidate = { unit: ReadingUnit; position: ReturnType<typeof positionOf>; due?: number; admitted?: boolean };
@@ -75,9 +75,13 @@ export function watchReading(
     }
     current = readDocument(doc).map(unit => {
       const matches = previous.get(unit.node) ?? previous.get(unit.text);
-      const index = matches?.findIndex(item => sameText(unit, item.unit) && samePosition(item.position, unit));
+      const index = matches?.findIndex(item => sameText(unit, item.unit)
+        && (!item.admitted || sameFormats(unit, item.unit)) && samePosition(item.position, unit));
       if (!matches || index === undefined || index < 0) return { unit, position: positionOf(unit), due: now + 1000 };
       const candidate = matches.splice(index, 1)[0]!;
+      // Reflow during the initial wait keeps the text clock but updates the
+      // pending semantics. Already admitted versions must match exactly.
+      candidate.unit.formats = unit.formats;
       // Preserve the request ID while replacing every DOM reference together.
       if (candidate.unit.node !== unit.node || candidate.unit.start !== unit.start || candidate.unit.end !== unit.end) {
         candidate.unit.node = unit.node;

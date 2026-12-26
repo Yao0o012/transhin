@@ -1,3 +1,4 @@
+import type { InlineFormat } from './formats';
 import type { TranslationStyle } from './styles';
 import { sameModel, type ModelRef, type QueryError } from '../models/profile';
 
@@ -14,7 +15,7 @@ export function samePageSelection(current: PageSelection, next: PageSelection) {
   return current.style === next.style && sameSelection(current, next);
 }
 
-export type Paragraph = { id: string; text: string };
+export type Paragraph = { id: string; text: string; formats?: InlineFormat[] };
 export type TranslationRequest = PageSelection & { paragraphs: Paragraph[] };
 export type TranslationReply =
   | { translations: Paragraph[]; localIds?: string[] }

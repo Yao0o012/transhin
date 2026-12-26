@@ -114,3 +114,15 @@ test('does not reinterpret highlighted code lines as prose', () => {
     <div role="code"><p>another command</p></div><p>Read carefully.</p>`);
   expect(units.map(unit => unit.text)).toEqual(['Read carefully.']);
 });
+
+test('C28 · a source element splitting a grapheme does not create a format instruction', () => {
+  const [unit] = read('<p>Read cafe<em>\u0301</em> now.</p>');
+  expect(unit!.text).toBe('Read cafe\u0301 now.');
+  expect(unit!.formats).toBeUndefined();
+});
+
+test('C26 · hidden breaks do not change the command copied from a formatted translation', () => {
+  const [unit] = read('<p>Run <code>apply<br hidden>--now</code>.</p>');
+  const result = render(unit!, '运行 [[CODE_0]]。', [{ id: unit!.formats![0]!.id, kind: 'code', start: 3, end: 13 }]);
+  expect(result?.querySelector('code')?.textContent).toBe('apply--now');
+});
