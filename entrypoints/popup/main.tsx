@@ -49,6 +49,12 @@ function Popup() {
           </button>
         </main>}
       </ReadingPanel>}
+      <p className="px-5 pb-4 pt-2 text-xs leading-relaxed text-muted">
+        {t(
+          'Transhin uses temporary page access. Translating a selection sends selected text (including the sentence for a single word) to your model service, which may charge you.',
+          'Transhin 使用临时网页访问权限。主动划词翻译会把选中文字发给所选模型服务，单词会附带所在句，服务可能收费。',
+        )}
+      </p>
     </div>
   );
 }
