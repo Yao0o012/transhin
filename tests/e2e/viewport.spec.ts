@@ -55,8 +55,10 @@ test('C17/C18 · offscreen grouping stops at the next ranked passage and at hidd
     </article>
     <aside style="top:320vh">Separate note.</aside>`);
   const requests: string[][] = [];
+  const groups: (number | undefined)[][] = [];
   mockTranslations(extension, ({ paragraphs }) => {
     requests.push(paragraphs.map(p => p.text));
+    groups.push(paragraphs.map(p => p.group));
     return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
   });
   const popup = await extension.openPopup(article);
@@ -66,9 +68,10 @@ test('C17/C18 · offscreen grouping stops at the next ranked passage and at hidd
   // The note outranks Second, and Fourth outranks Third. Start the three-item
   // group at Sixth, extend at both ends and restore document order.
   expect(requests).toEqual([
-    ['First.'], ['Separate note.'], ['Second.'], ['Fourth.'], ['Third.'], ['Fifth.', 'Sixth.', 'Seventh.'],
-    ['Eighth.'], ['Ninth.'],
+    ['First.'], ['Separate note.'], ['Second.'], ['Fourth.'], ['Third.'], ['Fifth.', 'Sixth.', 'Seventh.', 'Eighth.'],
+    ['Ninth.'],
   ]);
+  expect(groups[5]).toEqual([1, 1, 1, 2]);
   await expect(article.locator('p, aside')).toHaveText([
     'First.译 First.', 'Second.译 Second.', 'Third.PRIVATE译 Third.', 'Fourth.译 Fourth.',
     'Fifth.译 Fifth.', 'Sixth.译 Sixth.', 'Seventh.译 Seventh.', 'Eighth.译 Eighth.', 'PRIVATENinth.译 Ninth.',

@@ -19,7 +19,10 @@ export function samePageSelection(current: PageSelection, next: PageSelection) {
 }
 
 export type Paragraph = { id: string; text: string; formats?: InlineFormat[] };
-export type TranslationRequest = PageSelection & { manual?: boolean; paragraphs: (Paragraph & { breaks?: number[] })[] };
+export type TranslationRequest = PageSelection & {
+  manual?: boolean;
+  paragraphs: (Paragraph & { breaks?: number[]; group?: number })[];
+};
 // The port is unique to this request and the originating document.
 export type DispatchCheck = { verify: true };
 export type Receipt = { accepted: string[] };

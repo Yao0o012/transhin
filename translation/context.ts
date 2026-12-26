@@ -1,5 +1,6 @@
+import type { BatchLimits } from './batch';
 import { restoreCode } from './code';
-import { isCurrent, readable, readableText, type ReadingUnit } from './document';
+import { inputKey, isCurrent, readable, readableText, type ReadingUnit } from './document';
 
 const proseParagraph = 'p:not([role], .comment, [data-comment-id], [itemprop~="comment"])';
 
@@ -36,23 +37,65 @@ function readableLength({ text, code }: ReadingUnit) {
   return source === undefined ? Infinity : [...source.replace(/\s+/g, ' ').trim()].length;
 }
 
+export function groupKey(group: ReadingUnit[]) {
+  return JSON.stringify(group.map(inputKey));
+}
+
 export function readingGroup(
   queue: readonly ReadingUnit[],
   order: readonly number[],
   available: (unit: ReadingUnit) => boolean,
   adjacent: (before: ReadingUnit, after: ReadingUnit) => boolean,
+  limits: BatchLimits,
 ) {
   const group = [queue[order[0]!]!];
   if (!available(group[0]!)) return group;
   let length = readableLength(group[0]!);
-  while (group.length < Math.min(3, order.length) && length < 2000) {
+  while (group.length < Math.min(3, order.length, limits.batchParagraphs) && length < limits.batchCodePoints) {
     const unit = queue[order[group.length]!]!;
     if (!available(unit) || !isCurrent(unit)) break;
     length += readableLength(unit);
-    if (length > 2000) break;
+    if (length > limits.batchCodePoints) break;
     if (adjacent(group.at(-1)!, unit) && consecutive(group.at(-1)!, unit)) group.push(unit);
     else if (adjacent(unit, group[0]!) && consecutive(unit, group[0]!)) group.unshift(unit);
     else break;
   }
   return group;
+}
+
+// Form a whole context group before testing the remaining capacity. When
+// reading upwards, the next group precedes this one in document order.
+export function readingBatch(
+  queue: readonly ReadingUnit[],
+  order: readonly number[],
+  available: (unit: ReadingUnit) => boolean,
+  adjacent: (before: ReadingUnit, after: ReadingUnit) => boolean,
+  limits: BatchLimits,
+) {
+  const first = readingGroup(queue, order, available, adjacent, limits);
+  const groups = [first];
+  const keys = new Set([groupKey(first)]);
+  let size = first.length;
+  let length = first.reduce((sum, unit) => sum + readableLength(unit), 0);
+  if (!available(first[0]!)) return groups;
+  while (size < Math.min(order.length, limits.batchParagraphs) && length < limits.batchCodePoints) {
+    const next = queue[order[size]!]!;
+    if (!available(next) || !isCurrent(next)) break;
+    const before = groups[0]![0]!;
+    const after = groups.at(-1)!.at(-1)!;
+    const append = adjacent(after, next) && consecutive(after, next);
+    if (!append && !(adjacent(next, before) && consecutive(next, before))) break;
+    const group = readingGroup(queue, order.slice(size, size + 3), available, adjacent, limits);
+    size += group.length;
+    length += group.reduce((sum, unit) => sum + readableLength(unit), 0);
+    if (size > limits.batchParagraphs || length > limits.batchCodePoints) break;
+    // Let the duplicate receive the original result. It also marks a gap
+    // that the batch must not cross to pick up later paragraphs.
+    const key = groupKey(group);
+    if (keys.has(key)) break;
+    keys.add(key);
+    if (append) groups.push(group);
+    else groups.unshift(group);
+  }
+  return groups;
 }

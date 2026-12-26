@@ -1,3 +1,4 @@
+import { loadBatchLimits } from '../translation/batch';
 import { currentRules, notifyRuleChange } from '../translation/rules';
 import { handlePrompts } from '../prompts/service';
 import { handleCache } from '../cache/service';
@@ -63,6 +64,10 @@ export default defineBackground(() => {
     }
     if (typeof message?.type === 'string' && message.type.startsWith('cache.')) {
       handleCache(message, sender).then(reply, () => reply(null));
+      return true;
+    }
+    if (message?.type === 'batch.limits' && isReader(sender)) {
+      loadBatchLimits().then(reply, () => reply(null));
       return true;
     }
     if (message?.type === 'rules.check' && isReader(sender)) {

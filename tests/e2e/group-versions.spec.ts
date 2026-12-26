@@ -125,7 +125,7 @@ test('C24 · resume retires CSS-hidden results, failures and queued text before 
   const article = await openArticle(extension, `
     <style></style><nav><a href="#topic" onclick="this.textContent='Visited'">Jump</a></nav>
     <p id="topic" style="display:flex">Kept.</p><p class="old">Old.</p><p class="old">Missing.</p>
-    <p class="old">Withdrawn.</p><p>Next.</p><p>Last.</p><input aria-label="Draft">`);
+    <hr><p class="old">Withdrawn.</p><p>Next.</p><p>Last.</p><input aria-label="Draft">`);
   await article.getByLabel('Draft').fill('Private draft');
   const first = Promise.withResolvers<void>();
   const late = Promise.withResolvers<void>();
