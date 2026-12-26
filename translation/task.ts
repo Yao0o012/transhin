@@ -9,7 +9,15 @@ import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
 import type { InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from './protocol';
 
-type Work = { retries: number; filtered?: boolean; translation?: Paragraph; failed?: boolean; manual?: boolean };
+type Work = {
+  retries: number;
+  retrySlot?: { request: number; key: string; index: number };
+  accepted?: boolean;
+  filtered?: boolean;
+  translation?: Paragraph;
+  failed?: boolean;
+  manual?: boolean;
+};
 type Version = {
   work: Work;
   position: ReturnType<typeof positionOf>;
@@ -160,11 +168,19 @@ export class ReadingTask {
           this.publish();
           continue;
         }
+        const { retrySlot } = this.active.get(unit)!.work;
         const available = (item: ReadingUnit) => {
           const { work, returning } = this.active.get(item)!;
-          return !returning && !work.retries && !work.manual;
+          return !returning && !work.manual && (!work.retrySlot || work.retrySlot.request === retrySlot?.request);
         };
-        const group = readingGroup(this.queue, order, available);
+        // A fresh copy can join the whole request. Never extend a retry
+        // with fresh text or wrap from one copy into the next.
+        const adjacent = (before: ReadingUnit, after: ReadingUnit) => {
+          const left = this.active.get(before)!.work.retrySlot;
+          const right = this.active.get(after)!.work.retrySlot;
+          return left ? left.index + 1 === right?.index : !right;
+        };
+        const group = readingGroup(this.queue, order, available, adjacent);
         // Only now do we know the actual input, including order and context.
         // A manual retry belongs just to the position the reader selected.
         const pending = group.map(item => this.active.get(item)!.work);
@@ -191,7 +207,7 @@ export class ReadingTask {
                 i++;
                 continue;
               }
-              const copy = readingGroup(this.queue, waiting.slice(i, i + 3), available);
+              const copy = readingGroup(this.queue, waiting.slice(i, i + 3), available, adjacent);
               i += copy.length;
               if (copy.length === group.length && available(copy[0]!) && JSON.stringify(copy.map(inputKey)) === key) {
                 copy.forEach((item, index) => recipients.set(this.active.get(item)!.work, pending[index]!));
@@ -219,19 +235,26 @@ export class ReadingTask {
           this.nextRequest = reply.waitUntil;
           continue;
         }
+        const affected = new Set([...pending, ...recipients.keys()]);
         const deadline = retryDeadline(reply, retries);
         if (deadline) {
           this.nextRequest = deadline;
+          // A split gets its own next retry group, including its copies.
           if (retries < maxAutomaticRetries) {
-            for (const work of pending) work.retries++;
-            for (const work of recipients.keys()) work.retries++;
+            for (const work of affected) {
+              work.retries = retries + 1;
+              work.retrySlot = { request: requestNumber, key, index: pending.indexOf(recipients.get(work) ?? work) };
+            }
             continue;
           }
         }
         const error = 'error' in reply ? reply.error : undefined;
         if (error === 'auth' || error === 'quota' || error === 'permission' || error === 'changed') {
           this.issue = { code: error, model: this.selection.model };
-          if (error !== 'changed') this.failed += group.filter(item => this.active.has(item)).length;
+          if (error !== 'changed') {
+            this.rescan?.();
+            this.failed += this.queue.filter(item => affected.has(this.active.get(item)!.work)).length;
+          }
           this.cancel();
           return;
         }
@@ -256,7 +279,7 @@ export class ReadingTask {
           const result = settled.get(sender);
           if (result) settled.set(recipient, result);
         }
-        this.finish(settled);
+        this.finish(settled, localIds ? undefined : retries);
       }
     } finally {
       this.running = false;
@@ -268,7 +291,12 @@ export class ReadingTask {
     const retired = this.retired.get(inputKey(unit)) ?? [];
     const index = retired.findIndex(version => samePosition(version.position, unit));
     const previous = index < 0 ? undefined : retired.splice(index, 1)[0]!;
-    const work: Work = previous?.work ?? { retries: 0 };
+    // A copy may have finished the exact group while this position was
+    // hidden. Its outcome belongs only to the corresponding original slot.
+    const slot = previous?.work.retrySlot;
+    const settled = slot && this.results.get(slot.key)?.[slot.index];
+    const work: Work = settled?.accepted && !previous?.work.manual && !previous?.work.failed
+      && !previous?.work.translation ? settled : previous?.work ?? { retries: 0 };
     if (previous) this.skipped--;
     else this.total++;
     const version = { repairs: 0, ...previous, work, returning: !!previous, position: positionOf(unit) };
@@ -301,7 +329,7 @@ export class ReadingTask {
     this.generated.removeHint(unit);
   }
 
-  private finish(settled: ReadonlyMap<Work, Work>) {
+  private finish(settled: ReadonlyMap<Work, Work>, retries?: number) {
     const remaining: ReadingUnit[] = [];
     const accepted = new Set<Work>();
     let missedChange = false;
@@ -321,6 +349,7 @@ export class ReadingTask {
         this.total--;
       } else {
         accepted.add(work);
+        work.accepted = true;
         version.work = work;
         if (work.translation) this.display(unit, work.translation);
         else this.showRetry(unit);
@@ -330,6 +359,12 @@ export class ReadingTask {
     // another live recipient actually accepted the same verified result.
     for (const [pending, work] of settled) {
       if (accepted.has(work)) Object.assign(pending, work);
+      else if (retries !== undefined) {
+        // A hidden position cannot use a stale response, but its request
+        // still counts. Only a manual retry can restart an exhausted budget.
+        if (retries < maxAutomaticRetries) pending.retries = retries + 1;
+        else pending.failed = true;
+      }
     }
     this.queue = remaining;
     // A silent change must also retire the stability candidate. Otherwise
