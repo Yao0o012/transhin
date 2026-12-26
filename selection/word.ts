@@ -1,3 +1,4 @@
+import { generatedFragment } from '../translation/outputs';
 import { blocks, literalElements, readable } from '../translation/document';
 
 const barrier = '\uFFFC';
@@ -31,6 +32,10 @@ export function wordLookup(word: string, start: Text, startOffset: number): Word
   let unit = '';
   let position = -1;
   function visit(node: Node) {
+    if (generatedFragment(node)) {
+      unit += barrier;
+      return;
+    }
     if (node === start) position = unit.length + startOffset;
     if (node.nodeType === node.TEXT_NODE) unit += node.textContent;
     else if (node.nodeType === node.ELEMENT_NODE) {

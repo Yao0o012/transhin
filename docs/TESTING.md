@@ -83,11 +83,13 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | C17–C19 | 挂起首组，跳转锚点后反向滚动并改变窗口大小，检查各优先范围内的分组、顺序和隐藏边界。用浏览器可控时钟检查每 200 毫秒改写中间段时两侧先分别完成，最后改写满 1,000 毫秒才发送中间段 | [视区与预取](../tests/e2e/viewport.spec.ts)、[流式正文](../tests/e2e/follow-reading.spec.ts)、[语义边界](../tests/e2e/context.spec.ts) |
 | C22、C23 | 用端口、商店上文和重复句核对整组输入、标识与组内位置。暂停时重建副本、移除发起位置、增删前文和清空后重建，对照请求、译文链接、进度及共享重试次数 | [语境与重绘](../tests/e2e/context-reuse.spec.ts)、[单段复用](../tests/e2e/reading-redraw.spec.ts) |
 | C19、C22、C24 | 挂起同组响应后改写、隐藏和恢复正文，核对每个位置的译文、总数及实际请求。关闭面板后删除排队中间段，暂停切页后改命令和样式规则，检查继续、取消、中止连接和恢复原文 | [组内版本与控制](../tests/e2e/group-versions.spec.ts)、[任务控制](../tests/e2e/reading-controls.spec.ts)、[换文章](../tests/e2e/navigation.spec.ts) |
+| C21、C24、C25 | 在可控时钟下核对多段重试间隔、标识和单段恢复。退避期间删除中间段、重绘、切页和滚动，核对等价副本、可见段与后续新段的请求。交错注入跨页限流、账户停止，验证改风格、划词与主动试译 | [多段故障](../tests/e2e/group-outages.spec.ts)、[划词故障](../tests/e2e/selection-outages.spec.ts)、[独立配置与凭据修订](../tests/e2e/outages.spec.ts) |
 | B15、B16、B21–B23 | 空讨论区、关闭面板后新评论、初始流式文字、响应式页面及停止跟进。用可控时钟核对 999 和 1,000 毫秒时哪些单元稳定 | [follow-reading](../tests/e2e/follow-reading.spec.ts)、[稳定时间单测](../translation/stability.test.ts) |
 | B17、B18、B20 | 合成讨论页重建标题和评论，核对共享请求、行内命令差异、各位置计数、重新挂接上限与失败后手动重试 | [reading-redraw](../tests/e2e/reading-redraw.spec.ts) |
 | B11、B15、B17、B20–B23 | 跨面板暂停与切页、多次改写、改选和配置失效。用原生整页快捷键恢复等待稳定、在途、暂停、空闲和取消后的任务，核对请求中止、重绘后的原文和表单 | [reading-controls](../tests/e2e/reading-controls.spec.ts) |
 | B22、B23 | 锚点、换文章、前进后退、刷新和关页。检查退避与在途请求、已显示内容、授权期间的旧命令 | [navigation](../tests/e2e/navigation.spec.ts) |
 | C26、C28 | 核对调序后的强调、删除线、命令和按键，实际复制命令。跨段借用格式时检查纯文本、进度及零补发，命令丢失时只重试该段 | [行内格式](../tests/e2e/inline-formats.spec.ts)、[边界和嵌套校验](../translation/response.test.ts) |
+| C23、C27、C29、C30 | 在合成讨论页重建在途、已完成和失败的段落，核对各位置的链接、进度、实发内容和三次修复上限。改写、复制和移出嵌套译文节点，取消后再挂回旧副本，用面板和整页快捷键分别恢复，检查原控件、输入值、监听器和样式 | [富文本重绘与恢复](../tests/e2e/rich-redraw.spec.ts) |
 | C26–C28 | 在合成页面调换同名链接顺序，验证鼠标和键盘操作、原事件、窗口隔离和实际请求去向。分别在请求在途、显示后和取消后改动地址，核对基址、协议、下载动作、嵌套与模型伪造地址的回退 | [译文链接](../tests/e2e/translated-links.spec.ts) |
 | C10、C12、C26、C28、C29 | 同组倒序返回不同长度的术语、命令与链接，核对实际目标、逐字复制和纯文本回退。320 像素宽的明暗主题中核对 Flex 标题、Grid 正文、嵌套列表和单元格。另用网站样式隐藏译文链接，核对整段可读、划词和新增正文请求及恢复 | [术语与链接](../tests/e2e/glossary.spec.ts)、[技术页](../tests/e2e/technical-layout.spec.ts)、[展开后的字形边界](../translation/document.test.ts) |
 

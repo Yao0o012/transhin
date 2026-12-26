@@ -3,7 +3,7 @@ import { codeMarkers, escapedBracket, sameMarkers } from './code';
 const kinds = ['strong', 'b', 'em', 'i', 'del', 's', 'code', 'samp', 'kbd', 'time', 'a'] as const;
 type Kind = typeof kinds[number];
 export type InlineFormat = { id: string; kind: Kind; start: number; end: number };
-export type LinkTarget = { href: string; target: string; source: HTMLAnchorElement };
+export type LinkTarget = { href: string; target: string; source: WeakRef<HTMLAnchorElement> };
 
 // The browser resolves relative URLs against the document's effective base.
 // Only the format and its text offsets leave this document.
@@ -12,20 +12,19 @@ export function linkTarget(source: HTMLAnchorElement): LinkTarget | undefined {
   if (!source.isConnected || source.parentElement?.closest('a')
     || !raw || raw === '#' || source.hasAttribute('download')
     || !/^https?:$/.test(source.protocol) || source.username || source.password) return;
-  return { source, href: source.href, target: source.target.toLowerCase() === '_blank' ? '_blank' : '_self' };
+  return { source: new WeakRef(source), href: source.href, target: source.target.toLowerCase() === '_blank' ? '_blank' : '_self' };
 }
 
 export function sameLinks(before?: Map<string, LinkTarget>, after?: Map<string, LinkTarget>) {
   if (before?.size !== after?.size) return false;
   for (const [id, link] of before ?? []) {
     const current = after?.get(id);
-    if (!current || current.source !== link.source || current.href !== link.href || current.target !== link.target) return false;
+    if (!current || current.href !== link.href || current.target !== link.target) return false;
   }
   return true;
 }
 
 function bindLink(node: HTMLElement, link: LinkTarget, output: HTMLElement) {
-  const source = new WeakRef(link.source);
   function apply({ href, target }: LinkTarget) {
     if (node.getAttribute('href') !== href) node.setAttribute('href', href);
     if (node.getAttribute('target') !== target) node.setAttribute('target', target);
@@ -35,7 +34,7 @@ function bindLink(node: HTMLElement, link: LinkTarget, output: HTMLElement) {
   // Click covers both primary pointer and Enter. Recheck even if the
   // observer has not run yet or the reader cancelled the translation task.
   function verify(event: Event) {
-    const anchor = source.deref();
+    const anchor = link.source.deref();
     const target = anchor && output.parentElement?.contains(anchor) && linkTarget(anchor);
     if (target) apply(target);
     else {

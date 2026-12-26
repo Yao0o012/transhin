@@ -122,7 +122,12 @@ export function watchReading(
       candidate.unit.formats = unit.formats;
       candidate.position.containerText = candidate.unit.containerText = unit.containerText;
       const linksChanged = !sameLinks(candidate.unit.links, unit.links);
-      candidate.unit.links = unit.links;
+      if (linksChanged) candidate.unit.links = unit.links;
+      else {
+        // Equivalent source replacements need a fresh activation guard, not a
+        // DOM write that could prompt the site to replace the source again.
+        for (const [id, link] of candidate.unit.links ?? []) link.source = unit.links!.get(id)!.source;
+      }
       // Preserve the request ID while replacing every DOM reference together.
       if (candidate.unit.node !== unit.node || candidate.unit.start !== unit.start || candidate.unit.end !== unit.end) {
         candidate.unit.node = unit.node;
