@@ -225,9 +225,21 @@ export class ReadingTask {
           id: `${id}-${requestNumber}`, text, formats, breaks,
         }));
         const { retries } = pending[0]!;
-        const reply = await request({ ...this.selection, paragraphs }, signal, retries);
+        const verify = () => {
+          if (!this.canDispatch || !group.every((item, i) =>
+            this.active.get(item)?.work === pending[i] && isCurrent(item))) return false;
+          // The queue and DOM boundaries may have changed during permission checks.
+          const current = readingGroup(this.queue, this.priorityOrder()[0]!, available, adjacent);
+          return current.length === group.length && current.every((item, i) => item === group[i])
+            && JSON.stringify(current.map(inputKey)) === key;
+        };
+        const reply = await request({ ...this.selection, paragraphs }, signal, verify, retries);
         this.joinFlight = undefined;
         if (signal.aborted) return;
+        if ('withdrawn' in reply) {
+          this.rescan?.();
+          continue;
+        }
         if ('inactive' in reply) {
           // Don't miss a reactivation that crossed the inactive reply in transit.
           if (activation === this.activation) return;

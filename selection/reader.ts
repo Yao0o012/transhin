@@ -189,7 +189,8 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
         }
         : { id, mode: 'translation', text: source.text, ...source.edges },
     };
-    let reply = await request(input, signal);
+    const verify = () => !document.hidden && valid(source);
+    let reply = await request(input, signal, verify);
     let retries = 0;
     while (!signal.aborted) {
       // An existing cooldown or an inactive tab hasn't sent anything to the service.
@@ -211,10 +212,11 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
       if (!valid(source)) return close();
       if (!sameLookup(selection, latest?.selection)) return view.display(source.range, changed, 'error');
       view.display(source.range, t('Translating…', '正在翻译…'), 'pending');
-      reply = await request(input, signal, retries);
+      reply = await request(input, signal, verify, retries);
     }
     if (signal.aborted) return;
     if (!valid(source)) return close();
+    if ('withdrawn' in reply) return close();
     const text = 'result' in reply && restoreCode(reply.result, source.code);
     if (text) view.display(source.range, text);
     else if ('error' in reply && reply.error === 'permission') {

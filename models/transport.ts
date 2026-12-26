@@ -9,7 +9,7 @@ export class ModelError extends Error {
   }
 }
 
-type Dispatch = { signal?: AbortSignal };
+type Dispatch = { signal?: AbortSignal; beforeSend?: () => Promise<void> };
 
 async function request(profile: Connection, url: string, body?: string, dispatch: Dispatch = {}) {
   const base = normalizeBaseUrl(profile.baseUrl);
@@ -17,6 +17,7 @@ async function request(profile: Connection, url: string, body?: string, dispatch
     throw new ModelError('permission');
   }
   const { signal } = dispatch;
+  await dispatch.beforeSend?.();
   const timeout = AbortSignal.timeout(25_000);
   const headers = new Headers();
   if (profile.apiKey) headers.set('Authorization', 'Bearer ' + profile.apiKey);

@@ -230,3 +230,42 @@ test('C24 · a CSS change detected before dispatch leaves the queued position el
   await expect(article.locator('p')).toHaveText(['First.译 First.', 'Last.译 Last.']);
   expect(sent).toEqual([['Heading.'], ['First.'], ['Last.']]);
 });
+
+test('C19/C22/C31 · withdraw a prepared group when a paragraph disappears before dispatch', async ({ extension }) => {
+  const article = await openArticle(extension, '<h1>Intro.</h1><p id="stale">Withdraw this.</p><p>Active.</p>');
+  const gate = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(item => item.text));
+    await gate.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => sent).toEqual([['Intro.']]);
+  let beforeHide = -1;
+  await article.route('https://reader.test/hidden', route => {
+    beforeHide = sent.length;
+    return route.fulfill({ body: 'ok' });
+  });
+  await article.evaluate(() => {
+    const heading = document.querySelector('h1')!;
+    const observer = new MutationObserver(() => {
+      if (heading.textContent === 'Intro.') return;
+      observer.disconnect();
+      document.getElementById('stale')!.hidden = true;
+      // Report the ordering before the page yields to the next extension message.
+      const report = new XMLHttpRequest();
+      report.open('GET', '/hidden', false);
+      report.send();
+    });
+    observer.observe(heading, { childList: true, subtree: true });
+  });
+  gate.resolve();
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  expect(beforeHide).toBe(1);
+  expect(sent).toEqual([['Intro.'], ['Active.']]);
+  await expect(article.locator('p')).toHaveText(['Withdraw this.', 'Active.译 Active.']);
+});

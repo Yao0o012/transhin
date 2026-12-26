@@ -1,13 +1,13 @@
 import { backoff } from '../models/failure';
 import type { RuleRefs } from './rules';
 import type { SelectionRequest } from '../selection/format';
-import type { TranslationReply, TranslationRequest } from './protocol';
+import type { DispatchCheck, TranslationReply, TranslationRequest } from './protocol';
 
 export function checkRules({ prompt, target, glossaryRevision }: RuleRefs): Promise<boolean> {
   return chrome.runtime.sendMessage({ type: 'rules.check', prompt, target, glossaryRevision }).catch(() => false);
 }
 
-export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, retries = 0) {
+export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, verify: () => boolean, retries = 0) {
   return new Promise<TranslationReply>(resolve => {
     const port = chrome.runtime.connect({ name: 'translation' });
     function finish(reply: TranslationReply) {
@@ -18,7 +18,11 @@ export function request(input: TranslationRequest | SelectionRequest, signal: Ab
     function cancel() {
       finish({ error: 'network' });
     }
-    port.onMessage.addListener(finish);
+    port.onMessage.addListener((message: TranslationReply | DispatchCheck) => {
+      if (!('verify' in message)) return finish(message);
+      if (!signal.aborted && verify()) port.postMessage({ confirmed: true });
+      else finish({ withdrawn: true });
+    });
     port.onDisconnect.addListener(cancel);
     signal.addEventListener('abort', cancel);
     port.postMessage({ ...input, retries });

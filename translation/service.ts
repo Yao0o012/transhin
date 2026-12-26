@@ -11,7 +11,7 @@ import { isStyle, writingInstructions } from './styles';
 import { alignTranslations } from './response';
 import { loadModels } from '../models/service';
 import { chat, ModelError } from '../models/transport';
-import type { Paragraph, TranslationReply, TranslationRequest } from './protocol';
+import type { DispatchCheck, Paragraph, TranslationReply, TranslationRequest } from './protocol';
 
 function paragraphMessages({ target, paragraphs, style }: TranslationRequest, prompt?: string) {
   if (!isStyle(style) || !Array.isArray(paragraphs)
@@ -94,7 +94,7 @@ export async function hasPageAccess(sender: Reader) {
   return frame?.documentId === documentId && frame.frameId === 0 && frame.result === true;
 }
 
-async function translate(input: DispatchRequest, sender: Reader, signal: AbortSignal): Promise<TranslationReply> {
+async function translate(input: DispatchRequest, sender: Reader, signal: AbortSignal, beforeSend: () => Promise<void>): Promise<TranslationReply> {
   const tabId = sender.tab.id;
   const { model, target, retries } = input;
   if (!validRetryCount(retries)) return { error: 'invalid' };
@@ -136,7 +136,7 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   const block = await restriction(profile);
   if (block.stop) return { error: block.stop.code };
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const value = await chat(profile, messages, { signal }).catch(async error => {
+  const value = await chat(profile, messages, { signal, beforeSend }).catch(async error => {
     await recordFailure(profile, error, { retries, pageTab });
     throw error;
   });
@@ -161,9 +161,25 @@ export function handleTranslation(port: chrome.runtime.Port) {
   // The port belongs to one request. Closing the document releases the connection.
   const controller = new AbortController();
   port.onDisconnect.addListener(() => controller.abort());
+  // A replaced task, article or selection closes its port. The live document
+  // must also confirm the exact input after the final host permission check.
+  const beforeSend = () => new Promise<void>((resolve, reject) => {
+    const { signal } = controller;
+    signal.throwIfAborted();
+    const cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+    const confirm = (message: unknown) => {
+      port.onMessage.removeListener(confirm);
+      signal.removeEventListener('abort', cancel);
+      if ((message as { confirmed?: unknown })?.confirmed === true) resolve();
+      else reject(new Error('Unconfirmed request'));
+    };
+    port.onMessage.addListener(confirm);
+    port.postMessage({ verify: true } satisfies DispatchCheck);
+  });
   const receive = (input: DispatchRequest) => {
     port.onMessage.removeListener(receive);
-    translate(input, sender, controller.signal)
+    translate(input, sender, controller.signal, beforeSend)
       .catch((error): TranslationReply => {
         if (error instanceof ModelError) return { error: error.code, retryAt: error.retryAt };
         return { error: 'invalid' };
