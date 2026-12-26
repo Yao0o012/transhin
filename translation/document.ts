@@ -187,6 +187,7 @@ export type ReadingUnit = Passage & {
   separatedFrom?: string;
   siblings?: { text: string; offset: number };
   replaces?: WeakRef<Node>;
+  reinserted?: boolean;
 };
 
 // Reuse within a task ignores the host nodes and local link targets.

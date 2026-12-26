@@ -26,6 +26,7 @@ type Work = {
 type Flight = {
   claimed: Set<Work>;
   join?: () => void;
+  joinGroup?: (key: string, members: Work[]) => boolean;
 };
 type DispatchLimits = BatchLimits & { concurrency: { local: number; cloud: number } };
 
@@ -47,6 +48,7 @@ export class ReadingTask {
   private generated = new PageOutputs();
   private active = new Map<ReadingUnit, Version>();
   private results = new Map<string, Map<number, Work>>();
+  private backoffs = new Map<string, Pick<Work, 'retries' | 'retryAt' | 'retrySlot'>[]>();
   private retired = new Map<string, Version[]>();
   private queue: ReadingUnit[] = [];
   private flights = new Set<Flight>();
@@ -236,7 +238,7 @@ export class ReadingTask {
     const { retrySlot } = this.active.get(unit)!.work;
     const available = (item: ReadingUnit) => {
       const { work, returning } = this.active.get(item)!;
-      return !returning && !work.manual && (!work.retrySlot || work.retrySlot.request === retrySlot?.request);
+      return !work.manual && (work.retrySlot ? work.retrySlot.request === retrySlot?.request : !returning);
     };
     // A fresh copy can join the whole request. Never extend a retry
     // with fresh text or wrap from one copy into the next.
@@ -259,8 +261,22 @@ export class ReadingTask {
     const byContext = new Map(groups.map(group =>
       [groupKey(group), group.map(item => this.active.get(item)!.work)]));
     const reusable = new Map<Work, Work>();
+    let inheritedRetry = false;
     for (const [key, members] of byContext) {
       if (members[0]!.manual) continue;
+      // Reflow can bring a queued group into the same priority range
+      // without admitting any new units. Check the actual selection too.
+      for (const other of this.flights) {
+        if (other.joinGroup?.(key, members)) return;
+      }
+      // A new copy may become stable while every earlier recipient is
+      // sleeping or gone. Re-select it with the shared budget and offsets.
+      const backoff = this.backoffs.get(key);
+      if (backoff) members.forEach((work, i) => {
+        if (work.retries >= backoff[i]!.retries) return;
+        Object.assign(work, backoff[i]);
+        inheritedRetry = true;
+      });
       const cached = this.results.get(key);
       if (cached) members.forEach((work, index) => {
         const result = cached.get(index);
@@ -273,14 +289,37 @@ export class ReadingTask {
       this.finish(reusable);
       return;
     }
+    if (inheritedRetry) {
+      this.publish();
+      return;
+    }
     // Bind equivalent queued groups before rendering can change their
     // viewport priority. Each position keeps its own version and anchors.
     const recipients = new Map<Work, Work>();
     if (available(unit)) {
+      const joinGroup = (key: string, members: Work[]) => {
+        const source = byContext.get(key);
+        if (!source) return false;
+        members.forEach((work, index) => {
+          flight.claimed.add(work);
+          recipients.set(work, source[index]!);
+        });
+        return true;
+      };
+      flight.joinGroup = joinGroup;
       const join = (order: number[]) => {
         const waiting = order.filter(index => {
-          const work = this.active.get(this.queue[index]!)!.work;
-          return !pending.includes(work) && !recipients.has(work);
+          const { work, returning } = this.active.get(this.queue[index]!)!;
+          if (pending.includes(work) || recipients.has(work)) return false;
+          // The original position can return after a copy started the
+          // next attempt. Its known slot is enough, even if only one
+          // paragraph became readable again.
+          const slot = work.retrySlot;
+          const sender = returning && !work.manual && slot && byContext.get(slot.key)?.[slot.index];
+          if (!sender) return true;
+          flight.claimed.add(work);
+          recipients.set(work, sender);
+          return false;
         });
         if (!waiting.some(index => groups.some(items => this.queue[index]!.text === items[0]!.text))) return;
         for (let i = 0; i < waiting.length;) {
@@ -292,12 +331,7 @@ export class ReadingTask {
           }
           const copy = readingGroup(this.queue, waiting.slice(i, i + 3), available, shareContext, limits);
           i += copy.length;
-          const source = available(copy[0]!) && byContext.get(groupKey(copy));
-          if (source) copy.forEach((item, index) => {
-            const work = this.active.get(item)!.work;
-            flight.claimed.add(work);
-            recipients.set(work, source[index]!);
-          });
+          if (available(copy[0]!)) joinGroup(groupKey(copy), copy.map(item => this.active.get(item)!.work));
         }
       };
       ranges.forEach(join);
@@ -370,6 +404,11 @@ export class ReadingTask {
           const offset = pending.indexOf(recipients.get(work) ?? work);
           work.retrySlot = { request: requestNumber, offset, ...slots[offset]! };
         }
+        if (!pending[0]!.manual) {
+          for (const [key, members] of byContext) {
+            this.backoffs.set(key, members.map(({ retries, retryAt, retrySlot }) => ({ retries, retryAt, retrySlot })));
+          }
+        }
         void this.wakeAt(deadline);
         return;
       }
@@ -421,12 +460,16 @@ export class ReadingTask {
     }));
     if (!localIds && !pending[0]!.manual) {
       for (const [key, members] of byContext) {
-        const accepted = new Map<number, Work>();
+        const outcomes = new Map<number, Work>();
         members.forEach((work, i) => {
           const result = settled.get(work);
-          if (result?.accepted) accepted.set(i, result);
+          if (result?.accepted) outcomes.set(i, result);
+          // Nobody could receive this slot on the last attempt. Share
+          // only the exhausted budget, never the discarded translation.
+          else if (work.failed) outcomes.set(i, { retries, failed: true });
         });
-        if (accepted.size) this.results.set(key, accepted);
+        this.backoffs.delete(key);
+        if (outcomes.size) this.results.set(key, outcomes);
       }
     }
   }
@@ -439,9 +482,13 @@ export class ReadingTask {
     // A copy may have finished the exact group while this position was
     // hidden. Its outcome belongs only to the corresponding original slot.
     const slot = previous?.work.retrySlot;
-    const settled = slot && this.results.get(slot.key)?.get(slot.index);
-    const work: Work = settled?.accepted && !previous?.work.manual && !previous?.work.failed
-      && !previous?.work.translation ? settled : previous?.work ?? { retries: 0 };
+    let work: Work = previous?.work ?? { retries: 0 };
+    if (slot && !work.manual && !work.failed && !work.translation) {
+      const settled = this.results.get(slot.key)?.get(slot.index);
+      const backoff = this.backoffs.get(slot.key)?.[slot.index];
+      if (settled) work = settled;
+      else if (backoff && backoff.retries > work.retries) Object.assign(work, backoff);
+    }
     if (previous) this.skipped--;
     else this.total++;
     const version = { repairs: 0, linkUpdates: 0, ...previous, work, returning: !!previous, position: positionOf(unit) };
@@ -609,6 +656,7 @@ export class ReadingTask {
     this.flights.clear();
     this.active.clear();
     this.results.clear();
+    this.backoffs.clear();
     this.retired.clear();
     this.generated.clearHints();
   }
