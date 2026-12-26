@@ -22,6 +22,8 @@
 4. 按需点击「测试翻译」，确认服务能将固定短句 “Good morning.” 译为简体中文。试译不含网页正文。试译、划词、整页翻译和重试都可能计费。
 5. 在「偏好设置」选择界面语言、外观和默认目标语言（初始为简体中文）。在普通 HTTP(S) 网页打开面板，可仅为当前文档改选模型和目标语言。输入自定义语言后点击「应用」。
 
+**v0.3.0 开发版 · 自定义提示词**　在「设置 → 自定义提示词」保存多份有名称的翻译要求，选一份「设为默认」。在面板核对提示词和模型。下次主动翻译整页时，启用的正文会发给该模型。请勿填写密码或密钥。选择「取消默认」或确认删除默认项后，默认提示词回到未启用。保存、切换、获取模型列表和固定短句试译都不会发送提示词。
+
 ## 查词和翻译选区
 
 - 在面板核对「划词翻译」的服务和目标语言。默认与整页共用当前选择。要单独指定模型，在「高级设置 → 划词模型」选择已保存的配置，或选「与整页共用」切回。两者沿用同一目标语言。指定配置被删除后需重选。
@@ -70,6 +72,8 @@ Use your own model in desktop Chrome to look up a word in context or read transl
 3. Enter a model ID or click **Load models** to select one. You can type an ID even if the list fails. Click **Save model**. The first saved model becomes the default. Add, edit or delete profiles here. If you delete the default, choose a new one from the remaining profiles.
 4. Optionally click **Test translation** to translate “Good morning.” into Simplified Chinese. The sample contains no page content. Tests, lookups, page translations and retries may incur charges.
 5. Set the interface language, appearance and default target in **Preferences**. The initial target is Simplified Chinese. On a regular HTTP(S) page, panel choices override the model and target for that document only. Click **Apply** after entering a custom language.
+
+**Custom prompts in the v0.3.0 development build**　Save named writing preferences in **Settings → Custom prompts**. Choose **Set as default** on one entry, then check the prompt and model in the panel. Starting a new page translation sends the enabled prompt text to that model. Never include passwords or API keys. **Clear default** or confirm deletion to turn the default off. Editing prompts, changing defaults, loading models and testing the fixed sample send no prompt text.
 
 ### Look up a word or translate a selection
 

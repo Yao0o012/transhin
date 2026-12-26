@@ -1,3 +1,5 @@
+import { promptRef } from '../prompts/catalog';
+import { loadDefaultPrompt } from '../prompts/service';
 import { accessFor, modelRef } from '../models/profile';
 import { loadModels } from '../models/service';
 import { loadPreferences } from '../preferences';
@@ -15,12 +17,17 @@ export async function togglePage(tab: chrome.tabs.Tab | undefined) {
     await send(address, { type: 'restore', articleId: status.articleId });
     return;
   }
-  const [preferences, { profiles, defaultId }] = await Promise.all([loadPreferences(), loadModels()]);
+  const [preferences, { profiles, defaultId }, { prompt }] = await Promise.all([
+    loadPreferences(), loadModels(), loadDefaultPrompt(),
+  ]);
   const model = profiles.find(profile => profile.id === (status.choice.profileId ?? defaultId));
   if (!preferences || !model || !await chrome.permissions.contains(accessFor(model.baseUrl))) {
     return showCommandPanel(tab);
   }
-  const selection = { model: modelRef(model), target: status.choice.target ?? preferences.target, style: preferences.defaultStyle.id };
+  const selection = {
+    model: modelRef(model), target: status.choice.target ?? preferences.target,
+    style: preferences.defaultStyle.id, prompt: promptRef(prompt),
+  };
   await send(address, { type: 'start', articleId: status.articleId, selection, language: preferences.language });
 }
 
