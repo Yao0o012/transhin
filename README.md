@@ -26,6 +26,8 @@
 
 在面板中，翻译风格和自定义提示词可分别「跟随全局」或临时改选。选「不使用」可仅在此文档停用提示词。恢复原文或在同一文档内切换文章会保留选择，刷新后回到全局默认。若指定的提示词已删除，请先重选、停用或恢复跟随。已有整页任务时，新增正文和单段重试继续沿用「当前任务」的选择。核对「待用选择」后点击「重新翻译」才会替换任务，此时按整页快捷键只会恢复原文。
 
+更改正在使用的提示词正文、删除该提示词或增删改适用词条后，依赖旧规则的翻译和重试会停止。已显示的整页译文会保留，已发请求仍可能计费。请核对选择后「重新翻译」或「恢复原文」。划词失效后请重新选择文字。仅改名或编辑其他语言的专用词条不会中断当前任务。
+
 ## 查词和翻译选区
 
 - 在面板核对「划词翻译」的服务和目标语言。默认与整页共用当前选择。要单独指定模型，在「高级设置 → 划词模型」选择已保存的配置，或选「与整页共用」切回。两者沿用同一目标语言。指定配置被删除后需重选。
@@ -80,6 +82,8 @@ Use your own model in desktop Chrome to look up a word in context or read transl
 **Custom prompts in the v0.3.0 development build**　Save named writing preferences in **Settings → Custom prompts**. Choose **Set as default** on one entry, then check the prompt and model in the panel. Starting a new page translation sends the enabled prompt text to that model. Never include passwords or API keys. **Clear default** or confirm deletion to turn the default off. Editing prompts, changing defaults, loading models and testing the fixed sample send no prompt text.
 
 In the panel, choose **Follow default** or override the style and prompt independently. Choose **Off** to disable prompts for this document. Restoring the original or switching articles within the document keeps these choices. Reloading resets them. If your chosen prompt was deleted, choose another, turn it off or follow the default. New text and retries use the **Current task** settings. Check **Next translation** and click **Retranslate** to switch. While a task exists, the page shortcut only restores the original.
+
+When you change the text of an active prompt, delete that prompt or change applicable glossary entries, Transhin stops any translations and retries that use those rules. Completed page translations stay visible. Requests already sent may still incur charges. Review your choices and click **Retranslate** or **Restore original**. For an interrupted lookup, select the text again. Renaming a prompt or changing terms specific to other languages keeps the task running.
 
 ### Look up a word or translate a selection
 
