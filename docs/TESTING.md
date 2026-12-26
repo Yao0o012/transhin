@@ -15,6 +15,17 @@ pnpm test:e2e
 
 `typecheck` 先生成 WXT 类型。`test:e2e` 会先构建 Chrome 生产包。定向复现时先运行 `pnpm build`，再运行 `pnpm exec playwright test --grep A09` 等命令。筛选只匹配测试标题，完整验收仍运行全套。若检查刚打好的 ZIP，先比较解压目录与 `.output/chrome-mv3/`，再直接运行 `pnpm exec playwright test`，避免中间重建。
 
+## 从首版升级偏好
+
+[B08 偏好回归](../tests/e2e/upgrade-preferences.spec.ts)默认用首版扩展页面存储格式准备升级数据，并用当前生产构建复测重启和多页选择。要验证从实际首版构建升级，先在独立目录从 `b76a6ba` 构建 v0.1.0，再在当前版本运行以下命令，把变量换成该首版产物的绝对路径。
+
+```sh
+pnpm build
+TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright test tests/e2e/upgrade-preferences.spec.ts
+```
+
+其中 `Saved preferences` 用例先在旧构建通过设置页保存模型与偏好。第一次重启前，夹具保持隔离个人资料和扩展加载路径不变，替换为当前构建。打开面板迁移后再次重启，核对两个文档的临时选择和本机模拟服务收到的请求。不要把日常使用的 Chrome 个人资料作为测试目录。
+
 ## 按行为定位用例
 
 | 场景 | 重点检查 | 主要浏览器测试 |
