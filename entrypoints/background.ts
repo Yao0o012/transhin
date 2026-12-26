@@ -7,6 +7,7 @@ import { handleGlossary } from '../glossary/service';
 import { showCommandPanel, togglePage, translateSelection, verifyPage } from '../translation/commands';
 import { resolveSelection } from '../selection/settings';
 import { handleTranslation, hasPageAccess, isReader } from '../translation/service';
+import { updateConcurrency } from '../models/concurrency';
 import { handleModels, handleSample } from '../models/service';
 import { loadPreferences } from '../preferences';
 
@@ -29,6 +30,7 @@ export default defineBackground(() => {
   }
   chrome.runtime.onStartup.addListener(refreshMenu);
   chrome.storage.local.onChanged.addListener(changes => {
+    updateConcurrency(changes);
     if (changes.promptCatalog || changes.glossaryRevisions) void notifyRuleChange();
     if (changes.interfaceLanguage) void refreshMenu();
   });

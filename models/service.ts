@@ -132,7 +132,7 @@ export async function handleModels(message: ModelRequest | OptionsRequest, sende
     return publicCatalog(await loadModels());
   }
   if (page !== 'options') return;
-  if (message.type === 'model.test') return probe(message.profile, options);
+  if (message.type === 'model.test') return probe(message.profile, { ...options, documentId: sender.documentId });
   if (message.type === 'model.list') return list(message.connection);
   if (message.type === 'model.default' || message.type === 'model.delete') {
     const { type, id } = message;

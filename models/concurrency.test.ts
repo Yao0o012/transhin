@@ -1,5 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 import { afterEach, expect, test, vi } from 'vitest';
+import { withTranslationSlot } from './concurrency';
 import { handleModels } from './service';
 import type { Profile } from './profile';
 
@@ -32,7 +33,7 @@ function sampleService(baseUrl: string) {
     calls.push(() => resolve(Response.json({ choices: [{ message: { content: '早安' } }] })));
   }));
   const probe = () => handleModels({ type: 'model.test', profile }, sender);
-  return { probe, calls };
+  return { probe, calls, profile };
 }
 
 test('D21 · sample translations to the same loopback profile wait their turn even with a key', async () => {
@@ -53,4 +54,26 @@ test('D21 · sample translations to the same loopback profile wait their turn ev
     calls[i]!();
     await expect(result).resolves.toEqual({ text: '早安' });
   }
+});
+
+test('D22 · queued documents rotate once per turn even when an earlier document has several pending batches', async () => {
+  const { probe, calls, profile } = sampleService('http://localhost:11434/v1');
+  const held = probe();
+  await setImmediate();
+  const sent: string[] = [];
+  const cancelled = new AbortController();
+  const queue = (documentId: string, batch: number, signal?: AbortSignal) =>
+    withTranslationSlot(profile, async () => { sent.push(documentId + batch); }, { prefetch: true, documentId, signal });
+  const waiting = [
+    queue('A', 1), queue('A', 2), queue('A', 3),
+    queue('B', 1), queue('B', 2, cancelled.signal), queue('B', 3),
+    queue('C', 1), queue('C', 2),
+  ];
+  cancelled.abort();
+  const results = Promise.allSettled(waiting);
+  expect(sent).toEqual([]);
+  calls[0]!();
+  await held;
+  expect((await results).filter(r => r.status === 'rejected')).toHaveLength(1);
+  expect(sent).toEqual(['A1', 'B1', 'C1', 'A2', 'B3', 'C2', 'A3']);
 });
