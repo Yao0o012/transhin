@@ -36,6 +36,17 @@ pnpm build
 TRANSHIN_UPGRADE_FROM="$legacy/.output/chrome-mv3" pnpm exec playwright test
 ```
 
+## 从 v0.2.0 升级翻译偏好
+
+[C01 升级用例](../tests/e2e/upgrade-styles.spec.ts)默认复测当前生产构建重启。验证同路径升级时，先从 `517b651` 独立构建 v0.2.0，再在当前工作树执行以下命令。变量指向旧版生产目录，和首版升级变量分开。
+
+```sh
+pnpm build
+TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwright test tests/e2e/upgrade-styles.spec.ts tests/e2e/translation-styles.spec.ts
+```
+
+该用例通过 `--load-extension` 启动隔离 Chromium，在同一加载路径替换构建，从浏览器扩展管理页重新加载后重启。核对扩展标识、两份模型及修订号、两项主机授权、独立划词接收方、Icelandic、界面语言和深色外观。用调试协议重复安装临时扩展可能清除可选授权，不能据此判定升级是否保留授权。[C02 风格用例](../tests/e2e/translation-styles.spec.ts)单独验证缺少主机授权时的首次快捷键、授权后零请求、恢复原文与四种风格的请求差异。
+
 ## 按行为定位用例
 
 | 场景 | 重点检查 | 主要浏览器测试 |

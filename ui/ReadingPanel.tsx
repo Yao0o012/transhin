@@ -1,14 +1,15 @@
 import { connectReader, send } from '../translation/reader';
 import { useEffect, useState, type ReactNode } from 'react';
 import { accessFor, modelRef, requestAccess, type Catalog } from '../models/profile';
-import { sameSelection, type DocumentAddress, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
+import { samePageSelection, type DocumentAddress, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
 import { TargetLanguage, targetLabel } from './TargetLanguage';
+import { styleLabel } from './TranslationStyle';
 import { TaskControls } from './TaskControls';
 import { SelectionSummary } from './SelectionSummary';
 import { usePreferences } from './preferences';
 
 export function ReadingPanel({ catalog, children }: { catalog: Catalog; children: ReactNode }) {
-  const { t, target: defaultTarget, language, initialLoad } = usePreferences();
+  const { t, target: defaultTarget, defaultStyle, language, initialLoad } = usePreferences();
   const [pending, setPending] = useState(false);
   const [needsAccess, setNeedsAccess] = useState(false);
   const [editingTarget, setEditingTarget] = useState(false);
@@ -19,8 +20,8 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   const pageModelId = status?.choice.profileId ?? defaultId;
   const profile = profiles.find(item => item.id === pageModelId);
   const target = status?.choice.target ?? defaultTarget;
-  const selection = profile && { model: modelRef(profile), target };
-  const changed = status?.active && selection && !sameSelection(status.active, selection);
+  const selection = profile && { model: modelRef(profile), target, style: defaultStyle.id };
+  const changed = status?.active && selection && !samePageSelection(status.active, selection);
 
   useEffect(() => {
     chrome.tabs.query({ active: true, currentWindow: true }).then(async ([current]) => {
@@ -136,6 +137,10 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         <TargetLanguage label={t('Target language', '目标语言')} value={target}
           onChange={target => choose({ target })} onDraftChange={setEditingTarget} />
       </div>
+      <p className="mt-3 flex justify-between gap-2 text-sm">
+        <span className="text-muted">{t('Translation style', '翻译风格')}</span>
+        <span className="font-medium">{styleLabel(defaultStyle.id, t)}</span>
+      </p>
     </fieldset> : <p className="mb-3 text-muted">
       {t('The model is no longer available.', '此模型已不可用。')}
       {!profiles.length && <button className="ml-1 text-accent hover:underline" onClick={() => chrome.runtime.openOptionsPage()}>
@@ -147,8 +152,8 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         '已载入原有偏好。请核对设置后再次按快捷键翻译。')}
     </p>}
     {page && profile && <p className="mb-3 text-xs leading-relaxed text-muted">
-      {t('Page translation sends this page’s content, including new and edited text, to your model and may incur charges.',
-        '整页翻译会把当前页正文及后续新增、改写的文字发给所选模型，可能产生费用。')}
+      {t('Page translation sends this page’s content, including new and edited text, to your model. Translation and retries may incur charges.',
+        '整页翻译会把当前页正文及后续新增、改写的文字发给所选模型。翻译和重试都可能产生费用。')}
     </p>}
     {error && <p role="alert" className="mb-2 text-xs leading-4 wrap-anywhere">{error === 'page'
       ? pageAdvice
@@ -166,9 +171,9 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         onClick={() => start(true)}>{t(`Allow access to ${host}`, `允许访问 ${host}`)}</button>
       <p>{t('After granting access, press the shortcut again to translate.', '授权后再次按快捷键即可翻译。')}</p>
     </div>}
-    {active && changed && <p className="mt-3 mb-2 truncate text-xs text-muted"
+    {active && changed && <p className="mt-3 mb-2 text-xs text-muted wrap-anywhere"
       title={`${active.model.baseUrl} · ${active.model.modelId} → ${targetLabel(active.target, t)}`}>
-      {t('Current task', '当前任务')} · {new URL(active.model.baseUrl).host} → {targetLabel(active.target, t)}
+      {t('Current task', '当前任务')} · {new URL(active.model.baseUrl).host} → {targetLabel(active.target, t)} · {styleLabel(active.style, t)}
     </p>}
     {active && page && <TaskControls page={page} articleId={status.articleId} pending={pending} onRestore={restore}
       onArticleChange={() => send(page, { type: 'status' }).then(setStatus).catch(() => setError('page'))} />}
