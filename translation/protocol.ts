@@ -25,7 +25,7 @@ export type PageCommand =
   | { type: 'start' | 'retranslate'; articleId: number; selection: Selection; language: InterfaceLanguage }
   | { type: 'choose'; articleId: number; choice: PageChoice }
   | { type: 'restore'; articleId: number };
-export type PageStatus = { articleId: number; active?: Selection; choice: PageChoice; empty?: boolean };
+export type PageStatus = { articleId: number; active?: Selection; choice: PageChoice };
 
 export function progressChannel(articleId: number) {
   return `progress:${articleId}`;
@@ -33,8 +33,9 @@ export function progressChannel(articleId: number) {
 
 export type TaskAction = 'pause' | 'resume' | 'cancel';
 export type TaskProgress = {
-  phase: 'running' | 'paused' | 'finished' | 'cancelled';
+  phase: 'running' | 'paused' | 'cancelled';
   waiting: boolean;
+  stabilizing: boolean;
   issue?: { code: 'auth' | 'quota' | 'permission' | 'changed'; modelId: string };
   total: number;
   skipped: number;

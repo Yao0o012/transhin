@@ -1,6 +1,6 @@
 import { request } from './client';
-import { isCurrent, prepareLayout, readDocument, render, type ReadingUnit } from './document';
-import { filterUnits } from './language';
+import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
+import { watchReading } from './stability';
 import { nextReadingIndex } from './viewport';
 import { showFailure } from './failure';
 import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply } from './protocol';
@@ -28,6 +28,7 @@ export class ReadingTask {
   private nextRequest = 0;
   private running = false;
   private total = 0;
+  private stabilizing = false;
   private skipped = 0;
   private paused = false;
   private activation = 0;
@@ -45,7 +46,8 @@ export class ReadingTask {
     const pending = this.total - completed - this.failed - this.skipped;
     return {
       phase: this.controller.signal.aborted ? 'cancelled'
-        : !pending ? 'finished' : this.paused ? 'paused' : 'running',
+        : this.paused ? 'paused' : 'running',
+      stabilizing: this.stabilizing,
       waiting: this.nextRequest > Date.now(),
       issue: this.issue,
       total: this.total,
@@ -56,20 +58,23 @@ export class ReadingTask {
     };
   }
 
-  // Acknowledge startup after local filtering, without waiting for the first model response.
+  // Return control to the reader before even the initial text has settled.
   async run() {
-    const units = await filterUnits(readDocument(), this.selection.target);
-    if (!units.length || this.controller.signal.aborted) return false;
+    if (this.controller.signal.aborted) return false;
     this.resetLayout = prepareLayout();
     window.addEventListener('scroll', () => {
       const current = window.scrollY;
       if (this.scrollY !== current) this.direction = current < this.scrollY ? 'up' : 'down';
       this.scrollY = current;
     }, { signal: this.controller.signal, passive: true });
-    this.queue = units.map(unit => ({ unit, retries: 0 }));
-    this.total = units.length;
+    watchReading(document, this.selection.target, this.controller.signal, (units, stabilizing) => {
+      this.stabilizing = stabilizing;
+      for (const unit of units) this.queue.push({ unit, retries: 0 });
+      this.total += units.length;
+      this.publish();
+      if (units.length) void this.drain();
+    });
     this.publish();
-    void this.drain();
     return true;
   }
 
@@ -181,6 +186,7 @@ export class ReadingTask {
 
   private stop() {
     this.controller.abort();
+    this.stabilizing = false;
     this.queue.length = 0;
     for (const hint of this.hints.values()) hint.remove();
     this.hints.clear();

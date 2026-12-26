@@ -1,0 +1,78 @@
+import { parseHTML } from 'linkedom';
+import { afterEach, expect, test, vi } from 'vitest';
+import { watchReading } from './stability';
+
+afterEach(() => { vi.useRealTimers(); });
+
+test('B16 · a streaming reply already on the page waits independently of a new comment', async () => {
+  vi.useFakeTimers();
+  const { document } = parseHTML('<html><body><p>First draft.</p></body></html>');
+  const controller = new AbortController();
+  const ready: string[] = [];
+  watchReading(document, 'Simplified Chinese', controller.signal, units => {
+    ready.push(...units.map(unit => unit.text));
+  });
+  const reply = document.querySelector('p')!;
+  const comment = document.createElement('p');
+  comment.textContent = 'One comment.';
+  document.body.append(comment);
+
+  for (let i = 1; i <= 6; i++) {
+    await vi.advanceTimersByTimeAsync(200);
+    reply.firstChild!.textContent = 'Draft ' + i;
+    comment.style.color = i % 2 ? 'red' : 'blue';
+    comment.textContent = i % 2 ? 'One   comment.' : 'One comment.';
+    expect(ready).toEqual(i < 5 ? [] : ['One comment.']);
+  }
+  await vi.advanceTimersByTimeAsync(999);
+  expect(ready).toEqual(['One comment.']);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(ready).toEqual(['One comment.', 'Draft 6']);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(ready).toEqual(['One comment.', 'Draft 6']);
+  controller.abort();
+});
+
+test('B16 · changes to protected text or readability restart only that passage’s clock', async () => {
+  vi.useFakeTimers();
+  const { document } = parseHTML(`<html><body>
+    <p>Run <code>example</code> here.</p>
+    <p>Another paragraph.</p>
+    <p>Old draft.</p>
+  </body></html>`);
+  const controller = new AbortController();
+  const ready: string[] = [];
+  watchReading(document, 'Simplified Chinese', controller.signal, units => {
+    ready.push(...units.map(unit => [unit.text, ...unit.code].join(' ')));
+  });
+  await vi.advanceTimersByTimeAsync(400);
+  document.querySelector('code')!.textContent = 'updated';
+  const passage = document.querySelectorAll('p')[1]!;
+  passage.hidden = true;
+  await vi.advanceTimersByTimeAsync(400);
+  passage.hidden = false;
+  await vi.advanceTimersByTimeAsync(200);
+  expect(ready).toEqual(['Old draft.']);
+  await vi.advanceTimersByTimeAsync(400);
+  expect(ready).toEqual(['Old draft.', 'Run [[CODE_0]] here. updated']);
+  await vi.advanceTimersByTimeAsync(400);
+  expect(ready).toEqual(['Old draft.', 'Run [[CODE_0]] here. updated', 'Another paragraph.']);
+  controller.abort();
+});
+
+test('B16 · reflowing equivalent text across inline elements does not restart the wait', async () => {
+  vi.useFakeTimers();
+  const { document } = parseHTML('<html><body><p>One comment.</p></body></html>');
+  const controller = new AbortController();
+  const ready: string[] = [];
+  watchReading(document, 'Simplified Chinese', controller.signal, units => {
+    ready.push(...units.map(unit => unit.text));
+  });
+  await vi.advanceTimersByTimeAsync(800);
+  const paragraph = document.querySelector('p')!;
+  paragraph.firstChild!.textContent = 'One ';
+  paragraph.insertAdjacentHTML('beforeend', '<em>  comment.</em>');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(ready).toEqual(['One comment.']);
+  controller.abort();
+});

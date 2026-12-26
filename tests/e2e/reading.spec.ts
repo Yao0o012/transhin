@@ -195,7 +195,7 @@ test('A07 · changing ancestor visibility before dispatch keeps hidden text loca
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
-  await expect(popup.getByText('Finished', { exact: true })).toBeVisible();
+  await expect(popup.getByText('Waiting for new text', { exact: true })).toBeVisible();
   expect(sent).toEqual(['First.', 'Read-only prose.']);
   await expect(article.getByText('Result Read-only prose.')).toBeVisible();
 });

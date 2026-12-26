@@ -50,14 +50,14 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
       setStatus(result);
     } else if (command.type !== 'choose') {
       setStatus(result);
-      if (command.type !== 'restore' && !result.active && !result.empty) setError('page');
+      if (command.type !== 'restore' && !result.active) setError('page');
     }
   }
 
   function choose(change: PageChoice) {
     if (!page || !status) return;
     const choice = { ...status.choice, ...change };
-    setStatus({ ...status, choice, empty: false });
+    setStatus({ ...status, choice });
     setError(undefined);
     update({ type: 'choose', articleId: status.articleId, choice }).catch(() => setError('page'));
   }
@@ -129,8 +129,9 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         {t('Settings', '设置')}
       </button>}
     </p>}
-    {status?.empty && !pending && !error && <p role="status" className="mb-3 text-sm text-muted">
-      {t('No text needs translation.', '没有需要翻译的内容。')}
+    {page && profile && <p className="mb-3 text-xs leading-relaxed text-muted">
+      {t('Page translation sends this page’s content, including new and edited text, to your model and may incur charges.',
+        '整页翻译会把当前页正文及后续新增、改写的文字发给所选模型，可能产生费用。')}
     </p>}
     {error && <p role="alert" className="mb-2 text-xs leading-4 wrap-anywhere">{error === 'page'
       ? t('Cannot access this page. Open a regular webpage and allow Transhin to read it.',

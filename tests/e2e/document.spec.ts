@@ -128,7 +128,7 @@ test('A05/A08 · flex and grid headings place the translation below the original
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
-  await expect(popup.getByText('Finished', { exact: true })).toBeVisible();
+  await expect(popup.getByText('Waiting for new text', { exact: true })).toBeVisible();
   for (const [index, title] of ['Getting started', 'API reference'].entries()) {
     const heading = article.getByRole('heading').nth(index);
     const link = article.getByRole('link', { name: title, exact: true });

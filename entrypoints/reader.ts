@@ -28,8 +28,8 @@ export default defineUnlistedScript(() => {
   const selection = createSelectionReader(() => choice);
   let task: ReadingTask | undefined;
   let popup: chrome.runtime.Port | undefined;
-  function status(empty?: boolean): PageStatus {
-    return { articleId, choice, active: task?.selection, empty };
+  function status(): PageStatus {
+    return { articleId, choice, active: task?.selection };
   }
   function publish() {
     if (!task || !popup) return;
@@ -106,7 +106,7 @@ export default defineUnlistedScript(() => {
       task = current;
       current.run().then(started => {
         if (!started && task === current) task = undefined;
-        reply(status(!started && message.articleId === articleId));
+        reply(status());
       }, () => {
         if (task === current) restore();
         reply(status());
