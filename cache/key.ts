@@ -1,3 +1,4 @@
+import type { SelectionRequest } from '../selection/format';
 import { codeMarkers } from '../translation/code';
 import type { TranslationRequest } from '../translation/protocol';
 
@@ -9,12 +10,26 @@ export async function pageCacheKey(url: string, input: TranslationRequest, index
   if (!item) return;
   const group = paragraphs.filter(p => p.group === item.group);
   if (group.some(p => p.breaks?.length || p.formats?.length || p.text.match(codeMarkers))) return;
-  const encoded = new TextEncoder().encode(JSON.stringify([
+  return digest([
     'cache:1', 'page:1', new URL(url).origin, 'auto', target,
     model.id, model.revision, model.provider, model.baseUrl, model.modelId,
     style, prompt?.id, prompt?.revision, glossaryRevision,
     group.map(p => p.text), group.indexOf(item),
-  ]));
+  ]);
+}
+
+export async function selectionCacheKey(url: string, input: SelectionRequest) {
+  const { model, target, glossaryRevision, operation } = input;
+  if (operation.mode !== 'word') return;
+  return digest([
+    'cache:1', 'word:1', new URL(url).origin, 'auto', target,
+    model.id, model.revision, model.provider, model.baseUrl, model.modelId, glossaryRevision,
+    operation.text, operation.wholeWord, operation.sentence, operation.offset,
+  ]);
+}
+
+async function digest(fields: unknown[]) {
+  const encoded = new TextEncoder().encode(JSON.stringify(fields));
   const digest = await crypto.subtle.digest('SHA-256', encoded);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }

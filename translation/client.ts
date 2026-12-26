@@ -1,13 +1,13 @@
 import { backoff } from '../models/failure';
 import type { RuleRefs } from './rules';
 import type { SelectionRequest } from '../selection/format';
-import type { DispatchCheck, Receipt, TranslationReply, TranslationRequest } from './protocol';
+import type { DispatchCheck, DispatchVerification, Receipt, TranslationReply, TranslationRequest } from './protocol';
 
 export function checkRules({ prompt, target, glossaryRevision }: RuleRefs): Promise<boolean> {
   return chrome.runtime.sendMessage({ type: 'rules.check', prompt, target, glossaryRevision }).catch(() => false);
 }
 
-export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, verify: () => boolean, retries = 0, onWait?: (queued: boolean) => void) {
+export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, verify: (check: DispatchVerification) => boolean, retries = 0, onWait?: (queued: boolean) => void) {
   return new Promise<TranslationReply & { acknowledge?: (accepted: string[]) => void }>(resolve => {
     const port = chrome.runtime.connect({ name: 'translation' });
     function finish(reply: TranslationReply) {
@@ -23,7 +23,7 @@ export function request(input: TranslationRequest | SelectionRequest, signal: Ab
     port.onMessage.addListener((message: (TranslationReply & { receiptRequired?: boolean }) | DispatchCheck) => {
       if ('waiting' in message) return onWait?.(message.waiting);
       if ('verify' in message) {
-        if (!signal.aborted && verify()) port.postMessage({ confirmed: true });
+        if (!signal.aborted && verify(message)) port.postMessage({ confirmed: true });
         else finish({ withdrawn: true });
         return;
       }

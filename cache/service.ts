@@ -1,7 +1,8 @@
+import type { SelectionRequest } from '../selection/format';
 import { extensionPage } from '../extension-page';
-import type { Paragraph, TranslationRequest } from '../translation/protocol';
+import type { Paragraph, TranslationReply, TranslationRequest } from '../translation/protocol';
 import { cacheUsage, clearCache, readTranslation, touchTranslation, writeTranslation } from './database';
-import { pageCacheKey } from './key';
+import { pageCacheKey, selectionCacheKey } from './key';
 
 export type CacheSummary = { enabled: boolean; count: number; bytes: number };
 
@@ -58,6 +59,44 @@ export async function openPageCache(url: string, input: TranslationRequest) {
           const item = translations.find(p => p.id === id);
           if (item && accepted.includes(id)) await writeTranslation(key, item.text);
         }
+      });
+    },
+  };
+}
+
+// Bind a stored meaning to the new operation. The normal selection parser
+// checks it again and assembles the display with the current local term.
+export async function openSelectionCache(
+  url: string, input: SelectionRequest, parse: (value: string) => TranslationReply,
+) {
+  const original = generation;
+  if (!await enabled()) return;
+  const key = await selectionCacheKey(url, input);
+  if (!key || original !== generation) return;
+  const { id, mode } = input.operation;
+  let hit: TranslationReply | undefined;
+  const record = input.manual ? undefined : await readTranslation(key, text => {
+    try {
+      const reply = parse(JSON.stringify({ ...JSON.parse(text), id, mode }));
+      if (!('result' in reply && 'cacheText' in reply && reply.cacheText === text)) return false;
+      hit = reply;
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (original !== generation) return;
+  return {
+    hit,
+    current: () => original === generation,
+    onHit() {
+      return navigator.locks.request('translation-cache', async () => {
+        if (record && original === generation) await touchTranslation(key, record.written);
+      });
+    },
+    write(text: string) {
+      return navigator.locks.request('translation-cache', async () => {
+        if (original === generation) await writeTranslation(key, text);
       });
     },
   };

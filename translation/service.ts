@@ -1,5 +1,6 @@
+import { loadBatchLimits } from './batch';
 import { withTranslationSlot } from '../models/concurrency';
-import { openPageCache } from '../cache/service';
+import { openPageCache, openSelectionCache } from '../cache/service';
 import { reportPageUsage, UsageUnavailable, withUsage } from '../usage/service';
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
@@ -14,7 +15,7 @@ import { isStyle, writingInstructions } from './styles';
 import { alignTranslations } from './response';
 import { loadModels } from '../models/service';
 import { chat, ModelError } from '../models/transport';
-import type { Receipt, DispatchCheck, Paragraph, TranslationReply, TranslationRequest } from './protocol';
+import type { Receipt, DispatchCheck, DispatchVerification, Paragraph, TranslationReply, TranslationRequest } from './protocol';
 
 function paragraphMessages({ target, paragraphs, style }: TranslationRequest, prompt?: string) {
   if (!isStyle(style) || !Array.isArray(paragraphs)
@@ -47,9 +48,9 @@ function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: strin
     return {
       messages: selectionMessages(input),
       pageTab: undefined,
-      parse(value: string): TranslationReply {
-        const result = selectionResult(operation, value, apiKey, term ? term.translation ?? operation.text : undefined);
-        return result ? { result } : { error: 'invalid' };
+      parse(value: string): TranslationReply & { cacheText?: string } {
+        return selectionResult(operation, value, apiKey, term ? term.translation ?? operation.text : undefined)
+          ?? { error: 'invalid' };
       },
     };
   }
@@ -102,7 +103,7 @@ type Delivery = TranslationReply & { onReceipt?: (accepted: string[]) => Promise
 
 async function translate(
   input: DispatchRequest, sender: Reader, signal: AbortSignal,
-  beforeSend: () => Promise<void>, waiting: (queued: boolean) => void,
+  beforeSend: (check?: DispatchVerification) => Promise<void>, waiting: (queued: boolean) => void,
 ): Promise<Delivery> {
   const tabId = sender.tab.id;
   const { model, target, retries } = input;
@@ -150,10 +151,11 @@ async function translate(
     ? { id: input.operation.id, report: await reportPageUsage(address, sender.tab.incognito) }
     : undefined;
   let sentDay: number | undefined;
-  function deliver(reply: TranslationReply): Delivery {
+  function deliver(reply: TranslationReply, save?: () => Promise<void>): Delivery {
     if (!lookup || !('result' in reply)) return reply;
-    return { ...reply, async onReceipt(accepted) {
-      if (accepted.includes(lookup.id)) await lookup.report({ selections: 1 }, sentDay);
+    return { result: reply.result, async onReceipt(accepted) {
+      if (!accepted.includes(lookup.id)) return;
+      await Promise.all([lookup.report({ selections: 1 }, sentDay), save?.()]);
     } };
   }
   if ('local' in prepared && prepared.local) return deliver(prepared.local);
@@ -170,9 +172,17 @@ async function translate(
     if (!latest.profiles.some(item => sameModel(item, model))) return 'changed';
     if (!current) return 'rules';
   }
-  const cache = 'page' in prepared && prepared.page
-    && tab.incognito === false && sender.tab.incognito === false
-    && await chrome.permissions.contains(accessFor(profile.baseUrl))
+  const canCache = tab.incognito === false && sender.tab.incognito === false
+    && await chrome.permissions.contains(accessFor(profile.baseUrl));
+  const selectionCache = canCache && 'operation' in input && input.operation.mode === 'word'
+    ? await openSelectionCache(sender.url!, input, parse).catch(() => undefined) : undefined;
+  if (selectionCache?.hit) {
+    const error = await deliveryError();
+    if (error) return { error };
+    await beforeSend();
+    if (selectionCache.current()) return deliver(selectionCache.hit, selectionCache.onHit);
+  }
+  const cache = canCache && 'page' in prepared && prepared.page
     ? await openPageCache(sender.url!, prepared.page).catch(() => undefined) : undefined;
   if (cache?.hits.length) {
     const reply = parse(JSON.stringify({ translations: cache.hits }));
@@ -192,9 +202,16 @@ async function translate(
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
     }
+    // Cache reads and slot waits can both outlive the initial selection.
+    // Verify the actual page batch before reserving any tokens.
+    const prefetch = !('operation' in input) && !input.manual;
+    if (prefetch) await beforeSend({ verify: true, provisional: true, limits: await loadBatchLimits() });
     const confirm = async () => {
-      await checkAvailability(profile);
-      await beforeSend();
+      const [limits] = await Promise.all([
+        prefetch ? loadBatchLimits() : undefined,
+        checkAvailability(profile),
+      ]);
+      await beforeSend({ verify: true, limits });
     };
     return withUsage(address, sender.tab.incognito, messages, allocation => {
       sentDay = allocation.day;
@@ -222,6 +239,10 @@ async function translate(
   const error = await deliveryError();
   if (error) return { error };
   const reply = parse(value);
+  if (selectionCache && 'cacheText' in reply && typeof reply.cacheText === 'string') {
+    const text = reply.cacheText;
+    return deliver(reply, () => selectionCache.write(text));
+  }
   if (!cache || !('translations' in reply) || !reply.translations.length) return deliver(reply);
   return { ...reply, onReceipt: accepted => cache.write(reply.translations, accepted) };
 }
@@ -242,9 +263,17 @@ export function handleTranslation(port: chrome.runtime.Port) {
   // The port belongs to one request. Closing the document releases the connection.
   const controller = new AbortController();
   port.onDisconnect.addListener(() => controller.abort());
+  // A tab can stop being active while a browser permission check is
+  // outstanding. Release that wait without interrupting sent requests.
+  const switched = ({ tabId, windowId }: chrome.tabs.OnActivatedInfo) => {
+    if (sender.tab.windowId !== windowId || sender.tab.id === tabId) return;
+    controller.abort();
+    port.postMessage({ inactive: true } satisfies TranslationReply);
+  };
+  const stopWatching = () => chrome.tabs.onActivated.removeListener(switched);
   // A replaced task, article or selection closes its port. The live document
   // must also confirm the exact input after the final host permission check.
-  const beforeSend = () => new Promise<void>((resolve, reject) => {
+  const beforeSend = (check: DispatchVerification = { verify: true }) => new Promise<void>((resolve, reject) => {
     const { signal } = controller;
     signal.throwIfAborted();
     const cancel = () => reject(signal.reason);
@@ -252,16 +281,22 @@ export function handleTranslation(port: chrome.runtime.Port) {
     const confirm = (message: unknown) => {
       port.onMessage.removeListener(confirm);
       signal.removeEventListener('abort', cancel);
+      if (!check.provisional) stopWatching();
       if ((message as { confirmed?: unknown })?.confirmed === true) resolve();
       else reject(new Error('Unconfirmed request'));
     };
     port.onMessage.addListener(confirm);
-    port.postMessage({ verify: true } satisfies DispatchCheck);
+    port.postMessage(check);
   });
   const receive = (input: DispatchRequest) => {
     port.onMessage.removeListener(receive);
+    if (!('operation' in input)) {
+      chrome.tabs.onActivated.addListener(switched);
+      controller.signal.addEventListener('abort', stopWatching, { once: true });
+    }
     const notify = (waiting: boolean) => port.postMessage({ waiting } satisfies DispatchCheck);
     translate(input, sender, controller.signal, beforeSend, notify)
+      .finally(stopWatching)
       .catch((error): Delivery => {
         if (error instanceof UsageUnavailable) return { limit: { storage: true } };
         if (error instanceof ModelError) return { error: error.code, retryAt: error.retryAt };

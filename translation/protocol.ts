@@ -1,5 +1,6 @@
 import type { LimitBlock } from '../usage/limits';
 import { promptRef, samePrompt, type PromptChoices, type PromptRef } from '../prompts/catalog';
+import type { BatchLimits } from './batch';
 import type { InlineFormat } from './formats';
 import type { TranslationStyle } from './styles';
 import { sameModel, type ModelRef, type QueryError } from '../models/profile';
@@ -27,7 +28,8 @@ export type TranslationRequest = PageSelection & {
   paragraphs: (Paragraph & { breaks?: number[]; group?: number })[];
 };
 // The port is unique to this request and the originating document.
-export type DispatchCheck = { verify: true } | { waiting: boolean };
+export type DispatchVerification = { verify: true; limits?: BatchLimits; provisional?: true };
+export type DispatchCheck = DispatchVerification | { waiting: boolean };
 export type Receipt = { accepted: string[] };
 export type TranslationReply =
   | { withdrawn: true }
