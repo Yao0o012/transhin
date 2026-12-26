@@ -1,9 +1,9 @@
-import { promptRef } from '../prompts/catalog';
-import { loadDefaultPrompt } from '../prompts/service';
+import { loadPromptChoices } from '../prompts/service';
 import { accessFor, modelRef } from '../models/profile';
 import { loadModels } from '../models/service';
 import { loadPreferences } from '../preferences';
 import { connectReader, send } from './reader';
+import { pageRules } from './protocol';
 
 export async function translateSelection(tab: chrome.tabs.Tab | undefined, menuText?: string) {
   const { address, status } = await connectReader(tab);
@@ -17,17 +17,15 @@ export async function togglePage(tab: chrome.tabs.Tab | undefined) {
     await send(address, { type: 'restore', articleId: status.articleId });
     return;
   }
-  const [preferences, { profiles, defaultId }, { prompt }] = await Promise.all([
-    loadPreferences(), loadModels(), loadDefaultPrompt(),
+  const [preferences, { profiles, defaultId }, prompts] = await Promise.all([
+    loadPreferences(), loadModels(), loadPromptChoices(),
   ]);
   const model = profiles.find(profile => profile.id === (status.choice.profileId ?? defaultId));
-  if (!preferences || !model || !await chrome.permissions.contains(accessFor(model.baseUrl))) {
+  const rules = preferences && pageRules(status.choice, preferences.defaultStyle.id, prompts);
+  if (!preferences || !model || !rules || !await chrome.permissions.contains(accessFor(model.baseUrl))) {
     return showCommandPanel(tab);
   }
-  const selection = {
-    model: modelRef(model), target: status.choice.target ?? preferences.target,
-    style: preferences.defaultStyle.id, prompt: promptRef(prompt),
-  };
+  const selection = { model: modelRef(model), target: status.choice.target ?? preferences.target, ...rules };
   await send(address, { type: 'start', articleId: status.articleId, selection, language: preferences.language });
 }
 

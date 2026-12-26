@@ -19,7 +19,7 @@ export function duplicateName(prompts: Prompt[], name: string, previous?: Prompt
 }
 
 export type PromptSummary = PromptRef & { name: string };
-export type PromptDefaults = { prompt?: PromptSummary };
+export type PromptChoices = { prompt?: PromptSummary; choices: PromptSummary[] };
 
 export function promptRef(prompt?: PromptRef): PromptRef | undefined {
   if (prompt) return { id: prompt.id, revision: prompt.revision };

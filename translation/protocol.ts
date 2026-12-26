@@ -1,4 +1,4 @@
-import { samePrompt, type PromptRef } from '../prompts/catalog';
+import { promptRef, samePrompt, type PromptChoices, type PromptRef } from '../prompts/catalog';
 import type { InlineFormat } from './formats';
 import type { TranslationStyle } from './styles';
 import { sameModel, type ModelRef, type QueryError } from '../models/profile';
@@ -27,7 +27,21 @@ export type TranslationReply =
 
 export type InterfaceLanguage = 'en' | 'zh-CN';
 export type DocumentAddress = { tabId: number; documentId: string };
-export type PageChoice = { profileId?: string; target?: string };
+export type PageChoice = {
+  profileId?: string;
+  target?: string;
+  style?: TranslationStyle;
+  // Omitted choices follow global defaults. An explicit null disables the prompt.
+  promptId?: string | null;
+};
+
+export function pageRules(choice: PageChoice, defaultStyle: TranslationStyle, prompts: PromptChoices) {
+  const { promptId } = choice;
+  const selected = promptId === undefined ? prompts.prompt : prompts.choices.find(item => item.id === promptId);
+  if (promptId != null && !selected) return;
+  return { style: choice.style ?? defaultStyle, prompt: promptRef(selected) };
+}
+
 export type PageCommand =
   | { type: 'status' }
   | { type: 'translate-selection'; articleId: number; menuText?: string }

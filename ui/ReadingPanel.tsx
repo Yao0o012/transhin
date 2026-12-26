@@ -1,11 +1,11 @@
-import { promptRef } from '../prompts/catalog';
-import { useDefaultPrompt } from './useDefaultPrompt';
+import { usePromptChoices } from './usePromptChoices';
 import { connectReader, send } from '../translation/reader';
 import { useEffect, useState, type ReactNode } from 'react';
 import { accessFor, modelRef, requestAccess, type Catalog } from '../models/profile';
-import { samePageSelection, type DocumentAddress, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
+import { pageRules, samePageSelection, type DocumentAddress, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
 import { TargetLanguage, targetLabel } from './TargetLanguage';
 import { styleLabel } from './TranslationStyle';
+import { isStyle, styles } from '../translation/styles';
 import { TaskControls } from './TaskControls';
 import { SelectionSummary } from './SelectionSummary';
 import { usePreferences } from './preferences';
@@ -22,10 +22,10 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   const pageModelId = status?.choice.profileId ?? defaultId;
   const profile = profiles.find(item => item.id === pageModelId);
   const target = status?.choice.target ?? defaultTarget;
-  const defaults = useDefaultPrompt();
-  const selection = profile && defaults && {
-    model: modelRef(profile), target, style: defaultStyle.id, prompt: promptRef(defaults.prompt),
-  };
+  const prompts = usePromptChoices();
+  const promptId = status?.choice.promptId;
+  const rules = prompts && pageRules(status?.choice ?? {}, defaultStyle.id, prompts);
+  const selection = profile && rules && { model: modelRef(profile), target, ...rules };
   const changed = status?.active && selection && !samePageSelection(status.active, selection);
 
   useEffect(() => {
@@ -116,8 +116,12 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
 
   const host = profile && new URL(profile.baseUrl).host;
   const active = status?.active;
+  const activePrompt = active?.prompt
+    ? prompts?.choices.find(item => item.id === active.prompt?.id)?.name ?? t('Prompt unavailable', '提示词不可用')
+    : t('Off', '未启用');
   return <main className="px-5 py-4">
     {profiles.length ? <fieldset disabled={!page || pending} className="mb-4 min-w-0">
+      {active && <legend className="mb-2 font-semibold text-accent">{t('Next translation', '待用选择')}</legend>}
       <div className="mb-2 flex items-center justify-between">
         <label htmlFor="model" className="font-semibold">{t('Model', '模型')}</label>
         <span className="text-xs text-muted">{t('This page only', '仅当前页面')}</span>
@@ -142,15 +146,33 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         <TargetLanguage label={t('Target language', '目标语言')} value={target}
           onChange={target => choose({ target })} onDraftChange={setEditingTarget} />
       </div>
-      <p className="mt-3 flex justify-between gap-2 text-sm">
-        <span className="text-muted">{t('Translation style', '翻译风格')}</span>
-        <span className="font-medium">{styleLabel(defaultStyle.id, t)}</span>
-      </p>
-      {defaults && <p className="mt-2 flex justify-between gap-2 text-sm">
-        <span className="shrink-0 text-muted">{t('Custom prompt', '自定义提示词')}</span>
-        <span className="text-right font-medium wrap-anywhere">{defaults.prompt?.name ?? t('Off', '未启用')}</span>
+      <div className="mt-3 grid grid-cols-1 gap-1.5 text-[13px]">
+        <label className="font-medium" htmlFor="page-style">{t('Translation style', '翻译风格')}</label>
+        <select id="page-style" className="min-h-9 min-w-0 rounded-xl border border-line bg-surface px-2"
+          value={status?.choice.style ?? ''} onChange={event => {
+            const style = event.target.value;
+            choose({ style: isStyle(style) ? style : undefined });
+          }}>
+          <option value="">{t('Follow default', '跟随全局')} · {styleLabel(defaultStyle.id, t)}</option>
+          {styles.map(id => <option key={id} value={id}>{styleLabel(id, t)}</option>)}
+        </select>
+        {prompts && <>
+          <label className="mt-1 font-medium" htmlFor="page-prompt">{t('Custom prompt', '自定义提示词')}</label>
+          <select id="page-prompt" className="min-h-9 min-w-0 rounded-xl border border-line bg-surface px-2"
+            value={promptId === null ? 'off' : promptId ?? ''}
+            onChange={event => choose({ promptId: event.target.value === 'off' ? null : event.target.value || undefined })}>
+            <option value="">{t('Follow default', '跟随全局')} · {prompts.prompt?.name ?? t('Off', '未启用')}</option>
+            <option value="off">{t('Off', '不使用')}</option>
+            {!rules && <option disabled value={promptId ?? ''}>{t('Deleted prompt', '提示词已删除')}</option>}
+            {prompts.choices.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </>}
+      </div>
+      {prompts && !rules && <p role="alert" className="mt-2 text-xs">
+        {t('The prompt for this page was deleted. Choose another prompt, turn it off or follow the default.',
+          '此页选择的提示词已删除，请重选、不使用或跟随全局。')}
       </p>}
-      {defaults === null && <p role="alert" className="mt-2 text-xs">
+      {prompts === null && <p role="alert" className="mt-2 text-xs">
         {t('Reopen the panel to check your prompt.', '请重新打开面板核对提示词。')}
       </p>}
       <p className="mt-1 text-xs leading-relaxed text-muted">
@@ -187,9 +209,10 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         onClick={() => start(true)}>{t(`Allow access to ${host}`, `允许访问 ${host}`)}</button>
       <p>{t('After granting access, press the shortcut again to translate.', '授权后再次按快捷键即可翻译。')}</p>
     </div>}
-    {active && changed && <p className="mt-3 mb-2 text-xs text-muted wrap-anywhere"
+    {active && <p className="mt-3 mb-3 rounded-xl bg-tint px-3 py-2 text-xs leading-relaxed wrap-anywhere"
       title={`${active.model.baseUrl} · ${active.model.modelId} → ${targetLabel(active.target, t)}`}>
-      {t('Current task', '当前任务')} · {new URL(active.model.baseUrl).host} → {targetLabel(active.target, t)} · {styleLabel(active.style, t)}
+      <strong>{t('Current task', '当前任务')}</strong> · {new URL(active.model.baseUrl).host} · {active.model.modelId}
+      {' → '}{targetLabel(active.target, t)} · {styleLabel(active.style, t)} · {t('Prompt', '提示词')} · {activePrompt}
     </p>}
     {active && page && <TaskControls page={page} articleId={status.articleId} pending={pending} onRestore={restore}
       onArticleChange={() => send(page, { type: 'status' }).then(setStatus).catch(() => setError('page'))} />}
