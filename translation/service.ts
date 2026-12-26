@@ -1,3 +1,4 @@
+import { openPageCache } from '../cache/service';
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
@@ -6,12 +7,12 @@ import { resolveSelection } from '../selection/settings';
 import { prepareDirect, sameLookup, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
 import { recordFailure, restriction } from '../models/availability';
 import { validRetryCount } from '../models/failure';
-import { sameModel } from '../models/profile';
+import { accessFor, sameModel } from '../models/profile';
 import { isStyle, writingInstructions } from './styles';
 import { alignTranslations } from './response';
 import { loadModels } from '../models/service';
 import { chat, ModelError } from '../models/transport';
-import type { DispatchCheck, Paragraph, TranslationReply, TranslationRequest } from './protocol';
+import type { Receipt, DispatchCheck, Paragraph, TranslationReply, TranslationRequest } from './protocol';
 
 function paragraphMessages({ target, paragraphs, style }: TranslationRequest, prompt?: string) {
   if (!isStyle(style) || !Array.isArray(paragraphs)
@@ -78,6 +79,7 @@ function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: strin
   return {
     messages: paragraphMessages({ ...input, paragraphs }, prompt),
     pageTab: tabId,
+    plain: group.length === 1 && group[0]!.count === 0,
     parse(value: string): TranslationReply {
       return { translations: alignTranslations(paragraphs, value, apiKey).flatMap(restore) };
     },
@@ -94,7 +96,9 @@ export async function hasPageAccess(sender: Reader) {
   return frame?.documentId === documentId && frame.frameId === 0 && frame.result === true;
 }
 
-async function translate(input: DispatchRequest, sender: Reader, signal: AbortSignal, beforeSend: () => Promise<void>): Promise<TranslationReply> {
+type Delivery = TranslationReply & { onReceipt?: (accepted: string[]) => Promise<void> };
+
+async function translate(input: DispatchRequest, sender: Reader, signal: AbortSignal, beforeSend: () => Promise<void>): Promise<Delivery> {
   const tabId = sender.tab.id;
   const { model, target, retries } = input;
   if (!validRetryCount(retries)) return { error: 'invalid' };
@@ -135,14 +139,41 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   if (!messages) return { error: 'invalid' };
   const block = await restriction(profile);
   if (block.stop) return { error: block.stop.code };
+  async function deliveryError() {
+    await checkPage();
+    const [permitted, latest, current] = await Promise.all([
+      chrome.permissions.contains(accessFor(model.baseUrl)), loadModels(), currentRules(refs),
+    ]);
+    if (!permitted) return 'permission';
+    if (!latest.profiles.some(item => sameModel(item, model))) return 'changed';
+    if (!current) return 'rules';
+  }
+  const cache = !('operation' in input) && 'plain' in prepared && prepared.plain
+    && tab.incognito === false && sender.tab.incognito === false
+    && await chrome.permissions.contains(accessFor(profile.baseUrl))
+    ? await openPageCache(sender.url!, input).catch(() => undefined) : undefined;
+  if (cache?.text) {
+    const reply = parse(JSON.stringify({ translations: [{ id: cache.id, text: cache.text }] }));
+    if ('translations' in reply && reply.translations.length) {
+      const error = await deliveryError();
+      if (error) return { error };
+      await beforeSend();
+      if (cache.current()) return { ...reply, onReceipt: cache.onHit };
+    }
+  }
   if (block.waitUntil) return { waitUntil: block.waitUntil };
   const value = await chat(profile, messages, { signal, beforeSend }).catch(async error => {
     await recordFailure(profile, error, { retries, pageTab });
     throw error;
   });
-  await checkPage();
-  if (!await currentRules(refs)) return { error: 'rules' };
-  return parse(value);
+  const error = await deliveryError();
+  if (error) return { error };
+  const reply = parse(value);
+  const item = 'translations' in reply && reply.translations[0];
+  if (!cache || !item || item.id !== cache.id) return reply;
+  return { ...reply, async onReceipt(accepted) {
+    if (accepted.includes(item.id)) await cache.write(item.text);
+  } };
 }
 
 export type Reader = chrome.runtime.MessageSender & { tab: chrome.tabs.Tab & { id: number }; documentId: string };
@@ -180,12 +211,20 @@ export function handleTranslation(port: chrome.runtime.Port) {
   const receive = (input: DispatchRequest) => {
     port.onMessage.removeListener(receive);
     translate(input, sender, controller.signal, beforeSend)
-      .catch((error): TranslationReply => {
+      .catch((error): Delivery => {
         if (error instanceof ModelError) return { error: error.code, retryAt: error.retryAt };
         return { error: 'invalid' };
       })
-      .then(reply => {
-        if (!controller.signal.aborted) port.postMessage(reply);
+      .then(({ onReceipt, ...reply }) => {
+        if (controller.signal.aborted) return;
+        if (onReceipt) {
+          const acknowledge = (receipt: Receipt) => {
+            port.onMessage.removeListener(acknowledge);
+            if (Array.isArray(receipt?.accepted)) void onReceipt(receipt.accepted).catch(() => {});
+          };
+          port.onMessage.addListener(acknowledge);
+          port.postMessage({ ...reply, receiptRequired: true });
+        } else port.postMessage(reply);
       });
   };
   port.onMessage.addListener(receive);

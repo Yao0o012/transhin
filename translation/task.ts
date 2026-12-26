@@ -244,7 +244,7 @@ export class ReadingTask {
           return current.length === group.length && current.every((item, i) => item === group[i])
             && JSON.stringify(current.map(inputKey)) === key;
         };
-        const reply = await request({ ...this.selection, paragraphs }, signal, verify, retries);
+        const reply = await request({ ...this.selection, paragraphs, manual: pending[0]!.manual }, signal, verify, retries);
         this.joinFlight = undefined;
         if (signal.aborted) return;
         if ('withdrawn' in reply) {
@@ -304,7 +304,11 @@ export class ReadingTask {
           const result = settled.get(sender);
           if (result) settled.set(recipient, result);
         }
-        this.finish(settled, localIds ? undefined : retries);
+        const displayed = this.finish(settled, localIds ? undefined : retries);
+        reply.acknowledge?.(paragraphs.flatMap(({ id }, i) => {
+          const work = settled.get(pending[i]!);
+          return work && displayed.has(work) ? [id] : [];
+        }));
         if (!localIds && !pending[0]!.manual) {
           const accepted = new Map<number, Work>();
           pending.forEach((work, i) => {
@@ -371,6 +375,7 @@ export class ReadingTask {
   private finish(settled: ReadonlyMap<Work, Work>, retries?: number) {
     const remaining: ReadingUnit[] = [];
     const accepted = new Set<Work>();
+    const displayed = new Set<Work>();
     let missedChange = false;
     for (const unit of this.queue) {
       const version = this.active.get(unit)!;
@@ -390,8 +395,10 @@ export class ReadingTask {
         accepted.add(work);
         work.accepted = true;
         version.work = work;
-        if (work.translation) this.display(unit, work.translation);
-        else this.showRetry(unit);
+        if (work.translation) {
+          this.display(unit, work.translation);
+          if (version.output) displayed.add(work);
+        } else this.showRetry(unit);
       }
     }
     // A hidden position can reuse its group slot on return only when
@@ -410,6 +417,7 @@ export class ReadingTask {
     // revealing the same text later would leave it marked as admitted.
     if (missedChange) this.rescan?.();
     this.publish();
+    return displayed;
   }
 
   stop(code: 'auth' | 'quota' | 'permission' | 'rules') {

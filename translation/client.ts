@@ -1,14 +1,14 @@
 import { backoff } from '../models/failure';
 import type { RuleRefs } from './rules';
 import type { SelectionRequest } from '../selection/format';
-import type { DispatchCheck, TranslationReply, TranslationRequest } from './protocol';
+import type { DispatchCheck, Receipt, TranslationReply, TranslationRequest } from './protocol';
 
 export function checkRules({ prompt, target, glossaryRevision }: RuleRefs): Promise<boolean> {
   return chrome.runtime.sendMessage({ type: 'rules.check', prompt, target, glossaryRevision }).catch(() => false);
 }
 
 export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, verify: () => boolean, retries = 0) {
-  return new Promise<TranslationReply>(resolve => {
+  return new Promise<TranslationReply & { acknowledge?: (accepted: string[]) => void }>(resolve => {
     const port = chrome.runtime.connect({ name: 'translation' });
     function finish(reply: TranslationReply) {
       signal.removeEventListener('abort', cancel);
@@ -18,10 +18,25 @@ export function request(input: TranslationRequest | SelectionRequest, signal: Ab
     function cancel() {
       finish({ error: 'network' });
     }
-    port.onMessage.addListener((message: TranslationReply | DispatchCheck) => {
-      if (!('verify' in message)) return finish(message);
-      if (!signal.aborted && verify()) port.postMessage({ confirmed: true });
-      else finish({ withdrawn: true });
+    port.onMessage.addListener((message: (TranslationReply & { receiptRequired?: boolean }) | DispatchCheck) => {
+      if ('verify' in message) {
+        if (!signal.aborted && verify()) port.postMessage({ confirmed: true });
+        else finish({ withdrawn: true });
+        return;
+      }
+      if (!message.receiptRequired) return finish(message);
+      // Keep the original connection only until the document reports
+      // which items were actually displayed, including equivalent copies.
+      resolve({ ...message, acknowledge(accepted) {
+        signal.removeEventListener('abort', cancel);
+        try {
+          if (!signal.aborted) port.postMessage({ accepted } satisfies Receipt);
+        } catch {
+          // A disconnected worker cannot store the result. Keep the translation.
+        } finally {
+          port.disconnect();
+        }
+      } });
     });
     port.onDisconnect.addListener(cancel);
     signal.addEventListener('abort', cancel);
