@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { cacheEntries } from './cache';
 import { allowIncognito, expect, test } from './extension';
 import { addTerm } from './glossary';
 import { customModel, notes, openSettings, saveModel } from './models';
@@ -75,6 +76,12 @@ test('D28 · reading, a word lookup and a test translation share today’s total
   await panel.getByRole('button', { name: 'Translate this page' }).click();
   await expect(panel.getByText('3 completed')).toBeVisible();
   await expect(summary(panel, 'This page')).toContainText('150 tokens');
+  await expect.poll(async () => (await cacheEntries(panel)).length).toBe(3);
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  await expect(summary(panel, 'This page')).toContainText('150 tokens');
+  await expect(summary(panel, 'This page')).toContainText('Model requests 1');
   await panel.close();
   await article.locator('span').first().selectText();
   await selectionButton(article).click();
@@ -128,6 +135,15 @@ test('D37 · a failed test translation counts as a sent sample and does not affe
   const panel = await extension.openPopup(article);
   await expect(summary(panel, 'This page')).toContainText(/^This page0 tokens/);
   await expect(summary(panel, 'This page')).toContainText('Model requests 0');
+  await panel.close();
+  await settings.bringToFront();
+  await settings.getByRole('link', { name: 'Preferences' }).click();
+  await settings.getByLabel('Interface language').selectOption('zh-CN');
+  await settings.getByRole('link', { name: '用量与性能' }).click();
+  const chinese = settings.getByRole('region', { name: '今日', exact: true });
+  await expect(chinese).toContainText('模型请求 2 次');
+  await expect(chinese).toContainText('划词成功 0 次');
+  await expect(chinese).toContainText('试译 2 次');
   expect(sent).toEqual(['Good morning.', 'Good morning.']);
 });
 
