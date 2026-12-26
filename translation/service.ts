@@ -1,3 +1,5 @@
+import { loadGlossary } from '../glossary/service';
+import { protectTerms } from '../glossary/protect';
 import { selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
 import { recordFailure, restriction } from '../models/availability';
 import { validRetryCount } from '../models/failure';
@@ -24,7 +26,7 @@ type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: numb
 
 // Select the outbound format, response validation and error origin together.
 // JSON escapes may hide a credential from the transport's raw text check.
-function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: string) {
+async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: string) {
   if ('operation' in input) return {
     messages: selectionMessages(input),
     pageTab: undefined,
@@ -33,12 +35,18 @@ function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: strin
       return result ? { result } : { error: 'invalid' };
     },
   };
+  const terms = (await loadGlossary()).filter(entry => entry.target === null || entry.target === input.target);
+  const protectedText = new Map(input.paragraphs.map(({ id, text }) => [id, protectTerms(text, terms)]));
+  const paragraphs = input.paragraphs.map(item => ({ ...item, text: protectedText.get(item.id)!.text }));
   return {
-    messages: paragraphMessages(input),
+    messages: paragraphMessages({ ...input, paragraphs }),
     pageTab: tabId,
     parse(value: string): TranslationReply {
-      const translations = alignTranslations(input.paragraphs, value)
-        .filter(({ text }) => !apiKey || !text.includes(apiKey));
+      const translations = alignTranslations(paragraphs, value).flatMap(item => {
+        if (apiKey && item.text.includes(apiKey)) return [];
+        const text = protectedText.get(item.id)!.restore(item.text);
+        return text === undefined || (apiKey && text.includes(apiKey)) ? [] : [{ ...item, text }];
+      });
       return { translations };
     },
   };
@@ -64,7 +72,7 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   const profile = profiles.find(item => item.id === model.id);
   if (!profile || !sameModel(profile, model)) return { error: 'changed' };
   if (typeof target !== 'string' || !target.trim()) return { error: 'invalid' };
-  const { messages, pageTab, parse } = prepareTranslation(input, tabId, profile.apiKey);
+  const { messages, pageTab, parse } = await prepareTranslation(input, tabId, profile.apiKey);
   if (!messages) return { error: 'invalid' };
   const block = await restriction(profile);
   if (block.stop) return { error: block.stop.code };

@@ -1,0 +1,254 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './extension';
+import { openSettings } from './models';
+import { mockTranslations, openArticle } from './reading';
+
+async function addTranslation(settings: Page, source: string, target: string, translation: string) {
+  await settings.getByRole('button', { name: 'Add term' }).click();
+  await settings.getByLabel('Source term').fill(source);
+  await settings.getByRole('combobox', { name: 'Target language' }).selectOption(target);
+  await settings.getByLabel('Preferred translation').fill(translation);
+  await settings.getByRole('button', { name: 'Save term' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Term saved');
+}
+
+test('C08 · a keyboard user can save, search and reopen a local glossary after restart', async ({ extension }) => {
+  const settings = await openSettings(extension);
+  await settings.getByRole('link', { name: 'Glossary' }).press('Enter', { timeout: 3000 });
+  await expect(settings.getByText('No terms yet')).toBeVisible();
+  await addTranslation(settings, ' worker ', 'Simplified Chinese', ' 工作进程 ');
+  await addTranslation(settings, 'worker', 'Japanese', 'ワーカー');
+  await extension.restart();
+
+  const saved = await openSettings(extension);
+  await saved.getByRole('link', { name: 'Glossary' }).click();
+  const search = saved.getByRole('searchbox', { name: 'Search terms and translations' });
+  await search.fill('work');
+  const terms = saved.getByRole('listitem');
+  await expect(terms).toHaveCount(2);
+  await expect(terms.first()).toContainText('Simplified Chinese');
+  await expect(terms.last()).toContainText('Japanese');
+  await search.fill('进程');
+  await expect(terms).toHaveCount(1);
+  await expect(terms).toContainText('工作进程');
+  await search.fill('missing');
+  await expect(saved.getByText('No matching terms')).toBeVisible();
+  expect(extension.requests).toEqual([]);
+});
+
+test('C06 · Chinese validation focuses the missing field and keeps a custom target draft', async ({ extension }) => {
+  const settings = await openSettings(extension);
+  await settings.getByRole('link', { name: 'Preferences' }).click();
+  await settings.getByLabel('Interface language').selectOption('zh-CN');
+  await settings.getByRole('link', { name: '用户术语表' }).click();
+  await settings.getByRole('button', { name: '新增词条' }).press('Enter');
+  const source = settings.getByLabel('原词', { exact: true });
+  const save = settings.getByRole('button', { name: '保存词条' });
+  await expect(source).toBeFocused();
+  await source.fill('   ');
+  await save.press('Enter');
+  await expect(settings.getByRole('alert')).toContainText('原词');
+  await expect(source).toBeFocused();
+  await source.fill('worker');
+  await settings.getByLabel('目标语言').selectOption({ label: '自定义…' });
+  await save.press('Enter');
+  await expect(settings.getByRole('alert')).toContainText('语言');
+  const target = settings.getByLabel('自定义语言');
+  await expect(target).toBeFocused();
+  await target.fill(' Icelandic ');
+  const translation = settings.getByLabel('指定译法', { exact: true });
+  await translation.fill(' ');
+  await save.press('Enter');
+  await expect(settings.getByRole('alert')).toContainText('指定译法');
+  await expect(translation).toBeFocused();
+  await translation.fill('starfsmaður');
+  await translation.press('Enter');
+  await expect(settings.getByRole('status')).toHaveText('已保存词条');
+  await expect(settings.getByRole('listitem')).toContainText('Icelandic');
+  await expect(settings.getByRole('listitem')).toContainText('starfsmaður');
+  expect(extension.requests).toEqual([]);
+});
+
+test('C09 · normalized duplicates point to the existing term and explicit edits can convert it to all targets', async ({ extension }) => {
+  const settings = await openSettings(extension);
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTranslation(settings, 'café worker', 'Japanese', 'ワーカー');
+  await settings.getByRole('button', { name: 'Add term' }).click();
+  await settings.getByLabel('Source term').fill(' cafe\u0301   worker ');
+  await settings.getByLabel('Target language').selectOption('Japanese');
+  const translation = settings.getByLabel('Preferred translation');
+  await translation.fill('新');
+  const save = settings.getByRole('button', { name: 'Save term' });
+  await save.click();
+  const alert = settings.getByRole('alert');
+  await expect(alert).toContainText('café worker');
+  await expect(alert).toContainText('Japanese');
+  await expect(translation).toHaveValue('新');
+  await expect(settings.getByRole('listitem')).toHaveCount(1);
+  await alert.getByRole('button', { name: 'Edit existing term' }).click();
+  await expect(translation).toHaveValue('ワーカー');
+  await settings.getByLabel('Always keep original').check();
+  await expect(translation).toHaveCount(0);
+  await save.click();
+  await expect(settings.getByRole('listitem')).toContainText('Always keep original');
+  await expect(settings.getByRole('listitem')).toContainText('All languages');
+
+  await settings.getByRole('button', { name: 'Add term' }).click();
+  await settings.getByLabel('Source term').fill('café worker');
+  await translation.fill('工作进程');
+  await save.click();
+  await expect(alert).toContainText('All languages');
+  await expect(translation).toHaveValue('工作进程');
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+  await settings.reload();
+  await expect(settings.getByRole('listitem')).toHaveCount(1);
+  await expect(settings.getByRole('listitem')).toContainText('Always keep original');
+  expect(extension.requests).toEqual([]);
+});
+
+test('C08/C09 · edit and delete affect only the selected target without silently replacing other entries', async ({ extension }) => {
+  const settings = await openSettings(extension);
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTranslation(settings, 'worker', 'Simplified Chinese', '工人');
+  await addTranslation(settings, 'worker', 'Japanese', 'ワーカー');
+  const items = settings.getByRole('listitem');
+  const chinese = items.filter({ hasText: 'Simplified Chinese' });
+  const japanese = items.filter({ hasText: 'Japanese' });
+  await chinese.getByRole('button', { name: /Edit/ }).click({ timeout: 3000 });
+  const keep = settings.getByLabel('Always keep original');
+  await keep.check();
+  await expect(settings.getByRole('alert')).toContainText('Japanese');
+  await keep.uncheck();
+  await settings.getByLabel('Preferred translation').fill('工作进程');
+  await settings.getByRole('button', { name: 'Save term' }).click();
+  await expect(chinese).toContainText('工作进程');
+  await expect(japanese).toContainText('ワーカー');
+  settings.once('dialog', dialog => dialog.dismiss());
+  await japanese.getByRole('button', { name: /Delete/ }).click();
+  await expect(japanese).toContainText('ワーカー');
+  settings.once('dialog', dialog => dialog.accept());
+  await japanese.getByRole('button', { name: /Delete/ }).click();
+  await expect(settings.getByRole('status')).toHaveText('Term deleted');
+  await settings.reload();
+  await expect(items).toHaveCount(1);
+  await expect(chinese).toContainText('工作进程');
+  expect(extension.requests).toEqual([]);
+});
+
+test('C08 · each target uses only its translations, preserves every occurrence and keeps the glossary local', async ({ extension }) => {
+  const article = await openArticle(extension,
+    '<p>The worker starts Transhin and another worker runs <code>worker --private</code> in Transhin.</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  const preferred = '工作进程  V2!';
+  await addTranslation(settings, 'worker', 'Simplified Chinese', preferred);
+  await addTranslation(settings, 'worker', 'Japanese', 'ワーカー');
+  await addTranslation(settings, 'UnmatchedLocal', 'Simplified Chinese', 'PrivateLiteral');
+  await settings.getByRole('button', { name: 'Add term' }).click();
+  await settings.getByLabel('Source term').fill('Transhin');
+  await settings.getByLabel('Always keep original').check();
+  await settings.getByRole('button', { name: 'Save term' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Term saved');
+  await settings.close();
+
+  const sent: { target: string; body: string; text: string }[] = [];
+  mockTranslations(extension, async ({ paragraphs, target }, request) => {
+    const body = await request.text();
+    return paragraphs.map(({ id, text }) => {
+      sent.push({ target, body, text });
+      const result = text.replaceAll('Transhin', 'wrong').replaceAll('worker', 'fallback');
+      return { id, text: 'Result ' + result };
+    });
+  });
+  const popup = await extension.openPopup(article);
+  const language = popup.getByRole('combobox', { name: 'Target language' });
+  const original = 'The worker starts Transhin and another worker runs worker --private in Transhin.';
+  for (const [target, term] of [
+    ['Simplified Chinese', preferred], ['Japanese', 'ワーカー'], ['Traditional Chinese', 'fallback'], ['Icelandic', 'fallback'],
+  ] as const) {
+    if (target === 'Icelandic') {
+      await language.selectOption({ label: 'Custom…' });
+      await popup.getByLabel('Custom language').fill(target);
+      await popup.getByRole('button', { name: 'Apply' }).click();
+    } else await language.selectOption(target);
+    await popup.getByRole('button', { name: 'Translate this page' }).click();
+    if (target === 'Simplified Chinese') await extension.answerPermission(true);
+    const result = article.getByText(/^Result The /);
+    await expect(result).toBeVisible();
+    expect(await result.textContent()).toBe('Result The ' + term + ' starts Transhin and another ' + term
+      + ' runs worker --private in Transhin.');
+    const last = sent.at(-1)!;
+    expect(last.target).toBe(target);
+    expect(last.body).not.toMatch(/工作进程|ワーカー|--private|UnmatchedLocal|PrivateLiteral|synthetic-reading-key/);
+    const tokens = last.text.match(/\[\[CODE_\d+\]\]/g) ?? [];
+    expect(new Set(tokens).size).toBe(term === 'fallback' ? 3 : 5);
+    await popup.getByRole('button', { name: 'Restore original' }).click();
+    await expect(article.locator('body')).toHaveText(original);
+  }
+  expect(sent).toHaveLength(4);
+});
+
+test('C08 · lost or duplicated protections fail closed and a retry restores marker-like literals once', async ({ extension }) => {
+  const article = await openArticle(extension,
+    '<p>The worker starts <code>secret-command</code> with [[CODE_0]].</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTranslation(settings, 'worker', 'Simplified Chinese', '进程 [[CODE_0]]');
+  await settings.close();
+
+  let requests = 0;
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    requests++;
+    const token = text.slice('The '.length, text.indexOf(' starts'));
+    const result = 'Result ' + text;
+    return { id, text: requests === 1 ? result.replace(token, 'missing')
+      : requests === 2 ? result + token : result };
+  }));
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await popup.close();
+  const retry = article.getByRole('button', { name: 'Retry' });
+  for (const count of [1, 2]) {
+    await expect.poll(() => requests).toBe(count);
+    await expect(retry).toBeVisible();
+    await expect(article.locator('body')).not.toContainText('Result');
+    await retry.click();
+  }
+  await expect(article.getByText('Result The 进程 [[CODE_0]] starts secret-command with [[CODE_0]].')).toBeVisible();
+  expect(requests).toBe(3);
+});
+
+test('C08 · saving and deleting by keyboard returns focus and changes only the next page translation', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>The worker starts.</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTranslation(settings, 'worker', 'Simplified Chinese', '工人');
+  const add = settings.getByRole('button', { name: 'Add term' });
+  const requests: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    requests.push(text);
+    return { id, text: 'Result ' + text.replace('worker', 'fallback') };
+  }));
+  async function translate(expected: string) {
+    const popup = await extension.openPopup(article);
+    await popup.getByRole('button', { name: 'Translate this page' }).click();
+    if (!requests.length) await extension.answerPermission(true);
+    await expect(article.getByText('Result The ' + expected + ' starts.')).toBeVisible();
+    await popup.getByRole('button', { name: 'Restore original' }).click();
+    await expect(article.locator('body')).toHaveText('The worker starts.');
+    await popup.close();
+    await settings.bringToFront();
+  }
+  await translate('工人');
+  await settings.getByRole('button', { name: /Edit worker/ }).press('Enter');
+  await settings.getByLabel('Preferred translation').fill('工作进程');
+  await settings.getByRole('button', { name: 'Save term' }).press('Enter');
+  await expect(add).toBeFocused();
+  await translate('工作进程');
+  settings.once('dialog', dialog => dialog.accept());
+  await settings.getByRole('button', { name: /Delete worker/ }).press('Enter');
+  await expect(add).toBeFocused();
+  await translate('fallback');
+  expect(requests).toHaveLength(3);
+});
