@@ -26,7 +26,7 @@ export type TranslationRequest = PageSelection & {
   paragraphs: (Paragraph & { breaks?: number[]; group?: number })[];
 };
 // The port is unique to this request and the originating document.
-export type DispatchCheck = { verify: true };
+export type DispatchCheck = { verify: true } | { waiting: boolean };
 export type Receipt = { accepted: string[] };
 export type TranslationReply =
   | { withdrawn: true }
