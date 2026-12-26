@@ -90,7 +90,7 @@ function echoesCredential(value: string, apiKey: string) {
   return false;
 }
 
-export async function listModels(connection: Connection): Promise<string[]> {
+export async function listModels(connection: Connection, beforeSend?: Dispatch['beforeSend']): Promise<string[]> {
   const { baseUrl, provider, apiKey } = connection;
   const paged = usesModelStudio(provider, baseUrl);
   const timeout = AbortSignal.timeout(25_000);
@@ -99,7 +99,7 @@ export async function listModels(connection: Connection): Promise<string[]> {
     const url = paged
       ? new URL(baseUrl).origin + `/api/v1/models?capabilities=TG&page_no=${page}&page_size=20`
       : baseUrl + '/models';
-    const result = await request(connection, url, undefined, { signal: timeout });
+    const result = await request(connection, url, undefined, { signal: timeout, beforeSend });
     const entries = paged ? result?.output?.models : result?.data;
     if (!Array.isArray(entries)) throw new ModelError('invalid');
     const before = ids.size;

@@ -1,7 +1,7 @@
 import { withTranslationSlot, type SlotOptions } from './concurrency';
 import { reserveUsage } from '../usage/service';
 import { extensionPage } from '../extension-page';
-import { clearRestriction, recordFailure, restriction, watchSampleQueue } from './availability';
+import { checkAvailability, clearRestriction, recordFailure, restriction, watchSampleQueue } from './availability';
 import { chat, listModels, ModelError } from './transport';
 import { baseUrls } from './providers';
 import { sameModel, isLoopback, normalizeBaseUrl, type Catalog, type Connection, type Draft, type ListResult, type ModelRequest, type ProbeResult, type Profile } from './profile';
@@ -85,7 +85,7 @@ async function list(draft: Connection): Promise<ListResult> {
     if (block.stop) return { error: block.stop.code };
   }
   try {
-    return { ids: await listModels(connection) };
+    return { ids: await listModels(connection, saved && (() => checkAvailability(saved))) };
   } catch (error) {
     // Missing list permissions do not imply the account cannot translate.
     if (saved && error instanceof ModelError && error.code === 'rate') {
@@ -120,7 +120,9 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
     if ('limit' in settle) return { error: 'dailyLimit' };
     try {
       const text = await chat(stored, messages, {
-        signal: options.signal, report: tokens => settle({ ...tokens, samples: 1 }),
+        signal: options.signal,
+        beforeSend: () => checkAvailability(stored, block.stop?.token),
+        report: tokens => settle({ ...tokens, samples: 1 }),
       });
       if (block.stop) await clearRestriction(stored, block.stop.token);
       return { text };

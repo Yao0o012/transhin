@@ -52,8 +52,18 @@ export async function restriction(profile: ModelRef): Promise<Restriction> {
   return block;
 }
 
+// A saved restriction can change while admission or a host permission
+// check is pending. An unsent operation must not renew it or spend a retry.
+export class BlockedRequest extends ModelError {}
+
+export async function checkAvailability(profile: ModelRef, repairing?: string) {
+  const block = await restriction(profile);
+  if (block.waitUntil) throw new BlockedRequest('rate', block.waitUntil);
+  if (block.stop && block.stop.token !== repairing) throw new BlockedRequest(block.stop.code);
+}
+
 export async function recordFailure(profile: ModelRef, failure: unknown, attempt?: { retries: number; pageTab?: number }) {
-  if (!(failure instanceof ModelError)) return;
+  if (!(failure instanceof ModelError) || failure instanceof BlockedRequest) return;
   const { code, retryAt } = failure;
   // A 503 can include Retry-After, but it governs only that operation.
   if (code !== 'auth' && code !== 'quota' && code !== 'rate') return;

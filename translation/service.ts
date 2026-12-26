@@ -7,7 +7,7 @@ import { protectParagraphs } from '../glossary/protect';
 import { send } from './reader';
 import { resolveSelection } from '../selection/settings';
 import { prepareDirect, sameLookup, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
-import { recordFailure, restriction } from '../models/availability';
+import { BlockedRequest, checkAvailability, recordFailure, restriction } from '../models/availability';
 import { validRetryCount } from '../models/failure';
 import { accessFor, sameModel } from '../models/profile';
 import { isStyle, writingInstructions } from './styles';
@@ -193,7 +193,12 @@ async function translate(
     }
     const settle = await reserveUsage(address, sender.tab.incognito, messages);
     if ('limit' in settle) return settle;
-    return chat(profile, messages, { signal, beforeSend, report: settle }).finally(() => settle()).catch(async error => {
+    const confirm = async () => {
+      await checkAvailability(profile);
+      await beforeSend();
+    };
+    return chat(profile, messages, { signal, beforeSend: confirm, report: settle }).finally(() => settle()).catch(async error => {
+      if (error instanceof BlockedRequest && error.retryAt) return { waitUntil: error.retryAt };
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
     });

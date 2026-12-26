@@ -136,6 +136,10 @@ Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../model
 
 [D03 并发设置](../tests/e2e/concurrency-settings.spec.ts)核对两种界面的键盘编辑、错误提示、重启与恢复默认。[D21、D22 跨窗口调度](../tests/e2e/concurrency.spec.ts)从本机模拟服务检查云端和回环地址的在途峰值、调低与调高后补位、主动操作与两篇文章的实发顺序，以及取消和切页。[受控时钟与文档轮换](../models/concurrency.test.ts)单独检查长时间等待和同一文档多次排队。
 
+[D26 并发故障](../tests/e2e/concurrent-outages.spec.ts)通过本机模拟服务挂起传输、逆序返回限流、让临时故障附带 `Retry-After`，核对其他批次补位、实发标识和重试时间。[多窗口试译](../tests/e2e/concurrency.spec.ts)检查调低并发后的账户停止通知和同时修复同一配置时的限制。[受控时钟](../models/concurrency.test.ts)检查发送后第 25 秒的超时和最长等待期的毫秒边界。
+
+在本机代理复用连接的实测中，Chromium 收到 HTTP 408 后曾在同一次 `fetch` 中重复发送相同标识的请求。扩展无法看到浏览器内部的每一次重发。验证扩展的重试间隔时可用 HTTP 504，验证传输超时时让服务持续挂起，同时核对实际收件和段落标识。
+
 [D16、D20、D21、D27 单页并发](../tests/e2e/page-concurrency.spec.ts)在本机模拟服务挂起多个批次，只放行其中一批，按实际连接、段落标识、富文本位置及面板进度核对补位和取消。需要严格先后顺序的旧版用例通过 [serial](../tests/e2e/reading.ts) 使用默认一路的回环服务。同源换文章后需要逐次实发的[导航测试](../tests/e2e/navigation.spec.ts)先在设置页关闭本地译文缓存。
 
 ## 多段回归怎么判定

@@ -11,7 +11,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function sampleService(baseUrl: string) {
+function sampleService(baseUrl: string, permitted = async () => true) {
   const profile: Profile = {
     id: crypto.randomUUID(), name: 'Test', provider: 'custom', modelId: 'sample', revision: 1, hasKey: true, baseUrl,
   };
@@ -21,7 +21,7 @@ function sampleService(baseUrl: string) {
   vi.stubGlobal('chrome', {
     windows: { getLastFocused: async () => ({ incognito: false }) },
     runtime: { id: sender.id, getURL: (path: string) => 'chrome-extension://fixture/' + path },
-    permissions: { contains: async () => true },
+    permissions: { contains: permitted },
     storage: {
       local: {
         setAccessLevel: async () => {},
@@ -32,19 +32,20 @@ function sampleService(baseUrl: string) {
       },
       session: {
         onChanged: { addListener() {}, removeListener() {} },
-        get: async (key: string) => ({ [key]: session[key] }),
+        get: async (key: string) => ({ [key]: structuredClone(session[key]) }),
         set: async (values: Record<string, unknown>) => { Object.assign(session, values); },
       },
     },
   });
-  const calls: Array<() => void> = [];
+  const calls: Array<(result?: Response) => void> = [];
   vi.stubGlobal('fetch', async (_url: string, { signal }: { signal: AbortSignal }) => new Promise<Response>((resolve, reject) => {
     signal.throwIfAborted();
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-    calls.push(() => resolve(Response.json({ choices: [{ message: { content: '早安' } }] })));
+    calls.push(result => resolve(result ?? Response.json({ choices: [{ message: { content: '早安' } }] })));
   }));
   const probe = () => handleModels({ type: 'model.test', profile }, sender);
-  return { probe, calls, profile, usage: () => readUsage(sender) };
+  const list = () => handleModels({ type: 'model.list', connection: { ...profile, apiKey: '' } }, sender);
+  return { probe, list, calls, profile, usage: () => readUsage(sender) };
 }
 
 test('D21 · sample translations to the same loopback profile wait their turn even with a key', async () => {
@@ -93,4 +94,71 @@ test('D22 · queued documents rotate once per turn even when an earlier document
   await held;
   expect((await results).filter(r => r.status === 'rejected')).toHaveLength(1);
   expect(sent).toEqual(['A1', 'B1', 'C1', 'A2', 'B3', 'C2', 'A3']);
+});
+
+test('D26 · the longest concurrent Retry-After applies even while final host checks are pending', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const grant = Promise.withResolvers<boolean>();
+  let checks = 0;
+  const { probe, list, calls, usage } = sampleService('https://model.test/v1', async () =>
+    ++checks > 2 && checks <= 4 ? grant.promise : true);
+  const first = probe();
+  const second = probe();
+  await setImmediate();
+  expect(calls).toHaveLength(2);
+  const sample = probe();
+  const models = list();
+  await setImmediate();
+  expect(checks).toBe(4);
+  const limited = (seconds: string) => new Response(null, { status: 429, headers: { 'Retry-After': seconds } });
+  calls[1]!(limited('6'));
+  await expect(second).resolves.toEqual({ error: 'rate' });
+  vi.advanceTimersByTime(1000);
+  calls[0]!(limited('2'));
+  await expect(first).resolves.toEqual({ error: 'rate' });
+  grant.resolve(true);
+  await setImmediate();
+  expect(calls).toHaveLength(2);
+  await expect(sample).resolves.toEqual({ error: 'rate' });
+  await expect(models).resolves.toEqual({ error: 'rate' });
+  await expect(usage()).resolves.toMatchObject({ today: { calls: 2, samples: 2, reserved: 0 } });
+  vi.advanceTimersByTime(4999);
+  await expect(probe()).resolves.toEqual({ error: 'rate' });
+  await expect(list()).resolves.toEqual({ error: 'rate' });
+  vi.advanceTimersByTime(1);
+  const next = probe();
+  await setImmediate();
+  expect(calls).toHaveLength(3);
+  calls[2]!();
+  await expect(next).resolves.toEqual({ text: '早安' });
+});
+
+test('D26 · transport timeout releases one cloud slot at 25 seconds measured from dispatch', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(delay => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), delay);
+    return controller.signal;
+  });
+  const permission = Promise.withResolvers<boolean>();
+  const { probe, calls, usage } = sampleService('https://model.test/v1', () => permission.promise);
+  const first = probe();
+  await setImmediate();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(calls).toHaveLength(0);
+  permission.resolve(true);
+  await setImmediate();
+  expect(calls).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1_000);
+  const others = [probe(), probe(), probe()];
+  await setImmediate();
+  await vi.advanceTimersByTimeAsync(23_999);
+  expect(calls).toHaveLength(3);
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(first).resolves.toEqual({ error: 'network' });
+  await setImmediate();
+  expect(calls).toHaveLength(4);
+  for (const complete of calls.slice(1)) complete();
+  for (const other of others) await expect(other).resolves.toEqual({ text: '早安' });
+  await expect(usage()).resolves.toMatchObject({ today: { reserved: 0, calls: 4, samples: 4 } });
 });

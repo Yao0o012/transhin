@@ -542,3 +542,30 @@ test('D22/D26 · account stops reach queued samples immediately even after a lim
   await expect(windows[1]!.getByLabel('Available models')).toContainText('while-busy');
   expect(calls).toHaveLength(4);
 });
+
+test('D26 · a repair sample cannot clear a newer credit stop on the same revision', async ({ extension }) => {
+  const { settings, calls } = await heldModel(extension);
+  await testSample(settings);
+  await expect.poll(() => calls.length).toBe(1);
+  calls[0]!.finish(new Response(null, { status: 401 }));
+  await expect(settings.getByRole('alert')).toContainText('API key');
+  const other = await newWindow(settings);
+  await testSample(settings);
+  await expect.poll(() => calls.length).toBe(2);
+  await testSample(other);
+  await expect.poll(() => calls.length).toBe(3);
+  calls[2]!.finish(Response.json({ error: { code: 'insufficient_quota' } }, { status: 429 }));
+  await expect(other.getByRole('alert')).toContainText('quota');
+  calls[1]!.finish(completion('早安'));
+  await expect(settings.getByText('早安')).toBeVisible();
+  const list = settings.getByRole('button', { name: 'Load models' });
+  await list.click();
+  await expect(settings.getByRole('alert')).toContainText('quota');
+  await testSample(other);
+  await expect.poll(() => calls.length).toBe(4);
+  calls[3]!.finish(completion('修复后'));
+  await expect(other.getByText('修复后')).toBeVisible();
+  await list.click();
+  await expect(settings.getByLabel('Available models')).toContainText('while-busy');
+  expect(calls).toHaveLength(4);
+});
