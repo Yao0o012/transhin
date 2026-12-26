@@ -22,6 +22,7 @@ export type DocumentAddress = { tabId: number; documentId: string };
 export type PageChoice = { profileId?: string; target?: string };
 export type PageCommand =
   | { type: 'status' }
+  | { type: 'translate-selection'; articleId: number; menuText?: string }
   | { type: 'start' | 'retranslate'; articleId: number; selection: Selection; language: InterfaceLanguage }
   | { type: 'choose'; articleId: number; choice: PageChoice }
   | { type: 'restore'; articleId: number };

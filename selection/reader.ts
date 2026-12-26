@@ -75,9 +75,23 @@ export function createSelectionReader(choice: () => PageChoice) {
     }).catch(() => undefined);
   }
 
-  function translate() {
-    const source = readLookup();
-    if (!source || document.hidden) return false;
+  function translate(menuText?: string) {
+    if (document.hidden) return false;
+    // A menu may remain open while the page changes. Never use its text as the source.
+    const source = menuText === undefined || menuText.trim() === getSelection()?.toString().trim()
+      ? readLookup() : undefined;
+    if (!source) {
+      close();
+      active = new AbortController();
+      const { signal } = active;
+      void settings().then(resolved => {
+        if (signal.aborted || document.hidden) return;
+        if (resolved) view.appearance(resolved);
+        view.display(document.createRange(), t('Select readable text on this page, then try again.',
+          '请在当前页面选择可阅读的正文，再试一次。'), 'error');
+      });
+      return false;
+    }
     if (current && matches(current, source) && active) return true;
     close();
     current = source;

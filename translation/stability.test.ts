@@ -100,3 +100,23 @@ test('B17/B20 · only accepted versions expire while an edited passage settles',
   expect(changes).toEqual(['add First.', 'skip First.', 'add Final.']);
   controller.abort();
 });
+
+test('B16/B18 · rebuilding the same issue header preserves its settling time and keeps a new copy independent', async () => {
+  vi.useFakeTimers();
+  const heading = '<header id="issue"><h1>Fix toolbar focus</h1></header>';
+  const { document } = parseHTML('<html><body>' + heading + '</body></html>');
+  const controller = new AbortController();
+  const ready: string[] = [];
+  watchReading(document, 'Simplified Chinese', controller.signal, units => {
+    ready.push(...units.map(unit => unit.node.parentElement!.id));
+  });
+  await vi.advanceTimersByTimeAsync(800);
+  document.body.innerHTML = '<header id="another"><h1>Fix toolbar focus</h1></header>' + heading;
+  await vi.advanceTimersByTimeAsync(199);
+  expect(ready).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(ready).toEqual(['issue']);
+  await vi.advanceTimersByTimeAsync(800);
+  expect(ready).toEqual(['issue', 'another']);
+  controller.abort();
+});

@@ -47,15 +47,18 @@ function KeyboardShortcuts() {
       chrome.tabs.onActivated.removeListener(refresh);
     };
   }, []);
-  const shortcut = commands.find(command => command.name === 'toggle-page')?.shortcut;
+  const actions = [
+    { name: 'toggle-page', label: t('Translate this page or restore original', '翻译此页或恢复原文') },
+    { name: 'translate-selection', label: t('Translate selected text', '翻译选中文本') },
+  ];
   return <section className="space-y-3 border-t border-line py-6">
     <h2 className="font-semibold">{t('Keyboard shortcuts', '键盘快捷键')}</h2>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      {t('Translate this page or restore original', '翻译此页或恢复原文')}
+    {actions.map(({ name, label }) => <div key={name} className="flex flex-wrap items-center justify-between gap-2">
+      <span>{label}</span>
       <kbd className="rounded-lg border border-line bg-canvas px-2 py-1">
-        {shortcut || t('Unassigned', '未分配')}
+        {commands.find(command => command.name === name)?.shortcut || t('Unassigned', '未分配')}
       </kbd>
-    </div>
+    </div>)}
     <p className="text-muted">{t('Change shortcuts in Chrome under Extensions → Keyboard shortcuts.',
       '在 Chrome 的「扩展程序 → 键盘快捷键」中更改快捷键。')}</p>
   </section>;
