@@ -18,6 +18,10 @@ export function classifyFailure(status: number, body: unknown): QueryError {
   return 'invalid';
 }
 
+export function backoff(code: 'network' | 'rate', retries: number) {
+  return (code === 'rate' ? 1000 : 500) * 2 ** retries;
+}
+
 // Return an absolute deadline so time spent passing a reply between contexts is counted once.
 export function retryAfter(value: string | null, now: number) {
   if (!value) return;

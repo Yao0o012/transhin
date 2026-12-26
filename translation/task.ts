@@ -1,4 +1,4 @@
-import { request } from './client';
+import { request, retryDeadline, wait } from './client';
 import { restoreCode } from './code';
 import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
 import { positionOf, samePosition, watchReading } from './stability';
@@ -19,18 +19,6 @@ const maxRepairs = 3;
 // The model, revision and target are fixed for the lifetime of one ReadingTask.
 function inputKey({ text, code }: ReadingUnit) {
   return JSON.stringify([text, code]);
-}
-
-function wait(delay: number, signal: AbortSignal) {
-  return new Promise<void>(resolve => {
-    const timer = setTimeout(finish, Math.min(delay, 2_147_483_647));
-    function finish() {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', finish);
-      resolve();
-    }
-    signal.addEventListener('abort', finish);
-  });
 }
 
 export class ReadingTask {
@@ -153,7 +141,7 @@ export class ReadingTask {
         }
         const { work } = this.active.get(unit)!;
         const paragraphs = [{ id: unit.id, text: unit.text }];
-        const reply = await request({ ...this.selection, paragraphs }, signal);
+        const reply = await request({ ...this.selection, paragraphs }, signal, work.retries);
         if (signal.aborted) return;
         if ('inactive' in reply) {
           // Don't miss a reactivation that crossed the inactive reply in transit.
@@ -164,9 +152,9 @@ export class ReadingTask {
           this.nextRequest = reply.waitUntil;
           continue;
         }
-        if ('error' in reply && (reply.error === 'network' || reply.error === 'rate')) {
-          const backoff = (reply.error === 'rate' ? 1000 : 500) * 2 ** work.retries;
-          this.nextRequest = Math.max(reply.retryAt ?? 0, Date.now() + backoff);
+        const deadline = retryDeadline(reply, work.retries);
+        if (deadline) {
+          this.nextRequest = deadline;
           if (work.retries < 2) {
             work.retries++;
             continue;
@@ -242,6 +230,12 @@ export class ReadingTask {
     }
     this.queue = remaining;
     this.publish();
+  }
+
+  stopAccount(code: 'auth' | 'quota') {
+    if (this.controller.signal.aborted) return;
+    this.issue = { code, modelId: this.selection.model.modelId };
+    this.cancel();
   }
 
   private display(unit: ReadingUnit, text: string) {
