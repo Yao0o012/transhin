@@ -81,6 +81,7 @@ export function watchReading(
   function scan() {
     if (signal.aborted) return;
     let settling: StabilityWindow | undefined;
+    const prior = current;
     const previous = new Map<HTMLElement | string, Candidate[]>();
     for (const candidate of current) {
       // A detached element can be replaced by a fresh copy in the same scan.
@@ -150,6 +151,22 @@ export function watchReading(
         if (item.admitted) expired.push(item.unit);
       }
     }
+    if (expired.length) {
+      // Removing a middle paragraph also removes its DOM boundary. Preserve
+      // that gap for the surviving versions, without retaining detached nodes.
+      const removed = new Set(expired);
+      let previous: ReadingUnit | undefined;
+      let gap = false;
+      for (const { unit } of prior) {
+        if (removed.has(unit)) {
+          gap = true;
+          continue;
+        }
+        if (gap && previous) unit.separatedFrom = previous.id;
+        previous = unit;
+        gap = false;
+      }
+    }
     update([], expired);
   }
 
@@ -181,4 +198,5 @@ export function watchReading(
     current = [];
   }, { once: true });
   scan();
+  return scan;
 }

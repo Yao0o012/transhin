@@ -1,4 +1,5 @@
-import { codeMarkers, escapeLiteral, prose, protect, restoreCode } from '../translation/code';
+import { applyEdits, codeMarkers, escapeLiteral, expandMarkers, prose, protect, type TextEdit } from '../translation/code';
+import type { InlineFormat } from '../translation/formats';
 import type { Term } from './entry';
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -17,20 +18,35 @@ function comparable(prose: string) {
   return { normalized, offsets };
 }
 
-// Pass the document's code markers through unchanged. Only the document has
-// those literals. The background appends one local value per glossary hit.
+// A document may restart numbering in every paragraph. On the wire each
+// occurrence owns a distinct number, including terms and literal markers.
+type Source = { text: string; breaks?: number[]; formats?: InlineFormat[] };
+
+export function protectParagraphs(paragraphs: Source[], terms: Term[]) {
+  let offset = 0;
+  return paragraphs.map(source => {
+    const result = protectParagraph(source, terms, offset);
+    offset += result.count;
+    return result;
+  });
+}
+
 export function protectTerms(text: string, terms: Term[], breaks: number[] = []) {
-  const values = text.match(codeMarkers) ?? [];
+  return protectParagraph({ text, breaks }, terms, 0);
+}
+
+function protectParagraph({ text, breaks = [], formats }: Source, terms: Term[], markerOffset: number) {
+  const values: string[] = [];
+  const edits: TextEdit[] = [];
   const longestFirst = terms.toSorted((a, b) => b.source.length - a.source.length);
   function replaceWords(prose: string, offset: number) {
-    if (!terms.length) return prose;
+    if (!terms.length) return;
     const { normalized, offsets } = comparable(prose);
     const inside = /(?<=[\p{Script=Latin}\p{Nd}_]\p{M}*)(?=[\p{Script=Latin}\p{Nd}_])/uy;
     function insideWord(index: number) {
       inside.lastIndex = index;
       return inside.test(normalized);
     }
-    let result = '';
     let consumed = 0;
     for (const [from, start] of offsets) {
       if (start < consumed || insideWord(from)) continue;
@@ -42,23 +58,30 @@ export function protectTerms(text: string, terms: Term[], breaks: number[] = [])
       });
       if (!term) continue;
       const end = offsets.get(from + term.source.length)!;
-      result += prose.slice(consumed, start);
-      result += protect(values, escapeLiteral(term.translation ?? prose.slice(start, end)));
+      edits.push({
+        start: offset + start, end: offset + end,
+        replacement: protect(values, escapeLiteral(term.translation ?? prose.slice(start, end)), markerOffset),
+      });
       consumed = end;
     }
-    return result + prose.slice(consumed);
   }
 
-  let protectedText = '';
   let start = 0;
   for (const match of text.matchAll(codeMarkers)) {
-    protectedText += replaceWords(text.slice(start, match.index), start) + match[0];
+    replaceWords(text.slice(start, match.index), start);
+    // The literal never left the document. Restore its original marker.
     start = match.index + match[0].length;
+    edits.push({ start: match.index, end: start, replacement: protect(values, match[0], markerOffset) });
   }
-  protectedText += replaceWords(text.slice(start), start);
+  replaceWords(text.slice(start), start);
+  const source = applyEdits(text, edits, formats);
+  const restoreParagraph = (translated: string, ranges?: InlineFormat[]) =>
+    expandMarkers(translated, values, markerOffset, ranges);
   return {
-    text: protectedText,
-    local: /^[\s\p{P}]*$/u.test(prose(protectedText)),
-    restore: (translated: string) => restoreCode(translated, values, 'model'),
+    ...source,
+    count: values.length,
+    local: /^[\s\p{P}]*$/u.test(prose(source.text)),
+    restoreParagraph,
+    restore: (translated: string) => restoreParagraph(translated)?.text,
   };
 }

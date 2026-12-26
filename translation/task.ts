@@ -13,6 +13,7 @@ type Work = { retries: number; filtered?: boolean; translation?: Paragraph; fail
 type Version = {
   work: Work;
   position: ReturnType<typeof positionOf>;
+  returning: boolean;
   output?: HTMLElement;
   failed?: boolean;
   repairs: number;
@@ -27,6 +28,7 @@ function inputKey({ text, code, formats, breaks }: ReadingUnit) {
 export class ReadingTask {
   private controller = new AbortController();
   private resetLayout?: () => void;
+  private rescan?: () => void;
   private generated = new PageOutputs();
   private active = new Map<ReadingUnit, Version>();
   private results = new Map<string, Work[]>();
@@ -77,7 +79,7 @@ export class ReadingTask {
       if (this.scrollY !== current) this.direction = current < this.scrollY ? 'up' : 'down';
       this.scrollY = current;
     }, { signal: this.controller.signal, passive: true });
-    watchReading(document, this.selection.target, this.controller.signal, (units, stabilizing, expired) => {
+    this.rescan = watchReading(document, this.selection.target, this.controller.signal, (units, stabilizing, expired) => {
       this.stabilizing = stabilizing;
       for (const unit of expired) this.expire(unit);
       if (expired.length) this.queue = this.queue.filter(unit => this.active.has(unit));
@@ -96,6 +98,8 @@ export class ReadingTask {
   }
 
   setPaused(paused: boolean) {
+    // CSS rules may change without notifying the mutation observer.
+    if (!paused) this.rescan?.();
     this.paused = paused;
     this.publish();
     if (!paused) void this.drain();
@@ -103,6 +107,7 @@ export class ReadingTask {
 
   activate() {
     this.activation++;
+    this.rescan?.();
     void this.drain();
   }
 
@@ -144,12 +149,13 @@ export class ReadingTask {
         if (!isCurrent(unit)) {
           this.queue.splice(index, 1);
           this.expire(unit);
+          this.rescan?.();
           this.publish();
           continue;
         }
         const group = readingGroup(this.queue, order, item => {
-          const { work } = this.active.get(item)!;
-          return !work.retries && !work.manual;
+          const { work, returning } = this.active.get(item)!;
+          return !returning && !work.retries && !work.manual;
         });
         // Only now do we know the actual input, including order and context.
         // A manual retry belongs just to the position the reader selected.
@@ -157,8 +163,7 @@ export class ReadingTask {
         const key = JSON.stringify(group.map(inputKey));
         const cached = !pending[0]!.manual && this.results.get(key);
         if (cached) {
-          group.forEach((item, i) => { this.active.get(item)!.work = cached[i]!; });
-          this.finish(cached);
+          this.finish(new Map(pending.map((work, i) => [work, cached[i]!])));
           continue;
         }
         // A retry can reuse the same reading unit. Never accept its earlier response ID.
@@ -194,12 +199,14 @@ export class ReadingTask {
           return;
         }
         const localIds = 'translations' in reply && reply.localIds;
-        const settled: Work[] = [];
+        const settled = new Map<Work, Work>();
         group.forEach((sender, i) => {
           const { id } = paragraphs[i]!;
           if (localIds && !localIds.includes(id)) return;
-          const work = pending[i]!;
-          settled.push(work);
+          // Retired positions still reference their pending work. Commit a
+          // result only to positions that survive the write-back check.
+          const work = { ...pending[i]! };
+          settled.set(pending[i]!, work);
           const match = 'translations' in reply && reply.translations.find(item => item.id === id);
           const restored = match ? restoreCode(match.text, sender.code) : undefined;
           if (match && restored !== undefined) {
@@ -207,7 +214,7 @@ export class ReadingTask {
             else work.translation = match;
           } else work.failed = true;
         });
-        if (!localIds && !pending[0]!.manual) this.results.set(key, pending);
+        if (!localIds && !pending[0]!.manual) this.results.set(key, [...settled.values()]);
         this.finish(settled);
       }
     } finally {
@@ -223,7 +230,7 @@ export class ReadingTask {
     const work: Work = previous?.work ?? { retries: 0 };
     if (previous) this.skipped--;
     else this.total++;
-    const version = { repairs: 0, ...previous, work, position: positionOf(unit) };
+    const version = { repairs: 0, ...previous, work, returning: !!previous, position: positionOf(unit) };
     this.active.set(unit, version);
     if (previous && previous.position.path[0]!.ref.deref() !== unit.node
       && (previous.failed || work.translation)) version.repairs++;
@@ -252,23 +259,33 @@ export class ReadingTask {
     this.generated.removeHint(unit);
   }
 
-  private finish(group: Work[]) {
+  private finish(settled: ReadonlyMap<Work, Work>) {
     const remaining: ReadingUnit[] = [];
+    let missedChange = false;
     for (const unit of this.queue) {
-      const { work } = this.active.get(unit)!;
-      if (!group.includes(work)) {
+      const version = this.active.get(unit)!;
+      const work = settled.get(version.work);
+      if (!work) {
         remaining.push(unit);
         continue;
       }
       this.generated.removeHint(unit);
-      if (work.filtered) {
+      if (!isCurrent(unit)) {
+        this.expire(unit);
+        missedChange = true;
+      } else if (work.filtered) {
         this.active.delete(unit);
         this.total--;
-      } else if (!isCurrent(unit)) this.expire(unit);
-      else if (work.translation) this.display(unit, work.translation);
-      else this.showRetry(unit);
+      } else {
+        version.work = work;
+        if (work.translation) this.display(unit, work.translation);
+        else this.showRetry(unit);
+      }
     }
     this.queue = remaining;
+    // A silent change must also retire the stability candidate. Otherwise
+    // revealing the same text later would leave it marked as admitted.
+    if (missedChange) this.rescan?.();
     this.publish();
   }
 
@@ -344,6 +361,7 @@ export class ReadingTask {
 
   private stop() {
     this.controller.abort();
+    this.rescan = undefined;
     this.stabilizing = false;
     this.queue.length = 0;
     this.active.clear();

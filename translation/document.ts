@@ -1,5 +1,7 @@
-import { appendFormatted, inlineKind, linkTarget, sourceFormats, translatedFormats, type InlineFormat, type LinkTarget } from './formats';
-import { prose, protect, protectMarkers, restoreCode } from './code';
+import {
+  appendFormatted, inlineKind, linkTarget, sourceFormats, translatedFormats, type InlineFormat, type LinkTarget,
+} from './formats';
+import { applyEdits, codeMarkers, editedPosition, marker, prose, protect, restoreCode, type TextEdit } from './code';
 
 const excluded = [
   '[hidden]', '[aria-hidden="true" i]', '[inert]', '[contenteditable]:not([contenteditable="false" i])', '[data-transhin]',
@@ -62,24 +64,30 @@ function visible(node: Element): boolean {
     && !(style.width === '0px' && /^(hidden|clip)$/.test(style.overflowX));
 }
 
-type Buffer = { text: string; code: string[]; formats: InlineFormat[]; breaks: number[]; links?: Map<string, LinkTarget> };
+type Buffer = {
+  text: string;
+  commands?: Map<number, string>;
+  formats?: InlineFormat[];
+  breaks?: number[];
+  links?: Map<string, LinkTarget>;
+};
 
 // Only record the position of an interruption in readable prose. Do not
 // collect hidden text or introduce characters into the model's input.
-function interrupt(buffer: Partial<Buffer> & { text: string }) {
+function interrupt(buffer: Buffer) {
   const offset = buffer.text.length;
   if (offset && buffer.breaks?.at(-1) !== offset) buffer.breaks?.push(offset);
 }
 
-function readingText(child: ChildNode, buffer: Partial<Buffer> & { text: string }) {
-  const { code, formats } = buffer;
+function readingText(child: ChildNode, buffer: Buffer) {
+  const { commands, formats } = buffer;
   if (child.nodeType === child.TEXT_NODE) {
     const parent = child.parentElement;
     if (parent?.checkVisibility && getComputedStyle(parent).fontSize === '0px') return interrupt(buffer);
     const text = child.textContent ?? '';
-    if (!code) buffer.text += text;
+    if (!commands) buffer.text += text;
     else {
-      const part = protectMarkers(text, code).replace(/\s+/g, ' ');
+      const part = text.replace(/\s+/g, ' ');
       buffer.text += !buffer.text || buffer.text.endsWith(' ') ? part.trimStart() : part;
     }
     return;
@@ -89,17 +97,19 @@ function readingText(child: ChildNode, buffer: Partial<Buffer> & { text: string 
   if (element.hasAttribute('data-transhin')) return;
   if (element.matches(excluded) || !visible(element)) return interrupt(buffer);
   if (element.tagName === 'BR') {
-    if (!code || (buffer.text && !buffer.text.endsWith(' '))) buffer.text += ' ';
+    if (!commands || (buffer.text && !buffer.text.endsWith(' '))) buffer.text += ' ';
     return;
   }
   const kind = formats && inlineKind(element);
   const format = kind && { id: `f${formats!.length}`, kind, start: buffer.text.length, end: 0 };
   if (format) formats!.push(format);
-  if (code && element.matches(literalElements)) {
+  if (commands && element.matches(literalElements)) {
     const literal = { text: '' };
     for (const part of element.childNodes) readingText(part, literal);
-    if (literal.text) buffer.text += protect(code, literal.text);
-    else interrupt(buffer);
+    if (literal.text) {
+      commands.set(buffer.text.length, literal.text);
+      buffer.text += marker(commands.size - 1);
+    } else interrupt(buffer);
   } else {
     for (const part of element.childNodes) readingText(part, buffer);
   }
@@ -126,23 +136,38 @@ function translatable(text: string) {
   return !(/\d/.test(words) && /^[\s\d.,/-]+$/.test(numericDate));
 }
 
-type Passage = Partial<Buffer> & { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[] };
-export type ReadingUnit = Passage & { id: string };
+type Passage = Omit<Buffer, 'commands'> & { node: HTMLElement; start: ChildNode; end: ChildNode; code: string[] };
+export type ReadingUnit = Passage & { id: string; separatedFrom?: string };
 
 // Flush before a nested block so an item's translation stays above its sublist.
 function passages(node: HTMLElement, collect: (passage: Passage) => void, descend: boolean) {
-  let buffer: Buffer = { text: '', code: [], formats: [], breaks: [] };
+  const emptyBuffer = () => ({
+    text: '', commands: new Map<number, string>(), formats: [] as InlineFormat[], breaks: [] as number[],
+    links: undefined as Buffer['links'],
+  });
+  let buffer = emptyBuffer();
   let start: ChildNode | undefined;
   let end: ChildNode | undefined;
   function flush() {
-    const { code, formats } = buffer;
     const text = buffer.text.trimEnd();
     if (start && end && translatable(text)) {
-      const breaks = buffer.breaks.filter(point => point < text.length);
-      collect({ node, start, end, text, code, formats: sourceFormats(text, formats), links: buffer.links,
+      // Page text can spell a marker across several inline elements. Only
+      // positions recorded while reading commands refer to real commands.
+      const code: string[] = [];
+      const edits: TextEdit[] = [];
+      for (const { index, 0: token } of text.matchAll(codeMarkers)) {
+        const command = buffer.commands.get(index);
+        const replacement = protect(code, command ?? token);
+        if (!command || token !== replacement) edits.push({ start: index, end: index + token.length, replacement });
+      }
+      const source = applyEdits(text, edits, buffer.formats);
+      const breaks = buffer.breaks.filter(point => point < text.length)
+        .flatMap(point => editedPosition(edits, point) ?? []);
+      collect({ node, start, end, text: source.text, code, formats: sourceFormats(source.text, source.formats ?? []),
+        links: buffer.links,
         breaks: breaks.length ? breaks : undefined });
     }
-    buffer = { text: '', code: [], formats: [], breaks: [] };
+    buffer = emptyBuffer();
     start = undefined;
     end = undefined;
   }
