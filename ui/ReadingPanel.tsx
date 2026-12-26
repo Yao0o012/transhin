@@ -1,3 +1,5 @@
+import { promptRef } from '../prompts/catalog';
+import { useDefaultPrompt } from './useDefaultPrompt';
 import { connectReader, send } from '../translation/reader';
 import { useEffect, useState, type ReactNode } from 'react';
 import { accessFor, modelRef, requestAccess, type Catalog } from '../models/profile';
@@ -20,7 +22,10 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   const pageModelId = status?.choice.profileId ?? defaultId;
   const profile = profiles.find(item => item.id === pageModelId);
   const target = status?.choice.target ?? defaultTarget;
-  const selection = profile && { model: modelRef(profile), target, style: defaultStyle.id };
+  const defaults = useDefaultPrompt();
+  const selection = profile && defaults && {
+    model: modelRef(profile), target, style: defaultStyle.id, prompt: promptRef(defaults.prompt),
+  };
   const changed = status?.active && selection && !samePageSelection(status.active, selection);
 
   useEffect(() => {
@@ -141,6 +146,17 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         <span className="text-muted">{t('Translation style', '翻译风格')}</span>
         <span className="font-medium">{styleLabel(defaultStyle.id, t)}</span>
       </p>
+      {defaults && <p className="mt-2 flex justify-between gap-2 text-sm">
+        <span className="shrink-0 text-muted">{t('Custom prompt', '自定义提示词')}</span>
+        <span className="text-right font-medium wrap-anywhere">{defaults.prompt?.name ?? t('Off', '未启用')}</span>
+      </p>}
+      {defaults === null && <p role="alert" className="mt-2 text-xs">
+        {t('Reopen the panel to check your prompt.', '请重新打开面板核对提示词。')}
+      </p>}
+      <p className="mt-1 text-xs leading-relaxed text-muted">
+        {t('Page translation sends enabled prompt text to this model. Never include passwords or API keys.',
+          '整页翻译会将启用的提示词正文发给此模型。请勿填写密码或 API 密钥。')}
+      </p>
     </fieldset> : <p className="mb-3 text-muted">
       {t('The model is no longer available.', '此模型已不可用。')}
       {!profiles.length && <button className="ml-1 text-accent hover:underline" onClick={() => chrome.runtime.openOptionsPage()}>
@@ -160,14 +176,14 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
       : error === 'article' ? t('The article changed. Check your choices and try again.', '文章已切换，请确认选择后重试。')
       : t(`Allow access to ${host} to translate.`, `请允许访问 ${host} 后再翻译此页。`)
     }</p>}
-    {profile && (!active || changed) && <button disabled={!status || pending || editingTarget}
+    {profile && (!active || changed) && <button disabled={!selection || !status || pending || editingTarget}
       className={changed
         ? 'min-h-10 w-full rounded-xl bg-tint font-semibold text-accent enabled:hover:underline disabled:opacity-50'
         : 'primary w-full'} onClick={() => start()}>
       {changed ? t('Retranslate', '重新翻译') : t('Translate this page', '翻译此页')}
     </button>}
     {page && profile && needsAccess && !active && <div className="mt-3 text-xs leading-5 text-muted">
-      <button className="font-medium text-accent hover:underline" disabled={pending || editingTarget}
+      <button className="font-medium text-accent hover:underline" disabled={!selection || pending || editingTarget}
         onClick={() => start(true)}>{t(`Allow access to ${host}`, `允许访问 ${host}`)}</button>
       <p>{t('After granting access, press the shortcut again to translate.', '授权后再次按快捷键即可翻译。')}</p>
     </div>}

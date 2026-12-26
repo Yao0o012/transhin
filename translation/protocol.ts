@@ -1,3 +1,4 @@
+import { samePrompt, type PromptRef } from '../prompts/catalog';
 import type { TranslationStyle } from './styles';
 import { sameModel, type ModelRef, type QueryError } from '../models/profile';
 
@@ -9,9 +10,9 @@ export function sameSelection(current: Selection, next: Selection) {
   return current.target === next.target && sameModel(current.model, next.model);
 }
 
-export type PageSelection = Selection & { style: TranslationStyle };
+export type PageSelection = Selection & { style: TranslationStyle; prompt?: PromptRef };
 export function samePageSelection(current: PageSelection, next: PageSelection) {
-  return current.style === next.style && sameSelection(current, next);
+  return current.style === next.style && samePrompt(current.prompt, next.prompt) && sameSelection(current, next);
 }
 
 export type Paragraph = { id: string; text: string };
