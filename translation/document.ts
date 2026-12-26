@@ -1,4 +1,4 @@
-import { appendFormatted, inlineKind, sourceFormats, translatedFormats, type InlineFormat } from './formats';
+import { appendFormatted, inlineKind, linkTarget, sourceFormats, translatedFormats, type InlineFormat, type LinkTarget } from './formats';
 import { prose, protect, protectMarkers, restoreCode } from './code';
 
 const excluded = [
@@ -62,16 +62,16 @@ function visible(node: Element): boolean {
     && !(style.width === '0px' && /^(hidden|clip)$/.test(style.overflowX));
 }
 
-type Buffer = { text: string; code?: string[]; formats?: InlineFormat[]; breaks?: number[] };
+type Buffer = { text: string; code: string[]; formats: InlineFormat[]; breaks: number[]; links?: Map<string, LinkTarget> };
 
 // Only record the position of an interruption in readable prose. Do not
 // collect hidden text or introduce characters into the model's input.
-function interrupt(buffer: Buffer) {
+function interrupt(buffer: Partial<Buffer> & { text: string }) {
   const offset = buffer.text.length;
   if (offset && buffer.breaks?.at(-1) !== offset) buffer.breaks?.push(offset);
 }
 
-function readingText(child: ChildNode, buffer: Buffer) {
+function readingText(child: ChildNode, buffer: Partial<Buffer> & { text: string }) {
   const { code, formats } = buffer;
   if (child.nodeType === child.TEXT_NODE) {
     const parent = child.parentElement;
@@ -107,6 +107,10 @@ function readingText(child: ChildNode, buffer: Buffer) {
     if (buffer.text[format.start] === ' ') format.start++;
     format.end = buffer.text.length - Number(buffer.text.endsWith(' '));
     if (format.end <= format.start) formats!.pop();
+    else if (format.kind === 'a') {
+      const link = linkTarget(element as HTMLAnchorElement);
+      if (link) (buffer.links ??= new Map()).set(format.id, link);
+    }
   }
 }
 
@@ -122,12 +126,12 @@ function translatable(text: string) {
   return !(/\d/.test(words) && /^[\s\d.,/-]+$/.test(numericDate));
 }
 
-type Passage = { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[]; formats?: InlineFormat[]; breaks?: number[] };
+type Passage = Partial<Buffer> & { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[] };
 export type ReadingUnit = Passage & { id: string };
 
 // Flush before a nested block so an item's translation stays above its sublist.
 function passages(node: HTMLElement, collect: (passage: Passage) => void, descend: boolean) {
-  let buffer = { text: '', code: [] as string[], formats: [] as InlineFormat[], breaks: [] as number[] };
+  let buffer: Buffer = { text: '', code: [], formats: [], breaks: [] };
   let start: ChildNode | undefined;
   let end: ChildNode | undefined;
   function flush() {
@@ -135,7 +139,7 @@ function passages(node: HTMLElement, collect: (passage: Passage) => void, descen
     const text = buffer.text.trimEnd();
     if (start && end && translatable(text)) {
       const breaks = buffer.breaks.filter(point => point < text.length);
-      collect({ node, start, end, text, code, formats: sourceFormats(text, formats),
+      collect({ node, start, end, text, code, formats: sourceFormats(text, formats), links: buffer.links,
         breaks: breaks.length ? breaks : undefined });
     }
     buffer = { text: '', code: [], formats: [], breaks: [] };
@@ -236,7 +240,7 @@ export function render(unit: ReadingUnit, text: string, formats?: InlineFormat[]
   const output = unit.node.ownerDocument.createElement('span');
   output.style.cssText = 'all:unset!important;display:block!important;opacity:0.85!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important';
   const checked = translatedFormats(unit, text, formats);
-  if (checked) appendFormatted(output, text, unit.code, checked);
+  if (checked) appendFormatted(output, text, unit.code, checked, unit.links);
   else output.textContent = restored;
   insertOutput(unit, output);
   return output;

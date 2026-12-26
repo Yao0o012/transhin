@@ -84,7 +84,13 @@ export class ReadingTask {
       for (const unit of units) this.admit(unit);
       this.publish();
       if (units.length) void this.drain();
-    }, changes => this.generated.inspect(changes) ? () => this.repairAnchors() : undefined);
+    }, changes => this.generated.inspect(changes) ? () => this.repairAnchors() : undefined, unit => {
+      // Only the local target changed. Keep the same work and repair budget.
+      const version = this.active.get(unit);
+      if (!version?.output || !version.work.translation?.formats) return;
+      this.generated.remove(version.output, true);
+      this.display(unit, version.work.translation);
+    });
     this.publish();
     return true;
   }
