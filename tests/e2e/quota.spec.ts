@@ -272,12 +272,16 @@ test('D33 · cancelling during the final permission check refunds both reservati
   await panel.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
   try {
-    for (const scope of scopes(panel)) await expect(scope).toContainText(/Reserved [1-9]/);
+    for (const scope of scopes(panel)) {
+      await expect(scope).toContainText(/Reserved [1-9]/);
+      await expect(scope).toContainText('Model requests 0');
+    }
     await panel.getByRole('button', { name: 'Cancel' }).click();
     await expect(panel.getByText('1 cancelled')).toBeVisible();
     for (const scope of scopes(panel)) {
       await expect(scope).toContainText('Reserved 0');
       await expect(scope).toContainText('0 tokens');
+      await expect(scope).toContainText('Model requests 0');
     }
   } finally {
     await worker.evaluate(() => (globalThis as typeof globalThis & { releasePermission(): void }).releasePermission());

@@ -14,6 +14,7 @@ type Reservation = {
   page?: string;
   incognito: boolean;
   amount: number;
+  sent?: true;
 };
 
 const zero: UsageTotals = {};
@@ -65,15 +66,25 @@ function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
   for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'selections', 'samples'] as const) {
     if (next[part] === undefined && replace?.[part] === undefined) continue;
     const total = (result[part] ?? 0) - (replace?.[part] ?? 0) + (next[part] ?? 0);
-    if (!total && next[part] === undefined) delete result[part];
+    if (!total && (part === 'estimatedInput' || part === 'estimatedOutput')) delete result[part];
     else result[part] = total;
   }
-  // Retire the warning only after the last projected reply was corrected.
-  if (next.projectedOutput) {
-    result.projectedCalls = (result.projectedCalls ?? 0) + 1;
-    result.projectedOutput = true;
+  // A total-only correction can remove a split, but zero is a real count
+  // when even one other attempt still supplies both fields.
+  const split = (current.splitCalls ?? Number(current.input !== undefined))
+    + Number(next.input !== undefined) - Number(replace?.input !== undefined);
+  if (split) result.splitCalls = split;
+  else {
+    delete result.splitCalls;
+    delete result.input;
+    delete result.output;
   }
-  if (replace?.projectedOutput && result.projectedCalls && !--result.projectedCalls) {
+  const projected = (current.projectedCalls ?? Number(!!current.projectedOutput))
+    + Number(!!next.projectedOutput) - Number(!!replace?.projectedOutput);
+  if (projected) {
+    result.projectedCalls = projected;
+    result.projectedOutput = true;
+  } else {
     delete result.projectedCalls;
     delete result.projectedOutput;
   }
@@ -104,10 +115,16 @@ async function snapshot(incognito: boolean, pending: Reservation[], article?: Ar
   const page = article && { ...await pageUsage(article), reserved: 0 };
   const { tokens, calendar } = await daily(incognito, pending);
   const today = { ...tokens, reserved: 0 };
+  function include(scope: ScopeUsage, entry: Reservation) {
+    scope.reserved += entry.amount;
+    if (!entry.sent) return;
+    scope.calls = (scope.calls ?? 0) + 1;
+    if (!entry.page) scope.samples = (scope.samples ?? 0) + 1;
+  }
   for (const entry of pending) {
     if (entry.incognito !== incognito) continue;
-    if (calendar.day === entry.day) today.reserved += entry.amount;
-    if (page && entry.page === key(article)) page.reserved += entry.amount;
+    if (calendar.day === entry.day) include(today, entry);
+    if (page && entry.page === key(article)) include(page, entry);
   }
   return { page, today, limits, calendar };
 }
@@ -115,6 +132,7 @@ async function snapshot(incognito: boolean, pending: Reservation[], article?: Ar
 type Allocation = {
   day: number;
   assertCurrentDay(): void;
+  sent(): Promise<void>;
   report(tokens?: UsageTotals): Promise<void>;
 };
 
@@ -192,11 +210,13 @@ async function reserveUsage(
     // request body. A release or a second service report cannot undo it.
     let estimate: UsageTotals | undefined;
     const settle = async (tokens?: UsageTotals) => {
-      const replace = estimate;
-      if (finished && (!replace || !tokens || tokens.estimatedInput || tokens.estimatedOutput)) return;
-      finished = true;
-      estimate = undefined;
+      if (finished && !tokens) return;
       await navigator.locks.request('usage', async () => {
+        // A correction may arrive while the estimate is being committed.
+        const replace = estimate;
+        if (finished && (!replace || !tokens || tokens.estimatedInput || tokens.estimatedOutput)) return;
+        finished = true;
+        estimate = undefined;
         const all = await reservations();
         if (!replace && !all.some(item => item.id === entry.id)) return;
         const remaining = all.filter(item => item.id !== entry.id);
@@ -217,6 +237,13 @@ async function reserveUsage(
     return {
       day: entry.day,
       report: settle,
+      sent: () => navigator.locks.request('usage', async () => {
+        const all = await reservations();
+        const attempt = all.find(item => item.id === entry.id);
+        if (!attempt || attempt.sent) return;
+        attempt.sent = true;
+        await chrome.storage.session.set({ usageReservations: all });
+      }),
       assertCurrentDay() {
         if (entry.day !== usageCalendar().day) throw new DayChanged();
       },

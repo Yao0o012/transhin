@@ -14,11 +14,17 @@ type Dispatch = {
   signal?: AbortSignal;
   beforeSend?: () => Promise<void>;
   assertCurrentDay?: () => void;
+  sent?: () => Promise<void>;
   report?: (tokens: UsageTotals) => Promise<void>;
 };
 
 type ChatMessage = { role: 'user' | 'system'; content: string };
 type ChatBody = { model: string; stream: false; messages: ChatMessage[] };
+
+function responseError(response: Response, data?: unknown) {
+  const code = classifyFailure(response.status, data);
+  return new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));
+}
 
 // A cancelled request must return its slot and tokens even if the browser
 // has not finished the final host check. Never let a late grant resume it.
@@ -54,19 +60,24 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
   const timeout = AbortSignal.timeout(25_000);
   const transport = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const interrupted = Promise.withResolvers<never>();
-  const abort = () => interrupted.reject(new ModelError('network'));
+  let failure = new ModelError('network');
+  const abort = () => interrupted.reject(failure);
   transport.addEventListener('abort', abort, { once: true });
   const reading = fetch(url, {
     method: body ? 'POST' : 'GET', headers, body,
     credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
     signal: transport,
   }).then(async response => {
+    if (!response.ok) failure = responseError(response);
     const data = await response.json().catch(error => {
       if (response.ok && !(error instanceof SyntaxError)) throw error;
       return null;
     });
     return { response, data };
   }).catch(() => { throw new ModelError('network'); });
+  // Count the handoff to fetch, never an earlier reservation or a permission
+  // check. A transient failure to refresh this view must not lose the reply.
+  void dispatch.sent?.().catch(() => {});
   let reply;
   try {
     reply = await Promise.race([reading, interrupted.promise]);
@@ -88,10 +99,7 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
     }
   }
   const { response, data } = reply;
-  if (!response.ok || data?.error) {
-    const code = classifyFailure(response.status, data);
-    throw new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));
-  }
+  if (!response.ok || data?.error) throw responseError(response, data);
   return data;
 }
 

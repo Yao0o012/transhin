@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { withTranslationSlot } from './concurrency';
 import { handleModels } from './service';
-import { readUsage } from '../usage/service';
+import { readUsage, withUsage } from '../usage/service';
 import type { Profile } from './profile';
 
 afterEach(() => {
@@ -202,7 +202,7 @@ test('D31/D38 · late reliable usage corrects the cancelled sample without consu
   const second = probe();
   await setImmediate();
   await expect(usage()).resolves.toMatchObject({
-    today: { calls: 1, samples: 1, input: 46, output: 46, projectedOutput: true, reserved: 92 },
+    today: { calls: 2, samples: 2, input: 46, output: 46, projectedOutput: true, reserved: 92 },
   });
   const late = Response.json({
     usage: { prompt_tokens: 123, completion_tokens: 4 },
@@ -211,11 +211,76 @@ test('D31/D38 · late reliable usage corrects the cancelled sample without consu
   await late.body!.pipeTo(body.writable);
   await setImmediate();
   const corrected = (await usage())!.today;
-  expect(corrected).toMatchObject({ calls: 1, samples: 1, input: 123, output: 4, reserved: 92 });
+  expect(corrected).toMatchObject({ calls: 2, samples: 2, input: 123, output: 4, reserved: 92 });
   expect(corrected.projectedOutput || corrected.estimatedInput || corrected.estimatedOutput).toBeFalsy();
   calls[1]!(Response.json({ usage: { total_tokens: 17 } }));
   await expect(second).resolves.toEqual({ error: 'invalid' });
   await expect(usage()).resolves.toMatchObject({
     today: { calls: 2, samples: 2, input: 123, output: 4, unsplit: 17, reserved: 0 },
+  });
+});
+
+test('D26/D31 · timing out on the error body still honors the service cooldown in the headers', async () => {
+  const timeout = new AbortController();
+  vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timeout.signal);
+  const { probe, calls, usage } = sampleService('https://model.test/v1');
+  const first = probe();
+  await setImmediate();
+  const body = new TransformStream();
+  calls[0]!(new Response(body.readable, { status: 429, headers: { 'Retry-After': '12' } }));
+  await setImmediate();
+  timeout.abort();
+  await expect(first).resolves.toEqual({ error: 'rate' });
+  await expect(probe()).resolves.toEqual({ error: 'rate' });
+  await body.writable.abort();
+  expect(calls).toHaveLength(1);
+  await expect(usage()).resolves.toMatchObject({ today: { calls: 1, reserved: 0, input: 46, output: 46 } });
+});
+
+test('D30/D31 · a late total-only report preserves the known zero output of another attempt', async () => {
+  const { probe, calls, usage } = sampleService('https://model.test/v1');
+  const first = probe();
+  await setImmediate();
+  calls[0]!(Response.json({ usage: { prompt_tokens: 8, completion_tokens: 0 } }));
+  await first;
+  const cancelled = new AbortController();
+  const second = probe(cancelled.signal);
+  await setImmediate();
+  const body = new TransformStream();
+  calls[1]!(new Response(body.readable));
+  await setImmediate();
+  cancelled.abort();
+  await second;
+  const late = Response.json({ usage: { total_tokens: 13 } });
+  await late.body!.pipeTo(body.writable);
+  await setImmediate();
+  await expect(usage()).resolves.toMatchObject({
+    today: { calls: 2, samples: 2, input: 8, output: 0, unsplit: 13, reserved: 0 },
+  });
+});
+
+test('D38 · duplicate end notifications during settlement apply one correction and leave the other attempt intact', async () => {
+  const { probe, calls, usage } = sampleService('https://model.test/v1');
+  const held = probe();
+  await setImmediate();
+  await withUsage('sample', false, [{ role: 'user', content: 'Hello.' }], async attempt => {
+    await attempt.sent();
+    const estimate = {
+      calls: 1, samples: 1, input: 12, output: 12, estimatedInput: 12, estimatedOutput: 12, projectedOutput: true,
+    };
+    const actual = { calls: 1, samples: 1, input: 7, output: 2 };
+    await Promise.all([
+      attempt.report(estimate), attempt.report(), attempt.report(estimate),
+      attempt.report(actual), attempt.report(actual), attempt.report(),
+    ]);
+    return 'done';
+  });
+  await expect(usage()).resolves.toMatchObject({
+    today: { calls: 2, samples: 2, input: 7, output: 2, reserved: 92 },
+  });
+  calls[0]!(Response.json({ usage: { total_tokens: 31 } }));
+  await held;
+  await expect(usage()).resolves.toMatchObject({
+    today: { calls: 2, samples: 2, input: 7, output: 2, unsplit: 31, reserved: 0 },
   });
 });
