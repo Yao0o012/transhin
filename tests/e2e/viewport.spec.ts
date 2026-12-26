@@ -224,3 +224,62 @@ test('B14 · remeasure each passage when a translation moves later text below th
   await expect(moving).not.toBeInViewport();
   expect(sent).toEqual(['Read here.', 'Still in view.', 'Moved below.', 'Earlier text.']);
 });
+
+for (const slots of [1, 3]) {
+  test(`D19 · after a jump, reversal, resize and translation reflow, refill ${slots} held slot(s) from the new screen`, async ({ extension }) => {
+    const first = Array.from({ length: slots }, (_, i) => 'Opening ' + i + '.');
+    const article = await openArticle(extension, `
+      <style>
+        body { margin:0; height:6000px; overflow-anchor:none }
+        p { margin:0; line-height:20px }
+      </style>
+      ${first.map(text => '<article><p>' + text + '</p></article>').join('')}
+      <p style="margin-top:${1000 - 20 * slots}px">Distant.</p>
+      <p style="margin-top:1180px">Above.</p>
+      <p style="margin-top:430px">Immediately above.</p>
+      <p style="margin-top:410px">On screen.</p>
+      <p style="margin-top:310px">After resize.</p>
+      <p style="margin-top:155px">Displaced.</p>
+      <div id="end" style="position:absolute;top:4600px"></div>`, slots === 1 ? serial.model : undefined);
+    await article.setViewportSize({ width: 900, height: 400 });
+    const batches: string[][] = [];
+    const holds = first.map(() => Promise.withResolvers<void>());
+    mockTranslations(extension, async ({ paragraphs }) => {
+      const index = batches.push(paragraphs.map(item => item.text)) - 1;
+      await holds[index]?.promise;
+      return paragraphs.map(({ id, text }) => ({ id, text: '译' + text }));
+    }, slots === 1 ? serial.model : undefined);
+    const panel = await extension.openPopup(article);
+    await panel.getByRole('button', { name: 'Translate this page' }).click();
+    await extension.answerPermission(true);
+    try {
+      await expect.poll(() => batches).toEqual(first.map(text => [text]));
+      await panel.close();
+      await article.evaluate(() => { location.hash = 'end'; });
+      await expect.poll(() => article.evaluate(() => scrollY)).toBe(4600);
+      await article.evaluate(() => new Promise<void>(resolve => {
+        window.addEventListener('scroll', () => resolve(), { once: true });
+        window.scrollTo(0, 3000);
+      }));
+      await expect(article.getByText('After resize.')).not.toBeInViewport();
+      await article.setViewportSize({ width: 900, height: 600 });
+      await expect(article.getByText('Displaced.')).toBeInViewport();
+      expect(batches).toHaveLength(slots);
+      // Free only one slot. Its translation pushes the last paragraph
+      // below the screen but leaves it closer than the paragraphs above.
+      holds.at(-1)!.resolve();
+      await expect(article.getByText('译Distant.', { exact: true })).toHaveCount(1);
+      await expect(article.locator('p').last()).not.toBeInViewport();
+      expect(batches).toEqual([...first.map(text => [text]),
+        ['On screen.', 'After resize.'], ['Above.', 'Immediately above.'], ['Displaced.'], ['Distant.']]);
+      expect(await article.evaluate(() => scrollY)).toBe(3000);
+    } finally {
+      for (const hold of holds) hold.resolve();
+    }
+    const all = [...first, 'Distant.', 'Above.', 'Immediately above.', 'On screen.', 'After resize.', 'Displaced.'];
+    await expect(article.locator('p')).toHaveText(all.map(text => text + '译' + text));
+    const reopened = await extension.openPopup(article);
+    await expect(reopened.getByText(`${all.length} completed`)).toBeVisible();
+    expect(batches).toHaveLength(slots + 4);
+  });
+}

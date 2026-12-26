@@ -10,7 +10,7 @@ import { positionOf, samePosition, watchReading } from './stability';
 import { readingRanges } from './viewport';
 import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
-import type { InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from './protocol';
+import type { DispatchVerification, InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from './protocol';
 
 type Work = {
   retries: number;
@@ -26,6 +26,7 @@ type Work = {
 type Flight = {
   claimed: Set<Work>;
   waitingForSettlement?: boolean;
+  unconfirmed?: { controller: AbortController; inputs: Work[] };
   join?: () => void;
   joinGroup?: (key: string, members: Work[]) => boolean;
 };
@@ -140,6 +141,7 @@ export class ReadingTask {
       this.limit = undefined;
     }
     this.paused = paused;
+    if (paused) for (const flight of this.flights) flight.unconfirmed?.controller.abort();
     this.publish();
     if (!paused) void this.drain();
   }
@@ -358,20 +360,30 @@ export class ReadingTask {
         byContext.has(groupKey(items)) && items.length === groups[i]!.length
         && items.every((item, j) => item === groups[i]![j]));
     };
-    const beforeSend = () => {
+    const beforeSend = ({ limits: latest, provisional }: DispatchVerification) => {
+      // A limits edit can also change the grouping of equivalent copies.
+      if (latest && (latest.batchParagraphs !== limits.batchParagraphs
+        || latest.batchCodePoints !== limits.batchCodePoints)) return false;
       if (!verify()) return false;
-      confirmed();
+      if (!provisional) {
+        flight.unconfirmed = undefined;
+        confirmed();
+      }
       return true;
     };
     const missedGroups = [...byContext].flatMap(([key, members], i) =>
       members.every((work, j) => work.cacheSlot?.key === key && work.cacheSlot.index === j) ? [i + 1] : []);
+    // Pause can withdraw a slot or reservation until the final document
+    // confirmation. Sent batches still belong to the task until they settle.
+    flight.unconfirmed = { controller: new AbortController(), inputs: pending };
+    const requestSignal = AbortSignal.any([signal, flight.unconfirmed.controller.signal]);
     const reply = await request({
       ...this.selection, paragraphs, missedGroups, manual: pending[0]!.manual,
-    }, signal, beforeSend, retries, waiting => {
+    }, requestSignal, beforeSend, retries, waiting => {
       flight.waitingForSettlement = waiting;
       this.publish();
     });
-    if (signal.aborted) return;
+    if (requestSignal.aborted) return;
     if ('withdrawn' in reply) {
       this.rescan?.();
       return;
@@ -517,6 +529,11 @@ export class ReadingTask {
   private expire(unit: ReadingUnit) {
     const version = this.active.get(unit);
     if (!version) return;
+    // Losing a copy does not invalidate the original batch. Losing a
+    // source before confirmation requires reselecting its neighbours now.
+    for (const { unconfirmed } of this.flights) {
+      if (unconfirmed?.inputs.includes(version.work)) unconfirmed.controller.abort();
+    }
     this.active.delete(unit);
     const key = inputKey(unit);
     const retired = this.retired.get(key) ?? [];

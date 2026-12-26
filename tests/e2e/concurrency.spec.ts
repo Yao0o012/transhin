@@ -569,3 +569,46 @@ test('D26 · a repair sample cannot clear a newer credit stop on the same revisi
   await expect(settings.getByLabel('Available models')).toContainText('while-busy');
   expect(calls).toHaveLength(4);
 });
+
+test('D19/D22 · a queued article uses the latest batch limits when it gets a shared slot', async ({ extension }) => {
+  const { settings, calls } = await heldModel(extension, local);
+  await testSample(settings);
+  await expect.poll(() => calls.length).toBe(1);
+  const url = 'https://reader.test/queued';
+  const texts = ['First.', 'Second.', 'Third.', 'Last.'];
+  extension.mockModel(url, () => new Response(texts.map(text => '<p>' + text + '</p>').join(''), {
+    headers: { 'Content-Type': 'text/html' },
+  }));
+  const article = await newWindow(settings, url);
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(panel.getByText('4 pending')).toBeVisible();
+  await panel.close();
+  const editor = await newWindow(settings, settings.url() + '#usage');
+  await editor.getByLabel('Paragraphs per batch').fill('2');
+  await editor.getByLabel('Unicode code points per batch').fill('12');
+  await editor.getByRole('button', { name: 'Save batch settings' }).click();
+  await expect(editor.getByText('Batch settings saved')).toBeVisible();
+  // Every issued reservation is observable in this isolated extension
+  // session. The obsolete four-item batch should not get one, even briefly.
+  const reservations = await editor.evaluateHandle(() => {
+    const ids = new Set<string>();
+    chrome.storage.session.onChanged.addListener(({ usageReservations }) => {
+      const entries = usageReservations?.newValue as { page?: string; id: string }[] | undefined;
+      for (const entry of entries ?? []) if (entry.page) ids.add(entry.id);
+    });
+    return ids;
+  });
+  expect(calls).toHaveLength(1);
+  calls[0]!.finish(completion('早安'));
+  for (const [i, batch] of [['First.'], ['Second.'], ['Third.', 'Last.']].entries()) {
+    await expect.poll(() => calls.length).toBe(i + 2);
+    const call = calls[i + 1]!;
+    const { paragraphs } = await translationRequest(call.request);
+    expect(paragraphs.map(item => item.text)).toEqual(batch);
+    call.finish(translated(paragraphs.map(({ id, text }) => ({ id, text: '译' + text }))));
+  }
+  await expect(article.locator('p')).toHaveText(texts.map(text => text + '译' + text));
+  expect(await reservations.evaluate(ids => ids.size)).toBe(3);
+  expect(calls).toHaveLength(4);
+});
