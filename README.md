@@ -34,6 +34,7 @@
 - 选中文字，右键选「翻译选中文本」或按选区快捷键。两个入口都可在新文档直接使用。调用扩展或打开面板后，下一次选中正文也可点选区旁的小按钮。**只选择或复制文字不会发起翻译。**
 - 查单词时，扩展会随选词发送**所在句及词在句中的位置**，优先展示语境义。无法安全分句时只发该词，显示一般释义。短语和连续句段只发送选中文字，行内命令在本地还原。跨越隐藏或编辑区域的选区会被拒绝。
 - **v0.3.0 开发版**　查到当前目标语言下完整匹配的词时，浮窗在「我的术语」下单列指定译法或要求保留的原词。模型仍会给出释义，查词请求不附带术语表、自定义提示词或风格。点击「复制」可同时复制两部分。
+- **v0.3.0 开发版**　翻译短语和句段时，先在面板核对风格、提示词和本地适用词条数。「与整页共用」会发送启用的提示词正文。单独指定划词模型时，即使选了同一份模型配置，也不发送整页提示词。两种方式都在本地还原术语和命令。整段只含这些内容和标点时，无需请求模型即可复制。
 - 可复制浮窗结果，剪贴板被拒时可手动选择复制。按 Esc、点关闭按钮或点击外部收起。整页暂停或取消后仍可查词。
 
 | 操作 | macOS 建议键 | Windows 建议键 |
@@ -90,6 +91,7 @@ In the panel, choose **Follow default** or override the style and prompt indepen
 - Select text and right-click **Translate selected text** or use the selection shortcut. Both work on a new document without opening the panel first. After invoking Transhin or opening the panel, you can also use the small button beside a new selection. **Selecting or copying text alone sends no request.**
 - For a single word, Transhin includes **its sentence and position** and shows the contextual meaning first. If it can't safely isolate the sentence, it sends the word alone for a general definition. Phrases and passages include only selected text. Inline commands are restored locally. Selections crossing hidden or editable areas are rejected.
 - **v0.3.0 development build**　When the whole word matches a glossary entry for the current target, **My term** shows your preferred translation or the original spelling you chose to keep. The model still provides a definition. Word lookups send no glossary, custom prompt or style instructions. **Copy** includes both sections.
+- **v0.3.0 development build**　For phrases and passages, check the style, prompt and number of applicable glossary entries in the panel. **Share with page translation** sends the enabled prompt text. Choosing a selection model explicitly keeps that prompt private, even if you pick the same profile. Both modes restore terms and commands locally. If they cover the entire passage apart from punctuation, you can copy the result without a model request.
 - Copy the result or select it manually if clipboard access fails. Press Esc, click Close or click outside to dismiss. Lookups still work after you pause or cancel page translation.
 
 | Action | Suggested on macOS | Suggested on Windows |

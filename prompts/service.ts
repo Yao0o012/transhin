@@ -22,7 +22,7 @@ export async function promptBody(ref: PromptRef) {
 export async function handlePrompts(message: PromptRequest | { type: 'prompt.summary'; includeChoices?: boolean }, sender: chrome.runtime.MessageSender) {
   if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0) return;
   const page = sender.url?.split(/[?#]/)[0];
-  if (page === chrome.runtime.getURL('popup.html') && message.type === 'prompt.summary') {
+  if (message.type === 'prompt.summary' && (page === chrome.runtime.getURL('popup.html') || page === chrome.runtime.getURL('options.html'))) {
     const summary = await loadPromptChoices();
     return message.includeChoices === true ? summary : { prompt: summary.prompt };
   }

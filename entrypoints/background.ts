@@ -63,7 +63,7 @@ export default defineBackground(() => {
       return true;
     }
     if (message?.type === 'selection.settings' && isReader(sender)) {
-      resolveSelection(message.choice).then(reply, () => reply(null));
+      resolveSelection(message.choice, message.direct === true).then(reply, () => reply(null));
       return true;
     }
     if (typeof message?.type !== 'string' || !message.type.startsWith('model.')) return;

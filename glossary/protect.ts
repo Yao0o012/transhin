@@ -20,7 +20,7 @@ function comparable(prose: string) {
 
 // A document may restart numbering in every paragraph. On the wire each
 // occurrence owns a distinct number, including terms and literal markers.
-type Source = { text: string; breaks?: number[]; formats?: InlineFormat[] };
+type Source = { text: string; breaks?: number[]; formats?: InlineFormat[]; cutStart?: boolean; cutEnd?: boolean };
 
 export function protectParagraphs(paragraphs: Source[], terms: Term[]) {
   let offset = 0;
@@ -35,7 +35,7 @@ export function protectTerms(text: string, terms: Term[], breaks: number[] = [])
   return protectParagraph({ text, breaks }, terms, 0);
 }
 
-function protectParagraph({ text, breaks = [], formats }: Source, terms: Term[], markerOffset: number) {
+function protectParagraph({ text, breaks = [], formats, cutStart, cutEnd }: Source, terms: Term[], markerOffset: number) {
   const values: string[] = [];
   const edits: TextEdit[] = [];
   const longestFirst = terms.toSorted((a, b) => b.source.length - a.source.length);
@@ -44,6 +44,8 @@ function protectParagraph({ text, breaks = [], formats }: Source, terms: Term[],
     const { normalized, offsets } = comparable(prose);
     const inside = /(?<=[\p{Script=Latin}\p{Nd}_]\p{M}*)(?=[\p{Script=Latin}\p{Nd}_])/uy;
     function insideWord(index: number) {
+      if (cutStart && offset === 0 && index === 0) return true;
+      if (cutEnd && offset + prose.length === text.length && index === normalized.length) return true;
       inside.lastIndex = index;
       return inside.test(normalized);
     }
