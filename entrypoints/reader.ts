@@ -1,3 +1,4 @@
+import { createSelectionReader } from '../selection/reader';
 import { ReadingTask } from '../translation/task';
 import { progressChannel, sameSelection, type PageChoice, type PageCommand, type PageStatus, type TaskAction } from '../translation/protocol';
 
@@ -24,6 +25,7 @@ export default defineUnlistedScript(() => {
 
   let choice: PageChoice = {};
   let articleId = 0;
+  const selection = createSelectionReader(() => choice);
   let task: ReadingTask | undefined;
   let popup: chrome.runtime.Port | undefined;
   function status(empty?: boolean): PageStatus {
@@ -60,6 +62,7 @@ export default defineUnlistedScript(() => {
   });
 
   function restore() {
+    selection.close();
     task?.restore();
     task = undefined;
   }

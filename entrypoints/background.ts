@@ -1,4 +1,5 @@
-import { handleTranslation } from '../translation/service';
+import { resolveSelection } from '../selection/settings';
+import { handleTranslation, isReader } from '../translation/service';
 import { handleModels } from '../models/service';
 
 export default defineBackground(() => {
@@ -8,6 +9,10 @@ export default defineBackground(() => {
     void chrome.tabs.sendMessage(tabId, { type: 'activate' }, { frameId: 0 }).catch(() => {});
   });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message?.type === 'selection.settings' && isReader(sender)) {
+      resolveSelection(message.choice).then(reply, () => reply(null));
+      return true;
+    }
     if (typeof message?.type !== 'string' || !message.type.startsWith('model.')) return;
     handleModels(message, sender).then(reply, () => reply(null));
     return true;

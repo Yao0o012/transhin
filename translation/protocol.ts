@@ -12,6 +12,7 @@ export type Paragraph = { id: string; text: string };
 export type TranslationRequest = Selection & { paragraphs: Paragraph[] };
 export type TranslationReply =
   | { translations: Paragraph[] }
+  | { result: string }
   | { error: QueryError | 'changed'; retryAt?: number }
   | { waitUntil: number }
   | { inactive: true };
