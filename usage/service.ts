@@ -1,11 +1,12 @@
 import { extensionPage } from '../extension-page';
 import type { DocumentAddress } from '../translation/protocol';
 import { send } from '../translation/reader';
+import { usageCalendar } from './calendar';
 import { checkTokenLimits, loadTokenLimits, type ScopeUsage, type TokenLimits } from './limits';
 import { estimateTokens, type UsageTotals } from './tokens';
 
 type Article = DocumentAddress & { articleId: number };
-export type Usage = { page?: ScopeUsage; today: ScopeUsage; limits: TokenLimits };
+export type Usage = { page?: ScopeUsage; today: ScopeUsage; limits: TokenLimits; calendar: ReturnType<typeof usageCalendar> };
 
 type Reservation = {
   id: string;
@@ -17,18 +18,35 @@ type Reservation = {
 
 const zero: UsageTotals = {};
 
-function day() {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-}
-
 function store(incognito: boolean) {
   return incognito ? chrome.storage.session : chrome.storage.local;
 }
 
-async function daily(incognito: boolean) {
-  const { usage } = await store(incognito).get<{ usage?: { day: number; tokens: UsageTotals } }>('usage');
-  return usage?.day === day() ? usage.tokens : zero;
+type DailyUsage = { day: number; tokens: UsageTotals };
+
+// Under the usage lock, keep only today's totals and aggregates needed by
+// still open calls. A receipt uses its original send date, even after sleep.
+async function daily(incognito: boolean, pending: Reservation[], report?: DailyUsage) {
+  const area = store(incognito);
+  const { usage } = await area.get<{ usage?: DailyUsage & { prior?: DailyUsage[] } }>('usage');
+  const calendar = usageCalendar();
+  const days = new Map<number, UsageTotals>();
+  if (usage) {
+    days.set(usage.day, usage.tokens);
+    for (const item of usage.prior ?? []) days.set(item.day, item.tokens);
+  }
+  if (report) days.set(report.day, add(days.get(report.day) ?? zero, report.tokens));
+  const tokens = days.get(calendar.day) ?? zero;
+  const prior: DailyUsage[] = [];
+  for (const [day, totals] of days) {
+    if (day !== calendar.day && pending.some(item => item.incognito === incognito && item.day === day)) {
+      prior.push({ day, tokens: totals });
+    }
+  }
+  if (report || (usage && (usage.day !== calendar.day || prior.length !== (usage.prior?.length ?? 0)))) {
+    await area.set({ usage: { day: calendar.day, tokens, ...(prior.length && { prior }) } });
+  }
+  return { tokens, calendar };
 }
 
 function key({ tabId, documentId, articleId }: Article) {
@@ -50,18 +68,11 @@ function add(current: UsageTotals, next: UsageTotals) {
   return result;
 }
 
-function reportDailyUsage(incognito: boolean, tokens: UsageTotals) {
-  return navigator.locks.request('usage', async () => {
-    const total = add(await daily(incognito), tokens);
-    await store(incognito).set({ usage: { day: day(), tokens: total } });
-  });
-}
-
 export async function reportPageUsage(address: DocumentAddress, incognito: boolean) {
   const { articleId } = await send(address, { type: 'status' });
   const article = { ...address, articleId };
-  return async (tokens: UsageTotals) => {
-    await reportDailyUsage(incognito, tokens);
+  return async (tokens: UsageTotals, date = usageCalendar().day) => {
+    await navigator.locks.request('usage', async () => daily(incognito, await reservations(), { day: date, tokens }));
     // A suspended renderer must not hold the lock for all windows.
     const active = await send(address, { type: 'status' }).catch(() => undefined);
     if (active?.articleId !== articleId) return;
@@ -78,23 +89,54 @@ async function reservations() {
 
 async function snapshot(incognito: boolean, pending: Reservation[], article?: Article): Promise<Usage> {
   const limits = await loadTokenLimits();
-  const today = { ...await daily(incognito), reserved: 0 };
   const page = article && { ...await pageUsage(article), reserved: 0 };
-  const date = day();
+  const { tokens, calendar } = await daily(incognito, pending);
+  const today = { ...tokens, reserved: 0 };
   for (const entry of pending) {
     if (entry.incognito !== incognito) continue;
-    if (date === entry.day) today.reserved += entry.amount;
+    if (calendar.day === entry.day) today.reserved += entry.amount;
     if (page && entry.page === key(article)) page.reserved += entry.amount;
   }
-  return { page, today, limits };
+  return { page, today, limits, calendar };
+}
+
+type Allocation = {
+  day: number;
+  assertCurrentDay(): void;
+  report(tokens?: UsageTotals): Promise<void>;
+};
+
+class DayChanged extends Error {}
+
+export async function withUsage(
+  address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
+  dispatch: (allocation: Allocation) => Promise<string>, waitSignal?: AbortSignal,
+) {
+  for (;;) {
+    const allocation = await reserveUsage(address, incognito, messages, waitSignal);
+    if (allocation.limit) {
+      return allocation.settlement ? { settlement: allocation.settlement } : { limit: allocation.limit };
+    }
+    try {
+      return await dispatch(allocation);
+    } catch (error) {
+      // No request was sent. Re-enter the lock with fresh limits and date.
+      if (!(error instanceof DayChanged)) throw error;
+    } finally {
+      await allocation.report();
+    }
+  }
 }
 
 // Subscribe under the usage lock so a release cannot race the refusal.
-// Wake only for a reservation that contributed to this page or day's shortfall.
-function waitForSettlement(blockers: Reservation[], signal: AbortSignal) {
+// A daily blocker also stops counting at the next local midnight. Waking
+// simply requests another eligibility check, including all page reservations.
+function waitForSettlement(blockers: Reservation[], signal: AbortSignal, resetAt?: number) {
   return new Promise<void>(resolve => {
     if (signal.aborted) return resolve();
+    const timer = resetAt === undefined ? undefined : setTimeout(done, resetAt - Date.now());
     function done() {
+      clearTimeout(timer);
       chrome.storage.session.onChanged.removeListener(changed);
       signal.removeEventListener('abort', done);
       resolve();
@@ -110,7 +152,7 @@ function waitForSettlement(blockers: Reservation[], signal: AbortSignal) {
   });
 }
 
-export async function reserveUsage(
+async function reserveUsage(
   address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
   waitSignal?: AbortSignal,
 ) {
@@ -123,28 +165,27 @@ export async function reserveUsage(
     const limit = checkTokenLimits(usage.limits, usage, input + output);
     if (limit) {
       if (!limit.temporary || !waitSignal) return { limit };
-      const date = day();
+      const date = usage.calendar.day;
       const blockers = pending.filter(entry => entry.incognito === incognito
         && ((limit.today && entry.day === date) || (limit.page && article && entry.page === key(article))));
-      return { limit, settlement: waitForSettlement(blockers, waitSignal) };
+      const resetAt = limit.today ? usage.calendar.resetAt : undefined;
+      return { limit, settlement: waitForSettlement(blockers, waitSignal, resetAt) };
     }
-    const entry = { id: crypto.randomUUID(), day: day(), page: article && key(article), incognito, amount: input + output };
+    const entry = { id: crypto.randomUUID(), day: usage.calendar.day, page: article && key(article), incognito, amount: input + output };
     const changes: Record<string, unknown> = { usageReservations: [...pending, entry] };
     if (article && entry.page) changes[entry.page] = await pageUsage(article);
     await chrome.storage.session.set(changes);
     let finished = false;
-    return async (tokens?: UsageTotals) => {
+    const settle = async (tokens?: UsageTotals) => {
       if (finished) return;
       finished = true;
       await navigator.locks.request('usage', async () => {
         const all = await reservations();
         if (!all.some(item => item.id === entry.id)) return;
-        const update: Record<string, unknown> = { usageReservations: all.filter(item => item.id !== entry.id) };
+        const remaining = all.filter(item => item.id !== entry.id);
+        const update: Record<string, unknown> = { usageReservations: remaining };
+        await daily(incognito, remaining, tokens && { day: entry.day, tokens });
         if (tokens) {
-          if (entry.day === day()) {
-            const total = add(await daily(incognito), tokens);
-            await store(incognito).set({ usage: { day: entry.day, tokens: total } });
-          }
           // Leaving the article removes its session counter. Never recreate it
           // on a late response or wait for a busy renderer while holding the lock.
           if (entry.page) {
@@ -154,6 +195,13 @@ export async function reserveUsage(
         }
         await chrome.storage.session.set(update);
       });
+    };
+    return {
+      day: entry.day,
+      report: settle,
+      assertCurrentDay() {
+        if (entry.day !== usageCalendar().day) throw new DayChanged();
+      },
     };
   });
 }

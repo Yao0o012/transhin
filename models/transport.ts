@@ -13,6 +13,7 @@ export class ModelError extends Error {
 type Dispatch = {
   signal?: AbortSignal;
   beforeSend?: () => Promise<void>;
+  assertCurrentDay?: () => void;
   report?: (tokens: UsageTotals) => Promise<void>;
 };
 
@@ -51,6 +52,8 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
   signal?.throwIfAborted();
   let response: Response;
   let data;
+  // No await between the final calendar check and handing off to fetch.
+  dispatch.assertCurrentDay?.();
   try {
     response = await fetch(url, {
       method: body ? 'POST' : 'GET', headers, body,

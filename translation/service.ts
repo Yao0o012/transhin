@@ -1,6 +1,6 @@
 import { withTranslationSlot } from '../models/concurrency';
 import { openPageCache } from '../cache/service';
-import { reportPageUsage, reserveUsage } from '../usage/service';
+import { reportPageUsage, withUsage } from '../usage/service';
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
@@ -149,10 +149,11 @@ async function translate(
   const lookup = 'operation' in input
     ? { id: input.operation.id, report: await reportPageUsage(address, sender.tab.incognito) }
     : undefined;
+  let sentDay: number | undefined;
   function deliver(reply: TranslationReply): Delivery {
     if (!lookup || !('result' in reply)) return reply;
     return { ...reply, async onReceipt(accepted) {
-      if (accepted.includes(lookup.id)) await lookup.report({ selections: 1 });
+      if (accepted.includes(lookup.id)) await lookup.report({ selections: 1 }, sentDay);
     } };
   }
   if ('local' in prepared && prepared.local) return deliver(prepared.local);
@@ -191,13 +192,14 @@ async function translate(
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
     }
-    const settle = await reserveUsage(address, sender.tab.incognito, messages, lookup ? undefined : signal);
-    if ('limit' in settle) return settle.settlement ? { settlement: settle.settlement } : { limit: settle.limit };
     const confirm = async () => {
       await checkAvailability(profile);
       await beforeSend();
     };
-    return chat(profile, messages, { signal, beforeSend: confirm, report: settle }).finally(() => settle()).catch(async error => {
+    return withUsage(address, sender.tab.incognito, messages, allocation => {
+      sentDay = allocation.day;
+      return chat(profile, messages, { signal, beforeSend: confirm, ...allocation });
+    }, lookup ? undefined : signal).catch(async error => {
       if (error instanceof BlockedRequest && error.retryAt) return { waitUntil: error.retryAt };
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
