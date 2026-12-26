@@ -204,9 +204,14 @@ test.describe('D38 · reported usage across windows and restarts', () => {
               return !!message || storage.some(Boolean);
             },
           });
-          return { reader: frame?.result, panel: !!(await chrome.runtime.sendMessage({ type: 'usage.read', address })) };
+          const message = { type: 'usage.read', address };
+          return {
+            reader: frame?.result,
+            missingWindow: !!(await chrome.runtime.sendMessage(message)),
+            panel: !!(await chrome.runtime.sendMessage({ ...message, windowId: active!.windowId })),
+          };
         }, previous);
-        expect(leak).toEqual({ reader: false, panel: false });
+        expect(leak).toEqual({ reader: false, missingWindow: false, panel: false });
       }
       previous = await panel.evaluate(async () => {
         const [active] = await chrome.tabs.query({ active: true, currentWindow: true });

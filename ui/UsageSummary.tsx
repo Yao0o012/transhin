@@ -17,9 +17,11 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
   useEffect(() => {
     let version = 0;
     let timer: number | undefined;
+    const current = panel ? chrome.windows.getCurrent().catch(() => undefined) : undefined;
     async function refresh() {
       const read = ++version;
-      const value: Usage | null = await chrome.runtime.sendMessage({ type: 'usage.read', address }).catch(() => null);
+      const windowId = (await current)?.id;
+      const value: Usage | null = await chrome.runtime.sendMessage({ type: 'usage.read', address, windowId }).catch(() => null);
       if (version !== read) return;
       setUsage(value ?? null);
       window.clearTimeout(timer);
@@ -39,7 +41,7 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
       version++;
       chrome.storage.onChanged.removeListener(changed);
     };
-  }, [address]);
+  }, [address, panel]);
 
   function source(count?: number) {
     return count ? t(` (${count} estimated)`, `（含估算 ${count}）`) : '';

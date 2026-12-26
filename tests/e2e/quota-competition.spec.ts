@@ -321,6 +321,10 @@ test('D34 · two live windows race for the last daily allowance on separate prof
   await expect.poll(() => calls.length).toBe(1);
   const { text, reserved } = calls[0]!;
   expect(reserved).toBeGreaterThan(500);
+  const winner = await extension.openPopup(windows[texts.indexOf(text)]!);
+  await expect(page(winner)).toContainText('Reserved ' + reserved);
+  await expect(today(winner)).toContainText('Reserved ' + reserved);
+  await winner.close();
   const other = await extension.openPopup(windows[1 - texts.indexOf(text)]!);
   await expect(waiting(other)).toBeVisible();
   await expect(today(other)).toContainText('Reserved ' + reserved);
