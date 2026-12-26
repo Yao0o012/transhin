@@ -1,6 +1,6 @@
 import { expect, test } from './extension';
 import { customModel, openSettings } from './models';
-import { completion, mockTranslations, openArticle, translationRequest } from './reading';
+import { completion, mockTranslations, openArticle, translationRequest, singleParagraph } from './reading';
 
 test('A09 · only a reader-selected failure retries, leaving other results and links intact', async ({ extension }) => {
   const article = await openArticle(extension, `
@@ -39,14 +39,14 @@ test('A09 · only a reader-selected failure retries, leaving other results and l
 });
 
 test('A09 · malformed JSON gets a localized retry without interrupting the next paragraph', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>Bad response.</p><p>Good response.</p>');
+  const article = await openArticle(extension, '<p>Bad response.</p><hr><p>Good response.</p>');
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Preferences' }).click();
   await settings.getByRole('combobox', { name: 'Interface language' }).selectOption({ label: '简体中文' });
   await settings.close();
   extension.mockModel(customModel.baseUrl, async request => {
     const { paragraphs } = await translationRequest(request);
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     const content = text === 'Bad response.' ? '{"translations":['
       : JSON.stringify({ translations: [{ id, text: '正常。' }] });
     return completion(content);
@@ -63,7 +63,7 @@ test('A09 · an escaped credential echoed in model JSON cannot reach the page', 
   const article = await openArticle(extension, '<p>Check the answer.</p>');
   extension.mockModel(customModel.baseUrl, async request => {
     const { paragraphs } = await translationRequest(request);
-    const content = JSON.stringify({ translations: [{ id: paragraphs[0]!.id, text: customModel.apiKey }] })
+    const content = JSON.stringify({ translations: [{ id: singleParagraph(paragraphs).id, text: customModel.apiKey }] })
       .replace('synthetic', '\\u0073ynthetic');
     return completion(content);
   });
@@ -99,13 +99,13 @@ test('A07/A09 · a dropped inline code placeholder requires a retry before rende
 
 test('A09/A12 · retries cannot overwrite edits, replaced nodes or a restored page', async ({ extension }) => {
   const article = await openArticle(extension, `
-    <p id="edit">Text to edit.</p><p id="replace">Text to replace.</p>
-    <p>Still reading.</p><p>Leave this alone.</p>`);
+    <p id="edit">Text to edit.</p><hr><p id="replace">Text to replace.</p><hr>
+    <p>Still reading.</p><hr><p>Leave this alone.</p>`);
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
   const stopped = Promise.withResolvers<void>();
   mockTranslations(extension, async ({ paragraphs }, request) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     const retrying = sent.includes(text);
     sent.push(text);
     if (text === 'Edited text.' || text === 'New replacement.') return [{ id, text: '译 ' + text }];

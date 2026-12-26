@@ -1,4 +1,4 @@
-import { completion, openArticle, translated, translationRequest, type Paragraph } from './reading';
+import { completion, openArticle, translated, translationRequest, type Paragraph, singleParagraph } from './reading';
 import { expect, test, type Extension } from './extension';
 import { customModel, openSettings, saveModel } from './models';
 
@@ -29,7 +29,7 @@ async function start(extension: Extension, html: string, respond: (paragraph: Pa
   const article = await openArticle(extension, html);
   extension.mockModel(customModel.baseUrl, async request => {
     const { paragraphs } = await translationRequest(request);
-    return respond(paragraphs[0]!);
+    return respond(singleParagraph(paragraphs));
   });
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
@@ -39,7 +39,7 @@ async function start(extension: Extension, html: string, respond: (paragraph: Pa
 
 test('A11 · timeouts recover and only the paragraph with three failed attempts needs manual retry', async ({ extension }) => {
   const sent: string[] = [];
-  const { article, popup } = await start(extension, '<p>Beginning.</p><p>Middle.</p><p>End.</p>', ({ id, text }) => {
+  const { article, popup } = await start(extension, '<p>Beginning.</p><hr><p>Middle.</p><hr><p>End.</p>', ({ id, text }) => {
     sent.push(text);
     if (sent.length === 1) return new Response(null, { status: 408 });
     if (text === 'Middle.' && sent.length <= 5) return new Response(null, { status: 503 });
@@ -59,7 +59,7 @@ test('A11 · timeouts recover and only the paragraph with three failed attempts 
 
 test('A11 · throttling delays retries and the next paragraph until the service deadline', async ({ extension }) => {
   const times: number[] = [];
-  const { article } = await start(extension, '<p>Slow down.</p><p>Next paragraph.</p>', ({ id, text }) => {
+  const { article } = await start(extension, '<p>Slow down.</p><hr><p>Next paragraph.</p>', ({ id, text }) => {
     times.push(Date.now());
     if (times.length === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '2' } });
     return reply(id, text === 'Slow down.' ? '慢一点。' : '下一段。');
@@ -93,7 +93,7 @@ for (const [status, code, advice] of [
     const sent: string[] = [];
     const logs: string[] = [];
     extension.context.on('console', message => logs.push(message.text()));
-    const { article, popup } = await start(extension, '<p>First.</p><p>Denied.</p><p>Skipped.</p>', ({ id, text }) => {
+    const { article, popup } = await start(extension, '<p>First.</p><hr><p>Denied.</p><hr><p>Skipped.</p>', ({ id, text }) => {
       sent.push(text);
       if (text === 'First.') return reply(id, '已翻译。');
       return Response.json({ error: { code, message: 'Bearer ' + customModel.apiKey } }, { status });
@@ -122,7 +122,7 @@ for (const [status, code, advice] of [
       const body = await request.json();
       const input = body.messages[1].content;
       if (input === 'Good morning.') return completion('早上好。');
-      return reply(JSON.parse(input).paragraphs[0].id, '服务已恢复。');
+      return reply(singleParagraph(JSON.parse(input).paragraphs).id, '服务已恢复。');
     });
     await settings.getByRole('button', { name: 'Test translation' }).click();
     await expect(settings.getByText('早上好。')).toBeVisible();
@@ -136,7 +136,7 @@ for (const [status, code, advice] of [
 
 test('A10/A11/A12 · switching tabs holds the retry and cancel stops the next backoff', async ({ extension }) => {
   const times: number[] = [];
-  const { article, popup } = await start(extension, '<p>Try again.</p><p>Still queued.</p>', () => {
+  const { article, popup } = await start(extension, '<p>Try again.</p><hr><p>Still queued.</p>', () => {
     times.push(Date.now());
     return new Response(null, { status: 429 });
   });
@@ -169,7 +169,7 @@ test('A11 · a late 401 cannot block a replacement key after its successful samp
     }
     const input = (await request.json()).messages[1].content;
     if (input === 'Good morning.') return completion('早安。');
-    return reply(JSON.parse(input).paragraphs[0].id, '开始阅读。');
+    return reply(singleParagraph(JSON.parse(input).paragraphs).id, '开始阅读。');
   });
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();

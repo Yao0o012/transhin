@@ -1,15 +1,15 @@
 import { expect, test } from './extension';
 import { customModel } from './models';
-import { mockTranslations, openArticle, translationRequest } from './reading';
+import { mockTranslations, openArticle, translationRequest, singleParagraph } from './reading';
 
 test('B20 · progress counts a skipped version immediately and keeps the total through a manual retry', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>First.</p><p>Second.</p>');
+  const article = await openArticle(extension, '<p>First.</p><hr><p>Second.</p>');
   const sent: string[] = [];
   const old = Promise.withResolvers<void>();
   const revised = Promise.withResolvers<void>();
   const retried = Promise.withResolvers<void>();
   mockTranslations(extension, async ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     const retry = sent.includes(text);
     sent.push(text);
     if (text === 'Second.') await old.promise;
@@ -34,7 +34,7 @@ test('B20 · progress counts a skipped version immediately and keeps the total t
   await expect(popup.getByText(/new versions count separately/i)).toBeVisible();
   await article.evaluate(() => {
     document.querySelectorAll('p')[1]!.textContent = 'Revised.';
-    document.body.insertAdjacentHTML('beforeend', '<p>Third.</p>');
+    document.body.insertAdjacentHTML('beforeend', '<hr><p>Third.</p>');
   });
   old.resolve();
   await expect.poll(() => sent).toEqual(['First.', 'Second.', 'Revised.']);
@@ -75,11 +75,9 @@ test('B17 · edits, replacement, hiding, collapse and ancestor removal retire ou
   const held = Promise.withResolvers<void>();
   const sent: string[] = [];
   mockTranslations(extension, async ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
-    sent.push(text);
-    if (text === 'Held.') await held.promise;
-    if (text.startsWith('Failed')) return [];
-    return [{ id, text: '译 ' + text }];
+    sent.push(...paragraphs.map(item => item.text));
+    if (paragraphs.some(item => item.text === 'Held.')) await held.promise;
+    return paragraphs.filter(item => !item.text.startsWith('Failed')).map(({ id, text }) => ({ id, text: '译 ' + text }));
   });
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
@@ -114,11 +112,10 @@ test('B17/B20 · returning versions recover their own results or failures withou
       <p>Another example.</p>
     </details>`);
   const sent: string[] = [];
-  mockTranslations(extension, ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.flatMap(({ id, text }) => {
     sent.push(text);
     return text === 'Another example.' ? [] : [{ id, text: '译 ' + text }];
-  });
+  }));
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
@@ -152,7 +149,7 @@ test('B17 · hiding work in backoff cancels the old retry and does not reset the
   const article = await openArticle(extension, '<section><p>Try this paragraph.</p></section>');
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
-    sent.push((await translationRequest(request)).paragraphs[0]!.text);
+    sent.push(singleParagraph((await translationRequest(request)).paragraphs).text);
     return new Response(null, { status: 503 });
   });
   const popup = await extension.openPopup(article);

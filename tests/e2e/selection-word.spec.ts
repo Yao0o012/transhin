@@ -2,7 +2,7 @@
 // meanings. Linguistic quality and native menu delivery are outside this test.
 import { expect, test } from './extension';
 import { customModel } from './models';
-import { completion } from './reading';
+import { completion, singleParagraph } from './reading';
 import { selectionRequest, selectionArticle, selectionButton } from './selection';
 
 test('B03/B25 · a word sends only its sentence and shows this meaning before other senses', async ({ extension }) => {
@@ -120,15 +120,15 @@ test('B03/B12 · a word requires a matching, nonempty primary meaning and can om
 test('B03/B05/B17 · cropped ancestors block word context and cross-range selection, and stay out of page requests', async ({ extension }) => {
   const article = await selectionArticle(extension, `
     <p>The <span style="display:inline-block;clip-path:circle(0)"><i>PRIVATE_MASK</i></span> client opens a <em>port</em>.</p>
-    <p>The <span style="display:inline-block;clip-path:polygon(0 0, 0 0, 0 0)"><i>PRIVATE_POLYGON</i></span> client uses a <em>router</em>.</p>
-    <p>The <span style="display:inline-block;transform:scale(0)"><i>PRIVATE_ZERO</i></span> client needs a <em>server</em>.</p>`);
+    <hr><p>The <span style="display:inline-block;clip-path:polygon(0 0, 0 0, 0 0)"><i>PRIVATE_POLYGON</i></span> client uses a <em>router</em>.</p>
+    <hr><p>The <span style="display:inline-block;transform:scale(0)"><i>PRIVATE_ZERO</i></span> client needs a <em>server</em>.</p>`);
   const bodies: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
     const body = await request.text();
     bodies.push(body);
     const { id, mode, paragraphs } = JSON.parse(JSON.parse(body).messages[1].content);
     return completion(JSON.stringify(mode ? { id, mode, text: 'General definition' }
-      : { translations: [{ id: paragraphs[0].id, text: 'Translated' }] }));
+      : { translations: [{ id: singleParagraph(paragraphs).id, text: 'Translated' }] }));
   });
   for (const paragraph of await article.locator('p').all()) {
     await paragraph.locator('em').selectText();

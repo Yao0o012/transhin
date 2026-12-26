@@ -1,14 +1,15 @@
 import { maxAutomaticRetries } from '../models/failure';
 import { request, retryDeadline, wait } from './client';
+import { readingGroup } from './context';
 import { restoreCode } from './code';
 import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
 import { positionOf, samePosition, watchReading } from './stability';
 import { nextReadingIndex } from './viewport';
 import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
-import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply } from './protocol';
+import type { InterfaceLanguage, Selection, TaskProgress } from './protocol';
 
-type Work = { retries: number; translation?: string; failed?: boolean; retired: Version[] };
+type Work = { retries: number; translation?: string; failed?: boolean; manual?: boolean };
 type Version = {
   work: Work;
   position: ReturnType<typeof positionOf>;
@@ -28,7 +29,8 @@ export class ReadingTask {
   private resetLayout?: () => void;
   private generated = new PageOutputs();
   private active = new Map<ReadingUnit, Version>();
-  private inputs = new Map<string, Work>();
+  private results = new Map<string, Work[]>();
+  private retired = new Map<string, Version[]>();
   private queue: ReadingUnit[] = [];
   private scrollY = window.scrollY;
   private direction: 'up' | 'down' = 'down';
@@ -137,9 +139,23 @@ export class ReadingTask {
           this.publish();
           continue;
         }
-        const { work } = this.active.get(unit)!;
-        const paragraphs = [{ id: unit.id, text: unit.text }];
-        const reply = await request({ ...this.selection, paragraphs }, signal, work.retries);
+        const group = readingGroup(this.queue, positions, index, item => {
+          const { work } = this.active.get(item)!;
+          return !work.retries && !work.manual;
+        });
+        // Only now do we know the actual input, including order and context.
+        // A manual retry belongs just to the position the reader selected.
+        const pending = group.map(item => this.active.get(item)!.work);
+        const key = JSON.stringify(group.map(inputKey));
+        const cached = !pending[0]!.manual && this.results.get(key);
+        if (cached) {
+          group.forEach((item, i) => { this.active.get(item)!.work = cached[i]!; });
+          this.finish(cached);
+          continue;
+        }
+        const paragraphs = group.map(({ id, text }) => ({ id, text }));
+        const { retries } = pending[0]!;
+        const reply = await request({ ...this.selection, paragraphs }, signal, retries);
         if (signal.aborted) return;
         if ('inactive' in reply) {
           // Don't miss a reactivation that crossed the inactive reply in transit.
@@ -150,15 +166,29 @@ export class ReadingTask {
           this.nextRequest = reply.waitUntil;
           continue;
         }
-        const deadline = retryDeadline(reply, work.retries);
+        const deadline = retryDeadline(reply, retries);
         if (deadline) {
           this.nextRequest = deadline;
-          if (work.retries < maxAutomaticRetries) {
-            work.retries++;
+          if (retries < maxAutomaticRetries) {
+            for (const work of pending) work.retries++;
             continue;
           }
         }
-        this.finishWork(work, unit, reply);
+        const error = 'error' in reply ? reply.error : undefined;
+        if (error === 'auth' || error === 'quota' || error === 'permission' || error === 'changed') {
+          this.issue = { code: error, model: this.selection.model };
+          if (error !== 'changed') this.failed += group.filter(item => this.active.has(item)).length;
+          this.cancel();
+          return;
+        }
+        group.forEach((sender, i) => {
+          const work = pending[i]!;
+          const match = 'translations' in reply && reply.translations.find(item => item.id === sender.id);
+          if (match && restoreCode(match.text, sender.code) !== undefined) work.translation = match.text;
+          work.failed = !work.translation;
+        });
+        if (!pending[0]!.manual) this.results.set(key, pending);
+        this.finish(pending);
       }
     } finally {
       this.running = false;
@@ -167,11 +197,10 @@ export class ReadingTask {
 
   private admit(unit: ReadingUnit) {
     if (!isCurrent(unit)) return;
-    const key = inputKey(unit);
-    const work: Work = this.inputs.get(key) ?? { retries: 0, retired: [] };
-    this.inputs.set(key, work);
-    const index = work.retired.findIndex(version => samePosition(version.position, unit));
-    const previous = index < 0 ? undefined : work.retired.splice(index, 1)[0]!;
+    const retired = this.retired.get(inputKey(unit)) ?? [];
+    const index = retired.findIndex(version => samePosition(version.position, unit));
+    const previous = index < 0 ? undefined : retired.splice(index, 1)[0]!;
+    const work: Work = previous?.work ?? { retries: 0 };
     if (previous) this.skipped--;
     else this.total++;
     const version = { repairs: 0, ...previous, work, position: positionOf(unit) };
@@ -190,7 +219,10 @@ export class ReadingTask {
     const version = this.active.get(unit);
     if (!version) return;
     this.active.delete(unit);
-    version.work.retired.push(version);
+    const key = inputKey(unit);
+    const retired = this.retired.get(key) ?? [];
+    retired.push(version);
+    this.retired.set(key, retired);
     this.skipped++;
     if (version.output) {
       this.generated.remove(version.output);
@@ -200,21 +232,11 @@ export class ReadingTask {
     this.generated.removeHint(unit);
   }
 
-  private finishWork(work: Work, sender: ReadingUnit, reply: TranslationReply) {
-    const error = 'error' in reply ? reply.error : undefined;
-    if (error === 'auth' || error === 'quota' || error === 'permission' || error === 'changed') {
-      this.issue = { code: error, model: this.selection.model };
-      if (error !== 'changed' && this.active.has(sender)) this.failed++;
-      this.cancel();
-      return;
-    }
-    const match = 'translations' in reply && reply.translations.find(item => item.id === sender.id);
-    if (match && restoreCode(match.text, sender.code) !== undefined) work.translation = match.text;
-    // A replacement can still be settling with no live recipient at this point.
-    work.failed = !work.translation;
+  private finish(group: Work[]) {
     const remaining: ReadingUnit[] = [];
     for (const unit of this.queue) {
-      if (this.active.get(unit)?.work !== work) {
+      const { work } = this.active.get(unit)!;
+      if (!group.includes(work)) {
         remaining.push(unit);
         continue;
       }
@@ -288,8 +310,7 @@ export class ReadingTask {
         this.generated.removeHint(unit);
         this.display(unit, version.work.translation);
       } else {
-        version.work.retries = 0;
-        version.work.failed = false;
+        version.work = { retries: 0, manual: true };
         this.queue.unshift(unit);
       }
       this.publish();
@@ -303,7 +324,8 @@ export class ReadingTask {
     this.stabilizing = false;
     this.queue.length = 0;
     this.active.clear();
-    this.inputs.clear();
+    this.results.clear();
+    this.retired.clear();
     this.generated.clearHints();
   }
 

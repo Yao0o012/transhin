@@ -1,0 +1,155 @@
+import { expect, test } from './extension';
+import { mockTranslations, openArticle } from './reading';
+
+test('C15 · three consecutive paragraphs share context and reversed results appear under the right originals', async ({ extension }) => {
+  const source = ['The worker opens a port.', 'It stays open until shutdown.', 'The client uses it.'];
+  const article = await openArticle(extension, '<article>' + source.map(text => `<p>${text}</p>`).join('') + '</article>');
+  const groups: string[][] = [];
+  const instructions: string[] = [];
+  const release = Promise.withResolvers<void>();
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    const texts = paragraphs.map(item => item.text);
+    groups.push(texts);
+    instructions.push((await request.json()).messages[0].content);
+    if (texts[0] === 'Next section.') {
+      await release.promise;
+      return [{ id: paragraphs[0]!.id, text: '下一节。' }];
+    }
+    if (JSON.stringify(texts) !== JSON.stringify(source)) return [];
+    return [
+      { id: paragraphs[2]!.id, text: '客户端使用该端口。' },
+      { id: paragraphs[1]!.id, text: '该端口保持开放，直至关机。' },
+      { id: paragraphs[0]!.id, text: '工作进程打开一个端口。' },
+    ];
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('3 / 3')).toBeVisible();
+  expect(groups).toEqual([source]);
+  expect(instructions[0]).toMatch(/context/i);
+  expect(instructions[0]).toMatch(/each paragraph/i);
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  const originals = article.locator('article p');
+  const bilingual = [
+    'The worker opens a port.工作进程打开一个端口。',
+    'It stays open until shutdown.该端口保持开放，直至关机。',
+    'The client uses it.客户端使用该端口。',
+  ];
+  await expect(originals).toHaveText(bilingual);
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p>Next section.</p>'));
+  await expect.poll(() => groups).toEqual([source, ['Next section.']]);
+  await expect(panel.getByText('3 / 4')).toBeVisible();
+  await expect(originals).toHaveText(bilingual);
+  release.resolve();
+  await expect(panel.getByText('4 completed')).toBeVisible();
+  await expect(article.locator('body > p')).toHaveText('Next section.下一节。');
+});
+
+test('C16 · group up to three units and 2,000 readable code points, keeping longer units intact', async ({ extension }) => {
+  const command = '🚀'.repeat(595);
+  const middle = 'b'.repeat(700);
+  const other = 'a'.repeat(700);
+  const last = 'c'.repeat(700);
+  const long = 'd'.repeat(2000) + '🚀';
+  const article = await openArticle(extension, `
+    <meta charset="utf-8">
+    <style>p { margin: 0; font: 10px/12px monospace; overflow-wrap: anywhere }</style>
+    <article><p>One.</p><p>Two.</p><p>Three.</p><p>Four.</p></article>
+    <article><p>Run   <code>${command}</code>.</p><p>${middle}</p><p>${last}</p></article>
+    <article><p>Use   <code>${command}</code>.</p><p>${other}</p><p>${last}e</p></article>
+    <article><p>${long}</p><p>End.</p></article>`);
+  await article.setViewportSize({ width: 1600, height: 1200 });
+  const groups: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    groups.push(paragraphs.map(item => item.text));
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('Waiting for new text')).toBeVisible();
+  await expect(panel.getByText('12 / 12')).toBeVisible();
+  expect(groups).toEqual([
+    ['One.', 'Two.', 'Three.'], ['Four.'],
+    ['Run [[CODE_0]].', middle, last],
+    ['Use [[CODE_0]].', other], [last + 'e'],
+    [long], ['End.'],
+  ]);
+  await expect(panel.getByText('12 completed')).toBeVisible();
+  await expect(article.locator('article:last-child p').first()).toHaveText(long + '译 ' + long);
+  await expect(article.locator('p').nth(4)).toHaveText(`Run ${command}.译 Run ${command}.`);
+});
+
+test('C17/C23 · repeated lines in separate articles keep their own context and position', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <article><p>Check the port.</p><p>It is open.</p></article>
+    <article><p>Check the shop.</p><p>It is open.</p></article>
+    <article><p>It is open.</p><p>It is open.</p></article>`);
+  const groups: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    const texts = paragraphs.map(item => item.text);
+    groups.push(texts);
+    const result = texts[0] === 'Check the port.' ? ['检查端口。', '端口已开放。']
+      : texts[0] === 'Check the shop.' ? ['查看商店。', '商店在营业。']
+      : ['已经打开。', '确实打开了。'];
+    return paragraphs.map(({ id }, index) => ({ id, text: result[index]! })).reverse();
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('6 / 6')).toBeVisible();
+  expect(groups).toEqual([
+    ['Check the port.', 'It is open.'],
+    ['Check the shop.', 'It is open.'],
+    ['It is open.', 'It is open.'],
+  ]);
+  await expect(article.locator('p')).toHaveText([
+    'Check the port.检查端口。', 'It is open.端口已开放。',
+    'Check the shop.查看商店。', 'It is open.商店在营业。',
+    'It is open.已经打开。', 'It is open.确实打开了。',
+  ]);
+});
+
+test('C17 · section, comment and protected boundaries stay separate, with no hidden background', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <meta charset="utf-8">
+    <style>* { margin: 0; font: 12px/14px sans-serif }</style>
+    <article>
+      <p>First.</p><h2>Chapter</h2><p>Introduction.</p>
+      <p class="comment">First author.</p><p class="comment">Second author.</p>
+      <blockquote><p>Quotation.</p></blockquote>
+      <ul><li>Item one</li><li>Item two</li></ul>
+      <table><tr><td>Cell one</td><td>Cell two</td></tr></table>
+      <p>Before code.</p><pre>PRIVATE_BLOCK</pre><p>After code.</p>
+      <button hidden>PRIVATE_BUTTON</button><p>After button.</p>
+      <div contenteditable>PRIVATE_DRAFT</div><p>After editor.</p>
+      <p>这是中文。</p><p>After Chinese.</p>
+      <p style="display:none">PRIVATE_HIDDEN</p>
+      <p>Before field.<input value="PRIVATE_FIELD"></p>
+      <p>Between fields.</p>
+      <p><span hidden>PRIVATE_NOTE</span>Last pair.</p> <!-- annotation --> <p>Continue.</p>
+    </article>`);
+  await article.setViewportSize({ width: 1000, height: 1200 });
+  const groups: string[][] = [];
+  const bodies: string[] = [];
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    groups.push(paragraphs.map(item => item.text));
+    bodies.push(await request.text());
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('19 completed')).toBeVisible();
+  expect(groups).toEqual([
+    ['First.'], ['Chapter'], ['Introduction.'], ['First author.'], ['Second author.'], ['Quotation.'],
+    ['Item one'], ['Item two'], ['Cell one'], ['Cell two'], ['Before code.'], ['After code.'],
+    ['After button.'], ['After editor.'], ['After Chinese.'],
+    ['Before field.'], ['Between fields.'], ['Last pair.', 'Continue.'],
+  ]);
+  expect(bodies.join('')).not.toMatch(/PRIVATE|这是中文|译 |annotation/);
+  await expect(article.locator('h2, li, td')).toHaveText([
+    'Chapter译 Chapter', 'Item one译 Item one', 'Item two译 Item two', 'Cell one译 Cell one', 'Cell two译 Cell two',
+  ]);
+});

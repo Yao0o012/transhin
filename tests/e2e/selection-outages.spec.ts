@@ -1,7 +1,7 @@
 // B24: use real toolbar, selection and Settings actions with a local HTTP model.
 // Check visible errors, actual request timing and recipients. No live service or real key.
 import { expect, test } from './extension';
-import { completion, translated } from './reading';
+import { completion, translated, singleParagraph } from './reading';
 import { customModel, notes, openSettings, saveModel } from './models';
 import { readingRequest, selectionRequest, allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
 
@@ -52,7 +52,7 @@ test('B24 · selection, page and sample share deadlines across tabs without spen
     const times = input.paragraphs ? pageTimes : selectionTimes;
     times.push(Date.now());
     if (times.length === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '3' } });
-    if (input.paragraphs) return translated([{ id: input.paragraphs[0]!.id, text: '页面译文。' }]);
+    if (input.paragraphs) return translated([{ id: singleParagraph(input.paragraphs).id, text: '页面译文。' }]);
     if (times.length === 2) return new Response(null, { status: 503 });
     return selectionResult(input, '划词译文。');
   });
@@ -107,8 +107,9 @@ test('B24 · a failed selection stops the same account on an idle page, even aft
     }
     const input = JSON.parse(message);
     if (input.paragraphs) {
-      sent.push(input.paragraphs[0]!.text);
-      return translated([{ id: input.paragraphs[0]!.id, text: '已完成。' }]);
+      const { id, text } = singleParagraph(input.paragraphs);
+      sent.push(text);
+      return translated([{ id, text: '已完成。' }]);
     }
     sent.push(input.text);
     return Response.json({ error: { message: 'private error ' + customModel.apiKey } }, { status: 401 });
@@ -188,7 +189,7 @@ test('B24 · an account stop interrupts a waiting selection without blocking an 
 });
 
 test('B24 · closing a repeatedly throttled selection preserves the longer deadline for the page', async ({ extension }) => {
-  const article = await selectionArticle(extension, '<p>First text.</p><p>Second text.</p>');
+  const article = await selectionArticle(extension, '<p>First text.</p><hr><p>Second text.</p>');
   const release = Promise.withResolvers<void>();
   const page: number[] = [];
   const lookup: number[] = [];
@@ -197,7 +198,7 @@ test('B24 · closing a repeatedly throttled selection preserves the longer deadl
     if ('paragraphs' in input) {
       page.push(Date.now());
       if (page.length === 1) await release.promise;
-      return translated([{ id: input.paragraphs[0]!.id, text: '第' + page.length + '段。' }]);
+      return translated([{ id: singleParagraph(input.paragraphs).id, text: '第' + page.length + '段。' }]);
     }
     lookup.push(Date.now());
     return new Response(null, { status: 429 });

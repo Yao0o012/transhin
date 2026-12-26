@@ -1,5 +1,5 @@
 import { expect, test } from './extension';
-import { mockTranslations, openArticle } from './reading';
+import { mockTranslations, openArticle, singleParagraph } from './reading';
 
 test('B13 · translate the current screen, two screens ahead, then all remaining text without scrolling', async ({ extension }) => {
   const article = await openArticle(extension, `
@@ -48,7 +48,7 @@ test('B14 · jump, scroll back and resize during a request, then prefetch upward
     <p style="margin-top:200px">Started here.</p>
     <p style="margin-top:2380px">Two screens back.</p>
     <p style="margin-top:480px">${lines.join('<br>')}</p>
-    <p style="margin-top:300px">Visible after resize.</p>
+    <section><p style="margin-top:300px">Visible after resize.</p></section>
     <p style="margin-top:200px">Short distance below.</p>`);
   await article.setViewportSize({ width: 900, height: 400 });
   const original = await article.locator('body').innerHTML();
@@ -56,7 +56,7 @@ test('B14 · jump, scroll back and resize during a request, then prefetch upward
   const second = Promise.withResolvers<void>();
   const sent: string[] = [];
   mockTranslations(extension, async ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     if (sent.length === 1) await first.promise;
     if (sent.length === 2) await second.promise;
@@ -101,7 +101,7 @@ test('B14 · remeasure each passage when a translation moves later text below th
       p { margin: 0 }
     </style>
     <section>Earlier text.
-      <p style="margin-top:1460px">Read here.</p>
+      <article><p style="margin-top:1460px">Read here.</p></article>
       <p style="margin-top:330px">Moved below.</p>
       <p style="position:absolute;top:1740px">Still in view.</p>
     </section>`);

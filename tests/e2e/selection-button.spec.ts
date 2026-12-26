@@ -3,7 +3,7 @@
 import { expect, test } from './extension';
 import { customModel, openSettings } from './models';
 import { readingRequest, selectionRequest, allowModel, selectionArticle, selectionButton, selectionResult, type SelectionInput } from './selection';
-import { completion, openArticle } from './reading';
+import { completion, openArticle, singleParagraph } from './reading';
 
 test('B01 · a temporary toolbar visit enables one local selection button, never a paid request', async ({ extension }) => {
   const article = extension.context.pages()[0]!;
@@ -251,7 +251,7 @@ test('B12/B22 · page retranslation preserves a pending lookup and its completed
   extension.mockModel(customModel.baseUrl, async request => {
     const input = await readingRequest(request);
     if ('paragraphs' in input) return completion(JSON.stringify({
-      translations: [{ id: input.paragraphs[0]!.id, text: 'Page in ' + input.target }],
+      translations: [{ id: singleParagraph(input.paragraphs).id, text: 'Page in ' + input.target }],
     }));
     lookup = request.signal;
     await release.promise;

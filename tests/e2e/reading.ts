@@ -1,4 +1,4 @@
-import type { Extension } from './extension';
+import { expect, type Extension } from './extension';
 import { customModel, openSettings, saveModel } from './models';
 
 export type Paragraph = { id: string; text: string };
@@ -19,8 +19,24 @@ export async function modelInput<T>(request: Request): Promise<T> {
   return JSON.parse(body.messages[1].content);
 }
 
-export function translationRequest(request: Request) {
-  return modelInput<TranslationRequest>(request);
+export async function translationRequest(request: Request) {
+  const input = await modelInput<TranslationRequest>(request);
+  const { paragraphs } = input;
+  expect(paragraphs.length).toBeGreaterThan(0);
+  expect(paragraphs.length).toBeLessThanOrEqual(3);
+  expect(new Set(paragraphs.map(item => item.id)).size).toBe(paragraphs.length);
+  for (const { id, text } of paragraphs) {
+    expect(id).toMatch(/\S/);
+    expect(text).toMatch(/\S/);
+  }
+  return input;
+}
+
+// Tests for pauses, retries or revocation need a genuine single-item
+// request. Never silently ignore other items sent in the same request.
+export function singleParagraph(paragraphs: Paragraph[]) {
+  expect(paragraphs).toHaveLength(1);
+  return paragraphs[0]!;
 }
 
 export function completion(content: string) {

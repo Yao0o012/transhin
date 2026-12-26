@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
 import { customModel, notes, openSettings, saveModel } from './models';
-import { translated } from './reading';
+import { translated, singleParagraph } from './reading';
 import { allowModel, selectionButton, selectionResult } from './selection';
 
 async function configure(extension: Extension) {
@@ -231,13 +231,14 @@ test('B09/B12 · renaming a page model and switching selection models leave the 
   const gate = Promise.withResolvers<void>();
   extension.mockModel(customModel.baseUrl, async request => {
     const { model, messages } = await request.json();
-    const { target, paragraphs: [{ id, text }] } = JSON.parse(messages[1].content);
+    const { target, paragraphs } = JSON.parse(messages[1].content);
+    const { id, text } = singleParagraph(paragraphs);
     pages.push([model, request.headers.get('authorization')!, target, text]);
     if (pages.length === 1) await gate.promise;
     return translated([{ id, text: 'Translated: ' + text }]);
   });
   const page = extension.context.pages()[0]!;
-  const panel = await article(extension, page, '<p>Another paragraph.</p>');
+  const panel = await article(extension, page, '<hr><p>Another paragraph.</p>');
   await panel.getByRole('button', { name: 'Translate this page' }).click();
   await expect.poll(() => pages.length).toBe(1);
   await panel.close();

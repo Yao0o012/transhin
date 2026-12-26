@@ -1,6 +1,6 @@
 import { expect, test, type Extension } from './extension';
 import { customModel, openSettings, saveModel } from './models';
-import { completion, mockTranslations } from './reading';
+import { completion, mockTranslations, singleParagraph } from './reading';
 
 async function readyModel(extension: Extension) {
   const settings = await openSettings(extension);
@@ -153,7 +153,7 @@ test.describe('Page command after upgrade', () => {
     await extension.restart();
     const sent: string[][] = [];
     mockTranslations(extension, async ({ target, paragraphs }, request) => {
-      sent.push([request.url, (await request.json()).model, target, paragraphs[0]!.text]);
+      sent.push([request.url, (await request.json()).model, target, singleParagraph(paragraphs).text]);
       return paragraphs.map(({ id }) => ({ id, text: 'Halló.' }));
     });
     await freshArticle(extension);

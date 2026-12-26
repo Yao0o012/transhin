@@ -1,5 +1,5 @@
 import { expect, test } from './extension';
-import { mockTranslations, openArticle } from './reading';
+import { mockTranslations, openArticle, singleParagraph } from './reading';
 
 test('B15/B19 · new discussion text respects language and privacy filters, including inline controls', async ({ extension }) => {
   const article = await openArticle(extension, '<main></main>');
@@ -170,7 +170,7 @@ test('B19 · invalid replies stay with their new comment and only the selected c
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
   mockTranslations(extension, async ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     const retry = sent.includes(text);
     sent.push(text);
     if (text === 'Wrong ID.') return [{ id: 'other', text: '错位。' }];
@@ -188,8 +188,9 @@ test('B19 · invalid replies stay with their new comment and only the selected c
   await expect(popup.getByText('Waiting for new text')).toBeVisible();
   await popup.close();
   await article.getByRole('main').evaluate(main => main.insertAdjacentHTML('beforeend', `
-    <p>Wrong ID.</p><p>Missing.</p><p>Duplicate.</p><p>Run <code>build --test</code>.</p>
-    <p>Continue.</p><p>Last.</p>`));
+    <article><p>Wrong ID.</p></article><article><p>Missing.</p></article>
+    <article><p>Duplicate.</p></article><article><p>Run <code>build --test</code>.</p></article>
+    <article><p>Continue.</p></article><article><p>Last.</p></article>`));
   const comments = article.locator('p');
   await expect(comments.nth(4)).toHaveText('Continue.<em>继续。</em>');
   await expect(comments.nth(5)).toHaveText('Last.');

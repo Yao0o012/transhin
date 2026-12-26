@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
 import { customModel, notes, openSettings, saveModel } from './models';
-import { mockTranslations, openArticle, translated } from './reading';
+import { mockTranslations, openArticle, translated, singleParagraph } from './reading';
 
 async function addModel(extension: Extension, page: Page) {
   const settings = await openSettings(extension, page);
@@ -61,7 +61,7 @@ test('A01/A02 · each document remembers its choices without changing defaults o
 });
 
 test('A10/A12 · a new model and language replace the old task only after explicit retranslation', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>First paragraph.</p><p>Conclusion.</p>');
+  const article = await openArticle(extension, '<p>First paragraph.</p><hr><p>Conclusion.</p>');
   const settings = await addModel(extension, article);
   await settings.close();
   const requests: string[][] = [];
@@ -71,7 +71,7 @@ test('A10/A12 · a new model and language replace the old task only after explic
     extension.mockModel(url, async request => {
       const { model, messages } = await request.json();
       const { target, paragraphs } = JSON.parse(messages[1].content);
-      const [{ id, text }] = paragraphs;
+      const { id, text } = singleParagraph(paragraphs);
       requests.push([request.url, model, target, text]);
       if (target === 'Simplified Chinese' && text === 'Conclusion.') {
         request.signal.addEventListener('abort', () => aborted.resolve());
@@ -156,7 +156,7 @@ test('A12 · a page can still be restored after its only model is deleted', asyn
 });
 
 test('A10 · a key change stops the old task before another account can be charged', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>First.</p><p>Second.</p>');
+  const article = await openArticle(extension, '<p>First.</p><hr><p>Second.</p>');
   const keys: (string | null)[] = [];
   const gate = Promise.withResolvers<void>();
   mockTranslations(extension, async ({ paragraphs }, request) => {
