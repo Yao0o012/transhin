@@ -1,10 +1,19 @@
-import type { InterfaceLanguage } from './translation/protocol';
+import type { InterfaceLanguage, PageChoice } from './translation/protocol';
 
 export type Preferences = {
   target: string;
+  selectionProfileId: string;
   theme: 'light' | 'dark' | 'system';
   interfaceLanguage: InterfaceLanguage | 'browser';
 };
+
+// Resolve the ID before looking up the account. A missing explicit choice stays missing.
+export function selectionChoice(preferences: Preferences, defaultId?: string, page: PageChoice = {}) {
+  return {
+    id: preferences.selectionProfileId === '' ? page.profileId ?? defaultId : preferences.selectionProfileId,
+    target: page.target ?? preferences.target,
+  };
+}
 
 export function resolvePreferences(preferences: Preferences) {
   const { interfaceLanguage } = preferences;
@@ -20,9 +29,9 @@ export const migrationNotice = 'Open the Transhin panel or Settings to load your
 // Background commands must wait for that first read before choosing a target.
 export async function loadPreferences() {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-  const { target, theme, interfaceLanguage } = await chrome.storage.local.get<Partial<Preferences>>(
-    ['target', 'theme', 'interfaceLanguage'],
+  const { target, theme, interfaceLanguage, selectionProfileId = '' } = await chrome.storage.local.get<Partial<Preferences>>(
+    ['target', 'theme', 'interfaceLanguage', 'selectionProfileId'],
   );
   if (!target || !theme || !interfaceLanguage) return;
-  return resolvePreferences({ target, theme, interfaceLanguage });
+  return resolvePreferences({ target, theme, interfaceLanguage, selectionProfileId });
 }

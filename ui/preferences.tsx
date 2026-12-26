@@ -10,6 +10,7 @@ function openPreferences(onInitialLoad: () => void) {
     const language = localStorage.getItem('interfaceLanguage');
     const theme = localStorage.getItem('theme');
     const legacy: Preferences = {
+      selectionProfileId: '',
       target: localStorage.getItem('target')?.trim() || targets[0].name,
       theme: theme === 'light' || theme === 'dark' ? theme : 'system',
       interfaceLanguage: language === 'en' || language === 'zh-CN' ? language : 'browser',
@@ -34,7 +35,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const refresh = () => openPreferences(() => setInitialLoad(true)).then(setPreferences, () => setFailed(true));
     const changed = (changes: Record<string, chrome.storage.StorageChange>) => {
-      if (changes.target || changes.theme || changes.interfaceLanguage) void refresh();
+      if (changes.target || changes.theme || changes.interfaceLanguage || changes.selectionProfileId) void refresh();
     };
     chrome.storage.local.onChanged.addListener(changed);
     window.addEventListener('languagechange', refresh);

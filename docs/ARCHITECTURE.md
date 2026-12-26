@@ -48,6 +48,7 @@ flowchart LR
 | --- | --- | --- |
 | `chrome.storage.local` 的 `models` | 持久模型目录，含配置 ID、名称、供应商、基础地址、密钥、模型 ID、修订号与可选默认 ID | 读取前设为 `TRUSTED_CONTEXTS`。用名为 `catalog` 的 Web Lock 串行保存、删除、设默认。读回目录剔除密钥，只给出 `hasKey`。 |
 | `chrome.storage.local` 的 `interfaceLanguage`、`theme`、`target`（v0.2.0） | 偏好跨重启保留。首版在扩展页面 `localStorage` 保存这三项 | [面板或设置页](../ui/preferences.tsx)首次读取时通过 `preferences` Web Lock 串行迁移，后续只写改动的字段。页面监听存储和浏览器语言变化。后台通过 [loadPreferences](../preferences.ts) 读取同一份偏好，未确认旧值时应提示先打开扩展页。 |
+| `chrome.storage.local` 的 `selectionProfileId`（v0.2.0） | 「高级设置 → 划词模型」指定的配置标识。空字符串或升级前尚无此项时与整页共用 | [面板与设置](../ui/SelectionSummary.tsx)和[后台](../selection/settings.ts)共用[选择规则](../preferences.ts)。先确定配置标识，再查找账户。显式引用已删除的配置时保留失效状态，等用户重选。 |
 | `chrome.storage.session` | [调用限制](../models/availability.ts)按 `restriction:<id>:<revision>` 保存，跨同一会话内的标签页共享 | 硬停止和限流截止时间可同时存在。对应锁保护限制合并。 |
 | 当前文档内存及网页 | 页面临时配置、任务、原文引用、占位内容、失败提示与译文 | 恢复时清除任务生成物。当前文档的临时选择仍可用。新文档重新初始化，首版没有译文历史或 IndexedDB 缓存。 |
 

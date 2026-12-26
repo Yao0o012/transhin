@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { Brand } from '../../ui/Brand';
 import { TargetLanguage } from '../../ui/TargetLanguage';
 import { Models } from '../../ui/Models';
+import { useModels } from '../../ui/useModels';
+import { SelectionSummary } from '../../ui/SelectionSummary';
 import { PreferencesProvider, usePreferences } from '../../ui/preferences';
 import '../../ui/styles.css';
 
@@ -117,6 +119,29 @@ function Preferences() {
   );
 }
 
+function Advanced() {
+  const { t, selectionProfileId, setPreference } = usePreferences();
+  const { catalog, error } = useModels({ live: true });
+  if (error) return <p role="alert">{t('Unable to load models. Reopen settings.', '模型加载失败，请重新打开设置。')}</p>;
+  if (!catalog) return null;
+  const missing = selectionProfileId !== '' && !catalog.profiles.some(item => item.id === selectionProfileId);
+  return (
+    <section className="panel p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <label htmlFor="selection-model" className="font-semibold">{t('Selection model', '划词模型')}</label>
+        <select id="selection-model" value={selectionProfileId}
+          className="min-h-10 w-64 max-w-full rounded-xl border border-line bg-surface px-3"
+          onChange={event => setPreference('selectionProfileId', event.target.value)}>
+          <option value="">{t('Share with page translation', '与整页共用')}</option>
+          {missing && <option value={selectionProfileId} disabled>{t('Unavailable model', '模型已失效')}</option>}
+          {catalog.profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </div>
+      <SelectionSummary catalog={catalog} />
+    </section>
+  );
+}
+
 function Settings() {
   const { t } = usePreferences();
   const title = t('Settings', '设置');
@@ -126,6 +151,7 @@ function Settings() {
   const sections = [
     { id: 'models', title: t('Models', '模型'), icon: 'm12 3 10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5' },
     { id: 'preferences', title: t('Preferences', '偏好设置'), icon: 'M3 7h4m6 0h8M3 17h8m6 0h4M7 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0m4 10a3 3 0 1 0 6 0 3 3 0 1 0-6 0' },
+    { id: 'advanced', title: t('Advanced', '高级设置'), icon: 'M5 4v16m14-16v16M12 4v16M2 9h6m1 6h6m1-8h6' },
     { id: 'privacy', title: t('Privacy', '隐私'), icon: 'm12 3 8 3v5q0 6-8 10-8-4-8-10V6z M9 12l2 2 4-5' },
   ];
   const [hash, setHash] = useState(location.hash);
@@ -158,6 +184,7 @@ function Settings() {
         <h1 className="mb-7 text-2xl font-bold tracking-tight">{current.title}</h1>
         {current.id === 'models' && <Models />}
         {current.id === 'preferences' && <Preferences />}
+        {current.id === 'advanced' && <Advanced />}
         {current.id === 'privacy' && <Privacy />}
       </main>
     </div>
