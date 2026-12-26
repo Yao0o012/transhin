@@ -1,7 +1,7 @@
 import { expect, test } from './extension';
 import { mockTranslations, openArticle, singleParagraph } from './reading';
 
-test('B13 · translate the current screen, two screens ahead, then all remaining text without scrolling', async ({ extension }) => {
+test('B13/C18 · group within the current screen, two screens ahead, then the remaining text without scrolling', async ({ extension }) => {
   const article = await openArticle(extension, `
     <style>
       body { margin: 0; height: 700vh }
@@ -31,11 +31,111 @@ test('B13 · translate the current screen, two screens ahead, then all remaining
     'One and a half ahead.译 One and a half ahead.', 'Further down.译 Further down.',
   ]);
   expect(requests).toEqual([
-    ['Reading now.'], ['Half a screen ahead.'], ['One and a half ahead.'], ['Just above.'], ['Further down.'],
+    ['Reading now.'], ['Half a screen ahead.', 'One and a half ahead.'], ['Just above.'], ['Further down.'],
   ]);
+  await expect(popup.getByText('5 completed')).toBeVisible();
   expect(await article.evaluate(() => scrollY)).toBe(position);
   await popup.getByRole('button', { name: 'Restore original' }).click();
   await expect.poll(() => article.locator('body').innerHTML()).toBe(original);
+});
+
+test('C17/C18 · offscreen grouping stops at the next ranked passage and at hidden inline controls', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <style>body { margin: 0 } p, aside { position: absolute; margin: 0 }</style>
+    <article>
+      <p style="top:310vh">First.</p>
+      <p style="top:330vh">Second.</p>
+      <p style="top:350vh"><span>Third.<button hidden>PRIVATE</button></span></p>
+      <p style="top:340vh">Fourth.</p>
+      <p style="top:380vh">Fifth.</p>
+      <p style="top:360vh">Sixth.</p>
+      <p style="top:370vh">Seventh.</p>
+      <p style="top:390vh">Eighth.</p>
+      <p style="top:400vh"><span><em hidden>PRIVATE</em>Ninth.</span></p>
+    </article>
+    <aside style="top:320vh">Separate note.</aside>`);
+  const requests: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    requests.push(paragraphs.map(p => p.text));
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(popup.getByText('10 completed')).toBeVisible();
+  // The note outranks Second, and Fourth outranks Third. Start the three-item
+  // group at Sixth, extend at both ends and restore document order.
+  expect(requests).toEqual([
+    ['First.'], ['Separate note.'], ['Second.'], ['Fourth.'], ['Third.'], ['Fifth.', 'Sixth.', 'Seventh.'],
+    ['Eighth.'], ['Ninth.'],
+  ]);
+  await expect(article.locator('p, aside')).toHaveText([
+    'First.译 First.', 'Second.译 Second.', 'Third.PRIVATE译 Third.', 'Fourth.译 Fourth.',
+    'Fifth.译 Fifth.', 'Sixth.译 Sixth.', 'Seventh.译 Seventh.', 'Eighth.译 Eighth.', 'PRIVATENinth.译 Ninth.',
+    'Separate note.译 Separate note.',
+  ]);
+  expect(await article.evaluate(() => scrollY)).toBe(0);
+});
+
+test('C18 · after an anchor jump, reverse scroll and resize, prefetch upwards in document order', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <style>
+      body { height: 6000px; margin: 0; overflow-anchor: none }
+      article { position: absolute; top: 1000px }
+      p { margin: 0; line-height: 20px }
+    </style>
+    <article>
+      <p>Start here.</p><p>Continue here.</p>
+      <p style="margin-top:1000px">Furthest above.</p>
+      <p style="margin-top:440px">Closer above.</p>
+      <p style="margin-top:300px">Just above.</p>
+      <p style="margin-top:240px">Read here.</p>
+      <p style="margin-top:340px">Visible after resize.</p>
+      <p style="margin-top:110px">Moved below.</p>
+    </article>
+    <div id="end" style="position:absolute;top:4600px"></div>`);
+  await article.setViewportSize({ width: 900, height: 400 });
+  await article.evaluate(() => window.scrollTo(0, 1000));
+  const requests: string[][] = [];
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  mockTranslations(extension, async ({ paragraphs }) => {
+    requests.push(paragraphs.map(p => p.text));
+    if (requests.length === 1) await first.promise;
+    if (requests.length === 2) await second.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const start = ['Start here.', 'Continue here.'];
+  await expect.poll(() => requests).toEqual([start]);
+  await popup.close();
+  await article.evaluate(() => { location.hash = 'end'; });
+  await expect.poll(() => article.evaluate(() => scrollY)).toBe(4600);
+  await article.evaluate(() => new Promise<void>(resolve => {
+    window.addEventListener('scroll', () => resolve(), { once: true });
+    window.scrollTo(0, 3000);
+  }));
+  const paragraphs = article.locator('p');
+  await expect(paragraphs.nth(6)).not.toBeInViewport();
+  await article.setViewportSize({ width: 900, height: 600 });
+  await expect(paragraphs.last()).toBeInViewport();
+  expect(requests).toEqual([start]);
+  first.resolve();
+  const visible = ['Read here.', 'Visible after resize.'];
+  await expect.poll(() => requests).toEqual([start, visible]);
+  await expect(paragraphs.last()).not.toBeInViewport();
+  await expect(article.getByText(/^译 /)).toHaveCount(2);
+  second.resolve();
+  await expect(article.getByText(/^译 /)).toHaveCount(8);
+  const above = ['Furthest above.', 'Closer above.', 'Just above.'];
+  expect(requests).toEqual([start, visible, above, ['Moved below.']]);
+  await expect(paragraphs).toHaveText([...start, ...above, ...visible, 'Moved below.'].map(text => text + '译 ' + text));
+  expect(await article.evaluate(() => scrollY)).toBe(3000);
+  const reopened = await extension.openPopup(article);
+  await expect(reopened.getByText('8 / 8')).toBeVisible();
+  await expect(reopened.getByText('8 completed')).toBeVisible();
 });
 
 test('B14 · jump, scroll back and resize during a request, then prefetch upwards from the new screen', async ({ extension }) => {

@@ -1,6 +1,53 @@
 import { expect, test } from './extension';
 import { mockTranslations, openArticle } from './reading';
 
+test('C19 · a streaming middle paragraph neither blocks nor joins its stable neighbours', async ({ extension }) => {
+  const article = await openArticle(extension, '<main></main>');
+  const clock = await extension.context.newCDPSession(article);
+  let elapsed = 0;
+  async function advance(budget: number) {
+    const expired = new Promise<void>(resolve => {
+      clock.once('Emulation.virtualTimeBudgetExpired', () => resolve());
+    });
+    elapsed += budget;
+    await clock.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget });
+    await expired;
+  }
+  const requests: { at: number; texts: string[] }[] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    requests.push({ at: elapsed, texts: paragraphs.map(p => p.text) });
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(popup.getByText('Waiting for new text')).toBeVisible();
+  expect(requests).toEqual([]);
+  await clock.send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
+  await article.getByRole('main').evaluate(main => {
+    main.innerHTML = '<p>First.</p><p>Draft.</p><p>Last.</p>';
+  });
+  const paragraphs = article.locator('p');
+  const middle = paragraphs.nth(1);
+  for (let i = 1; i <= 6; i++) {
+    await advance(200);
+    await middle.evaluate((p, i) => { p.textContent = 'Draft ' + i + '.'; }, i);
+    if (i < 5) expect(requests).toEqual([]);
+    if (i === 5) await expect(popup.getByText('2 completed')).toBeVisible();
+  }
+  const settled = [{ at: 1000, texts: ['First.'] }, { at: 1000, texts: ['Last.'] }];
+  await advance(999);
+  await expect(popup.getByText('Waiting for text to settle')).toBeVisible();
+  await expect(popup.getByText('2 / 2')).toBeVisible();
+  await expect(paragraphs).toHaveText(['First.译 First.', 'Draft 6.', 'Last.译 Last.']);
+  expect(requests).toEqual(settled);
+  await advance(1);
+  await expect(popup.getByText('3 completed')).toBeVisible();
+  await expect(popup.getByText('Waiting for new text')).toBeVisible();
+  await expect(paragraphs).toHaveText(['First.译 First.', 'Draft 6.译 Draft 6.', 'Last.译 Last.']);
+  expect(requests).toEqual([...settled, { at: 2200, texts: ['Draft 6.'] }]);
+});
+
 test('B15 · an empty discussion keeps translating new comments after the panel closes', async ({ extension }) => {
   const article = await openArticle(extension, '<main></main>');
   const sent: string[] = [];
