@@ -46,7 +46,8 @@ export async function shortcut(profile: string, key: string) {
   if (!/^[A-Z1-9]$/.test(key)) throw new Error('Expected an uppercase letter or digit');
   await withBrowserUI(profile, async send => {
     const { root } = await send('DOM.getDocument');
-    const window = descendants(root).find(node => node.nodeName === 'Widget'
+    // Headless Chromium can report both the original and a newly opened Incognito window as active.
+    const window = descendants(root).findLast(node => node.nodeName === 'Widget'
       && node.attributes?.includes('BrowserWidget') && node.attributes.includes('true'));
     if (!window) throw new Error('No active Chromium browser window');
     const keyCode = key.charCodeAt(0);
