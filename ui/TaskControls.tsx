@@ -39,7 +39,7 @@ export function TaskControls({ page: { tabId, documentId }, articleId, onArticle
       <button className="flex-1 rounded-xl border border-line font-semibold hover:bg-tint"
         disabled={pending} onClick={() => send('cancel')}>{t('Cancel', '取消')}</button>
     </div>}
-    {progress && progress.phase !== 'finished' && <p className="text-xs leading-relaxed text-muted">
+    {progress && <p className="text-xs leading-relaxed text-muted">
       {t('Requests already sent may still incur charges.', '已发出的请求仍可能产生费用。')}
     </p>}
     <button className="w-full rounded-xl border border-line p-2 font-medium hover:bg-tint"
@@ -47,12 +47,14 @@ export function TaskControls({ page: { tabId, documentId }, articleId, onArticle
   </section>;
 }
 
-function Progress({ phase, waiting, issue, total, completed, failed, skipped, pending }: TaskProgress) {
+function Progress({ phase, waiting, stabilizing, issue, total, completed, failed, skipped, pending }: TaskProgress) {
   const { t } = usePreferences();
+  const settling = t('Waiting for text to settle', '等待正文稳定');
   const title = {
-    running: waiting ? t('Waiting to retry', '正在等待重试') : t('Translating', '正在翻译'),
+    running: !pending && stabilizing ? settling
+      : !pending ? t('Waiting for new text', '等待新正文')
+      : waiting ? t('Waiting to retry', '正在等待重试') : t('Translating', '正在翻译'),
     paused: t('Paused', '已暂停'),
-    finished: t('Finished', '翻译结束'),
     cancelled: issue ? t('Stopped', '已停止') : t('Cancelled', '已取消'),
   };
   const advice = {
@@ -66,6 +68,7 @@ function Progress({ phase, waiting, issue, total, completed, failed, skipped, pe
       <h2>{title[phase]}</h2>
       <span className="text-xs text-muted">{processed} / {total}</span>
     </div>
+    {stabilizing && (pending > 0 || phase === 'paused') && <p className="text-xs text-muted">{settling}</p>}
     {issue && <p role="alert" className="rounded-lg bg-tint px-3 py-2 text-xs leading-relaxed wrap-anywhere">
       <strong>{issue.modelId}</strong> · {advice[issue.code]} {issue.code !== 'changed' && t('Test again in Settings.', '请在设置中重新试译。')}
     </p>}
