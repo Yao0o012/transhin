@@ -7,7 +7,7 @@ import { protectParagraphs } from '../glossary/protect';
 import { send } from './reader';
 import { resolveSelection } from '../selection/settings';
 import { prepareDirect, sameLookup, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
-import { recordFailure, restriction } from '../models/availability';
+import { BlockedRequest, checkAvailability, recordFailure, restriction } from '../models/availability';
 import { validRetryCount } from '../models/failure';
 import { accessFor, sameModel } from '../models/profile';
 import { isStyle, writingInstructions } from './styles';
@@ -192,10 +192,15 @@ async function translate(
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
     }
+    const confirm = async () => {
+      await checkAvailability(profile);
+      await beforeSend();
+    };
     return withUsage(address, sender.tab.incognito, messages, allocation => {
       sentDay = allocation.day;
-      return chat(profile, messages, { signal, beforeSend, ...allocation });
+      return chat(profile, messages, { signal, beforeSend: confirm, ...allocation });
     }).catch(async error => {
+      if (error instanceof BlockedRequest && error.retryAt) return { waitUntil: error.retryAt };
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
     });

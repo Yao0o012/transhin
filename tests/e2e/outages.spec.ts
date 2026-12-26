@@ -42,12 +42,13 @@ test('A11 · timeouts recover and only the paragraph with three failed attempts 
   const { article, popup } = await start(extension, '<p>Beginning.</p><hr><p>Middle.</p><hr><p>End.</p>', ({ id, text }) => {
     sent.push(text);
     if (sent.length === 1) return new Response(null, { status: 408 });
-    if (text === 'Middle.' && sent.length <= 5) return new Response(null, { status: 503 });
+    if (text === 'Middle.' && sent.filter(item => item === text).length <= 3) return new Response(null, { status: 503 });
     return reply(id, text === 'Beginning.' ? '开头。' : text === 'Middle.' ? '中间。' : '结尾。');
   });
   await expect(article.getByText('开头。')).toBeVisible();
   await expect(article.getByText('结尾。')).toBeVisible();
-  expect(sent).toEqual(['Beginning.', 'Beginning.', 'Middle.', 'Middle.', 'Middle.', 'End.']);
+  await expect(popup.getByText('1 failed')).toBeVisible();
+  expect(sent).toEqual(['Beginning.', 'Middle.', 'End.', 'Beginning.', 'Middle.', 'Middle.']);
   await popup.close();
   const retry = article.getByRole('button', { name: 'Retry' });
   await expect(retry).toHaveCount(1);

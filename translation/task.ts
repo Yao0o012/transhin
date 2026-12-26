@@ -14,6 +14,7 @@ import type { InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from '
 
 type Work = {
   retries: number;
+  retryAt?: number;
   retrySlot?: { request: number; offset: number; key: string; index: number };
   cacheSlot?: { key: string; index: number };
   accepted?: boolean;
@@ -52,7 +53,6 @@ export class ReadingTask {
   private inactive = false;
   private scrollY = window.scrollY;
   private direction: 'up' | 'down' = 'down';
-  private nextRequest = 0;
   private requestNumber = 0;
   private running = false;
   private total = 0;
@@ -71,6 +71,7 @@ export class ReadingTask {
   ) {}
 
   get progress(): TaskProgress {
+    const now = Date.now();
     const completed = this.generated.completed;
     const pending = this.total - completed - this.failed - this.skipped;
     return {
@@ -78,7 +79,7 @@ export class ReadingTask {
         : this.paused || this.limit ? 'paused' : 'running',
       limit: this.limit,
       stabilizing: this.stabilizing,
-      waiting: this.nextRequest > Date.now(),
+      waiting: this.queue.some(unit => (this.active.get(unit)?.work.retryAt ?? 0) > now),
       issue: this.issue,
       total: this.total,
       completed,
@@ -164,27 +165,29 @@ export class ReadingTask {
     }, (a, b) => !!(this.queue[a]!.end.compareDocumentPosition(this.queue[b]!.end)
       & Node.DOCUMENT_POSITION_FOLLOWING));
     const others = [...this.flights].filter(flight => flight !== current);
-    if (!others.length) return ranges;
+    const now = Date.now();
     return ranges.map(range => range.filter(index => {
       const work = this.active.get(this.queue[index]!)!.work;
-      return !others.some(flight => flight.claimed.has(work));
+      return (work.retryAt ?? 0) <= now && !others.some(flight => flight.claimed.has(work));
     })).filter(range => range.length);
   }
 
-  private async drain() {
+  // Sleeping work owns neither a flight nor a slot. New text and other
+  // batches can still trigger a drain before this deadline.
+  private async wakeAt(deadline: number) {
     const { signal } = this.controller;
+    this.publish();
+    while (!signal.aborted && deadline > Date.now()) await wait(deadline - Date.now(), signal);
+    if (signal.aborted) return;
+    this.publish();
+    void this.drain();
+  }
+
+  private async drain() {
     if (this.running || !this.canDispatch) return;
     this.running = true;
     try {
       while (this.queue.length && this.canDispatch) {
-        const delay = this.nextRequest - Date.now();
-        if (delay > 0) {
-          this.publish();
-          await wait(delay, signal);
-          if (signal.aborted) return;
-          this.publish();
-          continue;
-        }
         // A settings edit affects the next selection, including in an active task.
         const limits = await chrome.runtime.sendMessage<unknown, DispatchLimits | null>({ type: 'batch.limits' })
           .catch(() => null) ?? { batchParagraphs: 1, batchCodePoints: 1, concurrency: { local: 1, cloud: 1 } };
@@ -340,7 +343,8 @@ export class ReadingTask {
       return;
     }
     if ('waitUntil' in reply) {
-      this.nextRequest = reply.waitUntil;
+      for (const work of flight.claimed) work.retryAt = reply.waitUntil;
+      void this.wakeAt(reply.waitUntil);
       return;
     }
     if ('limit' in reply) {
@@ -355,7 +359,6 @@ export class ReadingTask {
     const affected = new Set([...pending, ...recipients.keys()]);
     const deadline = retryDeadline(reply, retries);
     if (deadline) {
-      this.nextRequest = deadline;
       // A split gets its own next retry group, including its copies.
       if (retries < maxAutomaticRetries) {
         // The request offset preserves adjacency after a split. Reuse
@@ -363,9 +366,11 @@ export class ReadingTask {
         const slots = [...byContext].flatMap(([key, members]) => members.map((_, index) => ({ key, index })));
         for (const work of affected) {
           work.retries = retries + 1;
+          work.retryAt = deadline;
           const offset = pending.indexOf(recipients.get(work) ?? work);
           work.retrySlot = { request: requestNumber, offset, ...slots[offset]! };
         }
+        void this.wakeAt(deadline);
         return;
       }
     }
@@ -588,7 +593,7 @@ export class ReadingTask {
         this.queue.unshift(unit);
         // Join the shared queue as a user action even when this page has
         // filled its prefetch slots. The background still enforces the cap.
-        if (this.canDispatch && this.nextRequest <= Date.now()) void this.startBatch(defaultBatchLimits, [[0]]);
+        if (this.canDispatch) void this.startBatch(defaultBatchLimits, [[0]]);
       }
       this.publish();
       void this.drain();
