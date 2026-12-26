@@ -53,6 +53,15 @@ test('A09 · invisible Unicode formatting alone does not count as a translation'
   expect(alignTranslations(paragraphs, content)).toEqual([{ id: 'second', text: '\u200fשלום' }]);
 });
 
+test('C20 · invisible fillers and braille blanks cannot supply missing prose in a group', () => {
+  const content = JSON.stringify({ translations: [
+    { id: 'third', text: '\u200fשלום' },
+    { id: 'second', text: '\u2800' },
+    { id: 'first', text: '\u115f\u1160\u3164\uffa0' },
+  ] });
+  expect(alignTranslations(paragraphs, content)).toEqual([{ id: 'third', text: '\u200fשלום' }]);
+});
+
 test('A07/A09 · restoring a marker alone cannot count as translating surrounding prose', () => {
   const input = [{ id: 'cmd', text: 'Run [[CODE_0]] now.' }];
   const content = JSON.stringify({ translations: [{ id: 'cmd', text: '[[CODE_0]]。' }] });

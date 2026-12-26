@@ -35,6 +35,7 @@ export class ReadingTask {
   private scrollY = window.scrollY;
   private direction: 'up' | 'down' = 'down';
   private nextRequest = 0;
+  private requestNumber = 0;
   private running = false;
   private total = 0;
   private stabilizing = false;
@@ -154,7 +155,11 @@ export class ReadingTask {
           this.finish(cached);
           continue;
         }
-        const paragraphs = group.map(({ id, text, formats, breaks }) => ({ id, text, formats, breaks }));
+        // A retry can reuse the same reading unit. Never accept its earlier response ID.
+        const requestNumber = ++this.requestNumber;
+        const paragraphs = group.map(({ id, text, formats, breaks }) => ({
+          id: `${id}-${requestNumber}`, text, formats, breaks,
+        }));
         const { retries } = pending[0]!;
         const reply = await request({ ...this.selection, paragraphs }, signal, retries);
         if (signal.aborted) return;
@@ -185,10 +190,11 @@ export class ReadingTask {
         const localIds = 'translations' in reply && reply.localIds;
         const settled: Work[] = [];
         group.forEach((sender, i) => {
-          if (localIds && !localIds.includes(sender.id)) return;
+          const { id } = paragraphs[i]!;
+          if (localIds && !localIds.includes(id)) return;
           const work = pending[i]!;
           settled.push(work);
-          const match = 'translations' in reply && reply.translations.find(item => item.id === sender.id);
+          const match = 'translations' in reply && reply.translations.find(item => item.id === id);
           const restored = match ? restoreCode(match.text, sender.code) : undefined;
           if (match && restored !== undefined) {
             if (localIds && restored === restoreCode(sender.text, sender.code)) work.filtered = true;
