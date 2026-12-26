@@ -50,6 +50,7 @@ export class ReadingTask {
   private stabilizing = false;
   private skipped = 0;
   private paused = false;
+  private limit?: TaskProgress['limit'];
   private activation = 0;
   private failed = 0;
   private issue?: TaskProgress['issue'];
@@ -65,7 +66,8 @@ export class ReadingTask {
     const pending = this.total - completed - this.failed - this.skipped;
     return {
       phase: this.controller.signal.aborted ? 'cancelled'
-        : this.paused ? 'paused' : 'running',
+        : this.paused || this.limit ? 'paused' : 'running',
+      limit: this.limit,
       stabilizing: this.stabilizing,
       waiting: this.nextRequest > Date.now(),
       issue: this.issue,
@@ -119,7 +121,10 @@ export class ReadingTask {
 
   setPaused(paused: boolean) {
     // CSS rules may change without notifying the mutation observer.
-    if (!paused) this.rescan?.();
+    if (!paused) {
+      this.rescan?.();
+      this.limit = undefined;
+    }
     this.paused = paused;
     this.publish();
     if (!paused) void this.drain();
@@ -132,7 +137,7 @@ export class ReadingTask {
   }
 
   private get canDispatch() {
-    return !this.controller.signal.aborted && !this.paused && !document.hidden;
+    return !this.controller.signal.aborted && !this.paused && !this.limit && !document.hidden;
   }
 
   private priorityOrder() {
@@ -241,8 +246,8 @@ export class ReadingTask {
         // A retry can reuse the same reading unit. Never accept its earlier response ID.
         const requestNumber = ++this.requestNumber;
         const paragraphs = groups.flatMap((items, index) => items.map(({ text, formats, breaks }) => ({
-          // Keep the document and its reading positions local, including on HTTP pages.
-          id: crypto.getRandomValues(new Uint32Array(3)).join('-'),
+          // Fixed width keeps the estimate stable on resume. getRandomValues also works on HTTP.
+          id: Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16).padStart(8, '0')).join(''),
           text, formats, breaks, group: groups.length > 1 ? index + 1 : undefined,
         })));
         const { retries } = pending[0]!;
@@ -270,6 +275,15 @@ export class ReadingTask {
         if ('waitUntil' in reply) {
           this.nextRequest = reply.waitUntil;
           continue;
+        }
+        if ('limit' in reply) {
+          if (!verify()) {
+            this.rescan?.();
+            continue;
+          }
+          this.limit = reply.limit;
+          this.publish();
+          return;
         }
         const affected = new Set([...pending, ...recipients.keys()]);
         const deadline = retryDeadline(reply, retries);

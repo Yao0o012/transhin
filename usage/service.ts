@@ -1,7 +1,7 @@
 import { extensionPage } from '../extension-page';
 import type { DocumentAddress } from '../translation/protocol';
 import { send } from '../translation/reader';
-import { loadTokenLimits, type ScopeUsage, type TokenLimits } from './limits';
+import { checkTokenLimits, loadTokenLimits, type ScopeUsage, type TokenLimits } from './limits';
 import { estimateTokens, type Tokens } from './tokens';
 
 type Article = DocumentAddress & { articleId: number };
@@ -76,6 +76,9 @@ export async function reservePageUsage(
   const { input, output } = estimateTokens(messages);
   return navigator.locks.request('usage', async () => {
     const pending = await reservations();
+    const { limits, today, page } = await snapshot(incognito, pending, article);
+    const limit = checkTokenLimits(limits, { page: page!, today }, input + output);
+    if (limit) return { limit };
     const entry = { id: crypto.randomUUID(), day: day(), page: key(article), incognito, amount: input + output };
     await chrome.storage.session.set({
       usageReservations: [...pending, entry],

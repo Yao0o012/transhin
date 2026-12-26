@@ -1,3 +1,4 @@
+import type { LimitBlock } from '../usage/limits';
 import { promptRef, samePrompt, type PromptChoices, type PromptRef } from '../prompts/catalog';
 import type { InlineFormat } from './formats';
 import type { TranslationStyle } from './styles';
@@ -28,6 +29,7 @@ export type DispatchCheck = { verify: true } | { waiting: boolean };
 export type Receipt = { accepted: string[] };
 export type TranslationReply =
   | { withdrawn: true }
+  | { limit: LimitBlock }
   | { translations: Paragraph[]; localIds?: string[] }
   | { result: string }
   | { error: QueryError | 'changed' | 'rules'; retryAt?: number }
@@ -71,6 +73,7 @@ export function progressChannel(articleId: number) {
 export type TaskAction = 'pause' | 'resume' | 'cancel';
 export type TaskProgress = {
   phase: 'running' | 'paused' | 'cancelled';
+  limit?: LimitBlock;
   waiting: boolean;
   stabilizing: boolean;
   issue?: { code: 'auth' | 'quota' | 'permission' | 'changed' | 'rules'; model: ModelRef };

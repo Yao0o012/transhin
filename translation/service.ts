@@ -183,6 +183,7 @@ async function translate(
     }
     const report = 'operation' in input ? undefined
       : await reservePageUsage({ tabId, documentId: sender.documentId }, sender.tab.incognito, messages);
+    if (report && 'limit' in report) return report;
     return chat(profile, messages, { signal, beforeSend, report }).finally(() => report?.()).catch(async error => {
       await recordFailure(profile, error, { retries, pageTab });
       throw error;

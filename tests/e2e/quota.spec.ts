@@ -110,3 +110,82 @@ test('D03 · only positive safe integers can change the effective token limits',
   }
   expect(extension.requests).toEqual([]);
 });
+
+test('D36 · an unaffordable group stays pending with both limits identified and no partial reservation', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Keep this.</p><p>And this.</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Usage and performance' }).click();
+  await saveLimits(settings, 1, 2);
+  await settings.close();
+  const sent: string[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    sent.push(...(await translationRequest(request)).paragraphs.map(p => p.text));
+    return Response.json({ usage: { total_tokens: 9 } });
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  const reason = panel.getByRole('alert');
+  await expect(reason).toContainText('Page and daily limits');
+  await expect(reason).toContainText(/Next request needs \d+ tokens/);
+  await expect(panel.getByText('2 pending')).toBeVisible();
+  await expect(panel.getByText('0 failed')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Resume' })).toBeEnabled();
+  for (const [i, scope] of scopes(panel).entries()) {
+    await expect(scope).toContainText('0 tokens');
+    await expect(scope).toContainText('Reserved 0');
+    await expect(scope).toContainText('Available ' + [1, 2][i]);
+  }
+  const [adjust] = await Promise.all([
+    extension.context.waitForEvent('page'),
+    panel.getByRole('link', { name: 'Adjust token limits' }).click(),
+  ]);
+  await expect(adjust.getByLabel('Tokens per page')).toHaveValue('1');
+  expect(sent).toEqual([]);
+});
+
+test('D33 · resume rechecks each one-token shortfall and sends an unchanged group once at an exact fit', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Try an exact fit.</p><p>Keep the group together.</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Usage and performance' }).click();
+  await saveLimits(settings, 1, 10000);
+  const received: number[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { paragraphs } = await translationRequest(request);
+    expect(paragraphs.map(item => item.text)).toEqual(['Try an exact fit.', 'Keep the group together.']);
+    received.push(2 * Math.ceil(Buffer.byteLength(JSON.stringify((await request.json()).messages)) / 3));
+    const content = JSON.stringify({ translations: paragraphs.map(({ id }) => ({ id, text: '译文。' })) });
+    return Response.json({ usage: { total_tokens: 50 }, choices: [{ message: { content } }] });
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const reason = panel.getByRole('alert');
+  await expect(reason).toContainText('Page limit');
+  const needed = Number((await reason.innerText()).match(/needs (\d+) tokens/)?.[1]);
+  expect(needed).toBeGreaterThan(1);
+  await panel.close();
+
+  for (const [page, daily, expected] of [
+    [needed, needed - 1, 'Daily limit'],
+    [needed - 1, needed, 'Page limit'],
+    [needed, needed, ''],
+  ] as const) {
+    await saveLimits(settings, page, daily);
+    const next = await extension.openPopup(article);
+    await expect(next.getByText('2 pending')).toBeVisible();
+    await next.getByRole('button', { name: 'Resume' }).click();
+    if (expected) {
+      await expect(next.getByRole('alert')).toContainText(expected);
+      await expect(next.getByRole('alert')).toContainText('needs ' + needed + ' tokens');
+      for (const scope of scopes(next)) await expect(scope).toContainText('Reserved 0');
+      expect(received).toEqual([]);
+    } else {
+      await expect(next.getByText('2 completed')).toBeVisible();
+      await expect(next.getByRole('alert')).toHaveCount(0);
+      expect(received).toEqual([needed]);
+    }
+    await next.close();
+  }
+});
