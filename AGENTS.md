@@ -9,18 +9,20 @@ Transhin（Translate EveryThing）是桌面 Chrome 双语阅读扩展。用户�
 3. 从 GitHub 获取当前任务正文、评论与依赖。离线时使用仓库快照，注明实时状态未经核对。先辨明目标版本、已实现行为、范围外事项与尚需决定的内容，再开始具体工作。
 4. 根据任务阅读[系统架构](docs/ARCHITECTURE.md)、[翻译引擎](docs/architecture/translation-engine.md)和[权限与数据](docs/PRIVACY.md)。从[工作流](docs/agents/workflow.md)选择适用步骤。仅需修复或维护文档时不必重新进行完整产品访谈。
 
-在仓库根目录可用下列只读命令核对项目与任务。最后一行以首版为例，处理新任务时换成对应编号。
+在仓库根目录可用下列只读命令核对项目与任务。最后一行以 v0.3.0 为例，处理新任务时换成对应编号。
 
 ```sh
 gh repo view --json nameWithOwner,defaultBranchRef
 gh issue list --state open
-gh issue view 1 --json number,title,body,labels,comments,state,blockedBy,subIssues
+gh issue view 34 --json number,title,body,labels,comments,state,blockedBy,subIssues
 ```
 
 ## 版本基线与下一阶段
 
 - v0.1.0 的 [#1 规格](docs/specs/v0.1.0.md)及 [14 个子任务](docs/specs/v0.1.0-tickets.md)已完成，验收基线为 `b76a6ba`。首版为本地加载版。阅读[审查修复](docs/reviews/v0.1.0.md)与[验收结果](docs/acceptance-v0.1.0.md)时注意区分早期候选版和修复版。真实模型联调未执行。
-- v0.2.0 本地加载版覆盖划词、快捷键、动态正文和可视区域调度。接手时对照 [#16 规格](docs/specs/v0.2.0.md)、[17 个子任务](docs/specs/v0.2.0-tickets.md)、[实测环境与缺口](docs/acceptance-v0.2.0.md)和[阶段衔接](docs/ROADMAP.md)。合入、发布及任务关闭状态分别核对。后续路线图不等同于已批准的实施任务。
+- v0.2.0 本地加载版覆盖划词、快捷键、动态正文和可视区域调度。`517b651` 是 v0.3.0 的审查基线。对照 [#16 规格](docs/specs/v0.2.0.md)、[17 个子任务](docs/specs/v0.2.0-tickets.md)、[实测环境与缺口](docs/acceptance-v0.2.0.md)和[阶段衔接](docs/ROADMAP.md)核对旧版行为。
+- v0.3.0 本地加载版支持相邻段落上下文、翻译风格与自定义提示词、用户术语表和译文富文本还原。见 [#34 规格](docs/specs/v0.3.0.md)和 [23 个子任务](docs/specs/v0.3.0-tickets.md)。[审查与修复](docs/reviews/v0.3.0.md)区分受审提交 `6585ac0`、首轮修复 `679b8fa` 和补修 `992cc29`。查阅[候选包 `86c9ce1`](docs/acceptance-v0.3.0.md#候选包与复测命令)与[两轮修复包](docs/acceptance-v0.3.0.md#审查修复后复测)的实测结果及未验证项。
+- 分别核对集成、合入 `main`、任务关闭和正式发布的状态。v0.4.0 成本与性能仍属规划，开始实施前先核对相应规格和授权。
 - 不依赖已有聊天、未跟踪的 `.output/` 或某台电脑的 Skill 目录。开发环境和命令见[开发指南](docs/DEVELOPMENT.md)，按行为选测试见[测试指南](docs/TESTING.md)。
 
 ## 开发与交付
