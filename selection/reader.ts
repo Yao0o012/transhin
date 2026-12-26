@@ -123,7 +123,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     // mutations. Recheck only the active lookup, never the rest of the page.
     visibilityTimer ??= window.setInterval(checkSource, 350);
     // A sibling outside the range can change a word's meaning.
-    const context = source.context && source.word && wordBlock(source.word.node);
+    const context = source.word && wordBlock(source.word.node);
     const root = context ?? source.range.commonAncestorContainer;
     guard.observe(root, { attributes: true, childList: true, characterData: true, subtree: true });
     for (let parent = root.parentElement; parent; parent = parent.parentElement) {
@@ -164,8 +164,11 @@ export function createSelectionReader(choice: () => PageChoice) {
     const id = crypto.getRandomValues(new Uint32Array(3)).join('-');
     const input: SelectionRequest = {
       ...selection,
-      operation: source.word
-        ? { id, mode: 'word', text: source.text, language: resolved.language, ...source.context }
+      operation: source.lookup
+        ? {
+          id, mode: 'word', text: source.text, language: resolved.language,
+          wholeWord: source.lookup.wholeWord, ...source.lookup.context,
+        }
         : { id, mode: 'translation', text: source.text },
     };
     let reply = await request(input, signal);

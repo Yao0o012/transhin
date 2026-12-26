@@ -1,4 +1,5 @@
 import { promptBody } from '../prompts/service';
+import { normalizeTerm } from '../glossary/entry';
 import { loadGlossary } from '../glossary/service';
 import { protectTerms } from '../glossary/protect';
 import { selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
@@ -37,15 +38,20 @@ type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: numb
 // Select the outbound format, response validation and error origin together.
 // JSON escapes may hide a credential from the transport's raw text check.
 async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: string, prompt?: string) {
-  if ('operation' in input) return {
-    messages: selectionMessages(input),
-    pageTab: undefined,
-    parse(value: string): TranslationReply {
-      const result = selectionResult(input.operation, value, apiKey);
-      return result ? { result } : { error: 'invalid' };
-    },
-  };
   const terms = (await loadGlossary()).filter(entry => entry.target === null || entry.target === input.target);
+  if ('operation' in input) {
+    const { operation } = input;
+    const word = operation.mode === 'word' && operation.wholeWord && normalizeTerm(operation.text);
+    const term = word && terms.find(entry => entry.source === word);
+    return {
+      messages: selectionMessages(input),
+      pageTab: undefined,
+      parse(value: string): TranslationReply {
+        const result = selectionResult(operation, value, apiKey, term ? term.translation ?? operation.text : undefined);
+        return result ? { result } : { error: 'invalid' };
+      },
+    };
+  }
   const protectedText = new Map(input.paragraphs.map(({ id, text, breaks }) => [id, protectTerms(text, terms, breaks)]));
   const paragraphs = input.paragraphs.map(({ id, text, formats }) => {
     const protectedSource = protectedText.get(id)!.text;

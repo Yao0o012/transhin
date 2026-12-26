@@ -68,6 +68,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | B12、B24 | 划词超时与重试、两个标签页和试译共享限流、账户停止、试译恢复与独立配置。检查实际请求时间、浮窗、面板计数及已完成译文 | [selection-outages](../tests/e2e/selection-outages.spec.ts)、[可控时钟](../tests/e2e/selection-clock.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | B01、B04、B05、B07、B10、B12、B25 | 面板启用划词，完整范围校验、子帧焦点、空行和行内命令保护、授权提示、危险输出、重译期间划词独立与在途失效 | [selection-button](../tests/e2e/selection-button.spec.ts) |
 | B02、B05、B07、B08、B10、B11 | 新文档通过原生快捷键划词，在途重复触发、选区不安全、升级迁移、改键和解绑 | [selection-command](../tests/e2e/selection-command.spec.ts) |
+| C13 | 在新文档用浏览器快捷键查同句第二个词，核对独立划词模型的请求。另用按钮复测词界、切换目标、原样保留和无语境的目标语言词。检查中英文浮窗、剪贴板和原句失效。原生右键菜单需另测 | [selection-terms](../tests/e2e/selection-terms.spec.ts) |
 | B03–B05、B07、B12、B25 | 重复单词的句内位置、裁切区域与无安全语境的回退、句子变化时旧释义失效 | [selection-word](../tests/e2e/selection-word.spec.ts)、[词句边界](../selection/word.test.ts) |
 | B06、B07、B09、B12 | 窗口边缘的长译文、外观和语言、键盘操作、剪贴板授权与拒绝、切换选区、重试前改选，以及整页运行、暂停和取消时的划词 | [selection-dialog](../tests/e2e/selection-dialog.spec.ts) |
 | B08–B11、B22 | 整页命令、改选后恢复、受限页与模型授权。通过 [Chromium 窗口](../tests/e2e/browserUI.ts)派发按键，在 Chrome 扩展快捷键管理页改键和解绑 | [page-command](../tests/e2e/page-command.spec.ts) |

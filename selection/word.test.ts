@@ -2,12 +2,12 @@
 // Real selection offsets, computed visibility and HTTP payloads are exercised in Chromium.
 import { parseHTML } from 'linkedom';
 import { expect, test } from 'vitest';
-import { singleWord, wordContext } from './word';
+import { singleWord, wordLookup } from './word';
 
 function selectedWord(html: string, word: string, offset = 0) {
   const { document } = parseHTML(`<html><body>${html}</body></html>`);
   const start = document.querySelector('em')!.firstChild as Text;
-  return wordContext(word, start, offset);
+  return wordLookup(word, start, offset).context;
 }
 
 test('finds the selected occurrence across inline markup, retaining only its sentence', () => {
