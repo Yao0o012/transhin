@@ -3,6 +3,7 @@ import { modelRef, requestAccess, type Catalog } from '../models/profile';
 import { sameSelection, type DocumentAddress, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
 import { TargetLanguage, targetLabel } from './TargetLanguage';
 import { TaskControls } from './TaskControls';
+import { SelectionSummary } from './SelectionSummary';
 import { usePreferences } from './preferences';
 
 function send({ tabId, documentId }: DocumentAddress, command: PageCommand): Promise<PageStatus> {
@@ -17,8 +18,8 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   const [page, setPage] = useState<DocumentAddress>();
   const [status, setStatus] = useState<PageStatus>();
   const { profiles, defaultId } = catalog;
-  const profile = profiles.find(item => item.id === status?.choice.profileId)
-    ?? profiles.find(item => item.id === defaultId);
+  const pageModelId = status?.choice.profileId ?? defaultId;
+  const profile = profiles.find(item => item.id === pageModelId);
   const target = status?.choice.target ?? defaultTarget;
   const selection = profile && { model: modelRef(profile), target };
   const changed = status?.active && selection && !sameSelection(status.active, selection);
@@ -92,21 +93,27 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   }
 
   if (!status && !error) return null;
-  if (!profile && !status?.active) return children;
+  if (!profiles.length && !status?.active) return children;
 
   const host = profile && new URL(profile.baseUrl).host;
   const active = status?.active;
   return <main className="px-5 py-4">
-    {profile ? <fieldset disabled={!page || pending} className="mb-4 min-w-0">
+    {profiles.length ? <fieldset disabled={!page || pending} className="mb-4 min-w-0">
       <div className="mb-2 flex items-center justify-between">
         <label htmlFor="model" className="font-semibold">{t('Model', '模型')}</label>
         <span className="text-xs text-muted">{t('This page only', '仅当前页面')}</span>
       </div>
       <select id="model" className="min-h-10 w-full rounded-xl border border-line bg-surface px-3 font-medium"
-        value={profile.id} onChange={event => choose({ profileId: event.target.value })}>
+        value={profile?.id ?? ''} onChange={event => choose({ profileId: event.target.value })}>
+        {!profile && <option disabled value="">{t('Choose a page model', '请选择整页模型')}</option>}
         {profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
-      <p title={profile.baseUrl} className="mt-1.5 truncate text-xs text-muted">{profile.baseUrl}</p>
+      {profile
+        ? <p title={profile.baseUrl} className="mt-1.5 truncate text-xs text-muted">{profile.baseUrl}</p>
+        : <p className="mt-1.5 text-xs text-muted">{pageModelId
+          ? t('Page model unavailable. Choose another model.', '整页模型不可用，请重新选择。')
+          : t('Choose a default model in Settings, or pick one here for this page.', '请在设置中选择默认模型，或在此临时选择当前页面的整页模型。')
+        }</p>}
       <div className="mt-4 grid grid-cols-[auto_16px_minmax(0,1fr)] items-start gap-2.5">
         <span className="pt-2.5 text-[13px] font-medium">{t('Auto-detect', '自动识别')}</span>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" className="mt-3 text-accent"
@@ -144,5 +151,6 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
     </p>}
     {active && page && <TaskControls page={page} articleId={status.articleId} pending={pending} onRestore={restore}
       onArticleChange={() => send(page, { type: 'status' }).then(setStatus).catch(() => setError('page'))} />}
+    <SelectionSummary catalog={catalog} page={status?.choice ?? {}} />
   </main>;
 }
