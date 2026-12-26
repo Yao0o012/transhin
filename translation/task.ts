@@ -1,4 +1,4 @@
-import { request } from './client';
+import { request, retryDeadline, wait } from './client';
 import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
 import { sameText, watchReading } from './stability';
 import { nextReadingIndex } from './viewport';
@@ -6,18 +6,6 @@ import { showFailure } from './failure';
 import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply } from './protocol';
 
 type Version = { retries: number; output?: HTMLElement; translation?: string; failed?: boolean };
-
-function wait(delay: number, signal: AbortSignal) {
-  return new Promise<void>(resolve => {
-    const timer = setTimeout(finish, Math.min(delay, 2_147_483_647));
-    function finish() {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', finish);
-      resolve();
-    }
-    signal.addEventListener('abort', finish);
-  });
-}
 
 export class ReadingTask {
   private controller = new AbortController();
@@ -127,7 +115,9 @@ export class ReadingTask {
           & Node.DOCUMENT_POSITION_FOLLOWING));
         const unit = this.queue.splice(index, 1)[0]!;
         const paragraphs = [{ id: unit.id, text: unit.text }];
-        const reply = isCurrent(unit) ? await request({ ...this.selection, paragraphs }, signal) : undefined;
+        const reply = isCurrent(unit) ? await request({
+          ...this.selection, paragraphs,
+        }, signal, this.active.get(unit)?.retries) : undefined;
         if (signal.aborted) return;
         const version = this.active.get(unit);
         if (!version) continue;
@@ -142,9 +132,9 @@ export class ReadingTask {
           this.queue.unshift(unit);
           continue;
         }
-        if (reply && 'error' in reply && (reply.error === 'network' || reply.error === 'rate')) {
-          const backoff = (reply.error === 'rate' ? 1000 : 500) * 2 ** version.retries;
-          this.nextRequest = Math.max(reply.retryAt ?? 0, Date.now() + backoff);
+        const deadline = reply && retryDeadline(reply, version.retries);
+        if (deadline) {
+          this.nextRequest = deadline;
           if (version.retries < 2) {
             version.retries++;
             this.queue.unshift(unit);
@@ -211,6 +201,12 @@ export class ReadingTask {
       else this.showRetry(unit);
     }
     this.publish();
+  }
+
+  stopAccount(code: 'auth' | 'quota') {
+    if (this.controller.signal.aborted) return;
+    this.issue = { code, modelId: this.selection.model.modelId };
+    this.cancel();
   }
 
   private display(unit: ReadingUnit, text: string) {

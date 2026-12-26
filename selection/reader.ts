@@ -1,11 +1,26 @@
+import type { AccountStop } from '../models/availability';
+import { modelAdvice } from '../ui/modelAdvice';
 import { migrationNotice } from '../preferences';
 import { restoreCode } from '../translation/code';
-import { request } from '../translation/client';
+import { request, retryDeadline, wait } from '../translation/client';
 import { sameSelection, type PageChoice, type Selection } from '../translation/protocol';
 import { matches, readLookup, readRange, readSelection, type SelectedText } from './range';
+import type { SelectionRequest } from './format';
 import type { SelectionSettings } from './settings';
 import { createSelectionView } from './view';
 import { wordBlock } from './word';
+
+function waitForVisibility(signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    function finish() {
+      document.removeEventListener('visibilitychange', finish);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    document.addEventListener('visibilitychange', finish);
+    signal.addEventListener('abort', finish);
+  });
+}
 
 export function createSelectionReader(choice: () => PageChoice) {
   const view = createSelectionView(() => {
@@ -15,6 +30,18 @@ export function createSelectionReader(choice: () => PageChoice) {
   const { t } = view;
   let current: SelectedText | undefined;
   let active: AbortController | undefined;
+  let pendingModel: Selection['model'] | undefined;
+
+  function showAccountError(source: SelectedText, code: AccountStop['code']) {
+    const advice = modelAdvice(t)[code];
+    view.display(source.range, advice + ' ' + t('Test again in Settings.', '请在设置中重新试译。'), 'error');
+  }
+
+  function stopAccount({ id, revision, code }: AccountStop) {
+    if (!active || !current || pendingModel?.id !== id || pendingModel.revision !== revision) return;
+    active.abort();
+    showAccountError(current, code);
+  }
 
   const guard = new MutationObserver(() => {
     if (current && !matches(current, readRange(current.range))) close();
@@ -24,6 +51,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     guard.disconnect();
     active?.abort();
     active = undefined;
+    pendingModel = undefined;
     current = undefined;
     view.close();
   }
@@ -70,7 +98,10 @@ export function createSelectionReader(choice: () => PageChoice) {
     void run(source, signal, original).catch(() => {
       if (!signal.aborted) view.display(source.range, t('Translation failed.', '翻译失败。'), 'error');
     }).finally(() => {
-      if (active?.signal === signal) active = undefined;
+      if (active?.signal === signal) {
+        active = undefined;
+        pendingModel = undefined;
+      }
     });
   }
 
@@ -93,14 +124,36 @@ export function createSelectionReader(choice: () => PageChoice) {
       return view.display(source.range, t('Choose a model in Settings.', '请在设置中选择模型。'), 'error');
     }
     const selection = original ?? resolved.selection;
+    pendingModel = selection.model;
     view.display(source.range, t('Translating…', '正在翻译…'), 'pending');
     const id = crypto.getRandomValues(new Uint32Array(3)).join('-');
-    const reply = await request({
+    const input: SelectionRequest = {
       ...selection,
       operation: source.word
         ? { id, mode: 'word', text: source.text, language: resolved.language, ...source.context }
         : { id, mode: 'translation', text: source.text },
-    }, signal);
+    };
+    let reply = await request(input, signal);
+    let retries = 0;
+    while (!signal.aborted) {
+      // An existing cooldown or an inactive tab hasn't sent anything to the service.
+      let deadline: number;
+      if ('waitUntil' in reply) deadline = reply.waitUntil;
+      else if ('inactive' in reply) deadline = Date.now();
+      else {
+        const next = retryDeadline(reply, retries);
+        if (!next || retries >= 2) break;
+        retries++;
+        deadline = next;
+      }
+      view.display(source.range, t('Waiting to retry', '正在等待重试'), 'pending');
+      while (!signal.aborted && Date.now() < deadline) await wait(deadline - Date.now(), signal);
+      while (!signal.aborted && document.hidden) await waitForVisibility(signal);
+      if (signal.aborted) return;
+      if (!valid(source)) return close();
+      view.display(source.range, t('Translating…', '正在翻译…'), 'pending');
+      reply = await request(input, signal, retries);
+    }
     if (signal.aborted) return;
     if (!valid(source)) return close();
     const text = 'result' in reply && restoreCode(reply.result, source.code);
@@ -112,7 +165,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     } else if ('error' in reply && reply.error === 'changed') {
       view.display(source.range, changed, 'error');
     } else if ('error' in reply && (reply.error === 'auth' || reply.error === 'quota')) {
-      view.display(source.range, t('Check the model in Settings.', '请在设置中检查模型。'), 'error');
+      showAccountError(source, reply.error);
     } else view.display(source.range, t('Translation failed.', '翻译失败。'), 'error', () => {
       if (active || document.hidden || current !== source) return;
       if (!valid(source)) return close();
@@ -122,5 +175,5 @@ export function createSelectionReader(choice: () => PageChoice) {
 
   document.addEventListener('selectionchange', update);
   update();
-  return { translate, close };
+  return { translate, close, stopAccount };
 }

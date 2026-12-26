@@ -15,10 +15,13 @@ function paragraphMessages({ target, paragraphs }: TranslationRequest) {
   ];
 }
 
+type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: number };
+
 class InactiveTab extends Error {}
 
-async function translate(input: TranslationRequest | SelectionRequest, tabId: number, signal: AbortSignal): Promise<TranslationReply> {
-  const { model, target } = input;
+async function translate(input: DispatchRequest, tabId: number, signal: AbortSignal): Promise<TranslationReply> {
+  const { model, target, retries } = input;
+  if (![0, 1, 2].includes(retries)) return { error: 'invalid' };
   const { profiles } = await loadModels();
   const profile = profiles.find(item => item.id === model.id);
   if (!profile || !sameModel(profile, model)) return { error: 'changed' };
@@ -35,7 +38,7 @@ async function translate(input: TranslationRequest | SelectionRequest, tabId: nu
       if (!(await chrome.tabs.get(tabId)).active) throw new InactiveTab();
     },
   }).catch(async error => {
-    await recordFailure(profile, error);
+    await recordFailure(profile, error, { retries, pageTab: 'operation' in input ? undefined : tabId });
     throw error;
   });
   // JSON escapes may hide a credential from the transport's raw text check.
@@ -65,7 +68,7 @@ export function handleTranslation(port: chrome.runtime.Port) {
   const tabId = sender.tab.id;
   const controller = new AbortController();
   port.onDisconnect.addListener(() => controller.abort());
-  const receive = (input: TranslationRequest | SelectionRequest) => {
+  const receive = (input: DispatchRequest) => {
     port.onMessage.removeListener(receive);
     translate(input, tabId, controller.signal)
       .catch((error): TranslationReply => {
