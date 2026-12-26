@@ -316,3 +316,39 @@ test('D35/D38 · after midnight an interrupted call counts only against the surv
   }
   expect(sent).toEqual(['Last chapter.']);
 });
+
+test('D15/D39 · a failed cache write and a worker restart cannot reset a spent page limit', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>Cache failure.</p>', serial.model);
+  const sent: string[] = [];
+  extension.mockModel(serial.model.baseUrl, async request => {
+    const { id, text } = singleParagraph((await translationRequest(request)).paragraphs);
+    sent.push(text);
+    const content = JSON.stringify({ translations: [{ id, text: '仍可阅读' }] });
+    return Response.json({ usage: { total_tokens: 50_000 }, choices: [{ message: { content } }] });
+  });
+  await worker(extension).evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.transaction.db.name === 'translation-cache') {
+        Object.assign(globalThis, { failedWrite: true });
+        this.transaction.abort();
+        throw new DOMException('Full', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(article.locator('p')).toHaveText('Cache failure.仍可阅读');
+  await expect.poll(() => worker(extension).evaluate(() => 'failedWrite' in globalThis)).toBe(true);
+  await panel.close();
+  await stopWorker(extension);
+  const after = await extension.openPopup(article);
+  for (const scope of scopes(after)) await expect(scope).toContainText('50000 tokens');
+  await expect(scopes(after)[1]!).toContainText('Available 0');
+  await after.getByRole('button', { name: 'Restore original' }).click();
+  await after.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(after.getByRole('alert')).toContainText('Page limit');
+  await expect(after.getByText('1 pending')).toBeVisible();
+  expect(sent).toEqual(['Cache failure.']);
+});
