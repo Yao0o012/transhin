@@ -1,5 +1,5 @@
 import { withTranslationSlot, type SlotOptions } from './concurrency';
-import { withUsage } from '../usage/service';
+import { UsageUnavailable, withUsage } from '../usage/service';
 import { extensionPage } from '../extension-page';
 import { checkAvailability, clearRestriction, recordFailure, restriction, watchSampleQueue } from './availability';
 import { chat, listModels, ModelError } from './transport';
@@ -104,7 +104,7 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
   if (block.waitUntil) return { error: 'rate' };
   const queue = watchSampleQueue(stored, block.stop?.token);
   const signal = options.signal ? AbortSignal.any([options.signal, queue.signal]) : queue.signal;
-  return withTranslationSlot<ProbeResult>(stored, async queued => {
+  return withTranslationSlot<ProbeResult>(stored, async (queued, slot) => {
     if (queued) {
       const current = await loadModels();
       if (!current.profiles.some(item => sameModel(item, stored))) return { error: 'changed' };
@@ -122,15 +122,17 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
         beforeSend: () => checkAvailability(stored, block.stop?.token),
         ...allocation,
         report: tokens => allocation.report({ ...tokens, samples: 1 }),
-      }));
+      }), undefined, slot);
       if (typeof text !== 'string') return { error: 'dailyLimit' };
       if (block.stop) await clearRestriction(stored, block.stop.token);
       return { text };
     } catch (error) {
+      if (error instanceof UsageUnavailable) return { error: 'usageStorage' };
       await recordFailure(stored, error);
       return { error: error instanceof ModelError ? error.code : 'network' };
     }
-  }, { ...options, signal }).catch(error => {
+  }, { ...options, signal }).catch((error): ProbeResult => {
+    if (error instanceof UsageUnavailable) return { error: 'usageStorage' };
     if (error instanceof ModelError) return { error: error.code };
     throw error;
   }).finally(queue.release);

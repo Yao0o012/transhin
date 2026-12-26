@@ -16,7 +16,9 @@ export function request(input: TranslationRequest | SelectionRequest, signal: Ab
       resolve(reply);
     }
     function cancel() {
-      finish({ error: 'network' });
+      // A lost background connection cannot tell us whether the service
+      // received this text. Only a transport failure permits automatic retry.
+      finish({ error: 'interrupted' });
     }
     port.onMessage.addListener((message: (TranslationReply & { receiptRequired?: boolean }) | DispatchCheck) => {
       if ('waiting' in message) return onWait?.(message.waiting);

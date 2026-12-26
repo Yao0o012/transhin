@@ -25,7 +25,7 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
       if (version !== read) return;
       setUsage(value ?? null);
       window.clearTimeout(timer);
-      if (value) timer = window.setTimeout(refresh, value.calendar.resetAt - value.calendar.now);
+      if (value) timer = window.setTimeout(refresh, value.refreshAt - value.calendar.now);
     }
     function changed(changes: Record<string, chrome.storage.StorageChange>) {
       if (changes.usage || changes.usageReservations || Object.keys(defaultTokenLimits).some(name => changes[name])
@@ -86,13 +86,16 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
   return <div className={panel
     ? 'mt-3 space-y-2 border-t border-line pt-3 text-xs'
     : 'panel p-6'}>
-    {usage === null && <p>{t('Usage unavailable.', '暂时无法读取用量。')}</p>}
+    {usage === null && <p role="status">{t(
+      'Usage storage unavailable. Statistics may be incomplete. Try again later.',
+      '用量存储异常，统计可能不完整。请稍后重试。',
+    )}</p>}
     {usage?.page && counter('page', usage.page, usage.limits.limitPage && usage.limits.pageTokenLimit)}
     {usage && counter('today', usage.today, usage.limits.limitDay && usage.limits.dailyTokenLimit)}
-    <p className="text-muted">{estimated ? t(
+    {usage && <p className="text-muted">{estimated ? t(
       'Missing counts are estimated locally. Actual charges may differ.',
       '服务未报告的用量由本机估算，实际费用以服务账单为准。',
-    ) : t('Service-reported usage', '服务报告用量')}</p>
+    ) : t('Service-reported usage', '服务报告用量')}</p>}
     {(usage?.page?.projectedOutput || usage?.today.projectedOutput) && <p className="text-muted">{t(
       'Some replies had no text or output count. Estimates for these requests may be high.',
       '部分请求未收到输出文本或输出用量，按发送前的预估计入，结果可能偏高。',

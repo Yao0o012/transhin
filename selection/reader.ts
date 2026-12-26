@@ -237,7 +237,10 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
       showAccountError(source, reply.error);
     } else {
       let reason = t('Translation failed.', '翻译失败。');
-      if ('limit' in reply) {
+      if ('limit' in reply && 'storage' in reply.limit) {
+        reason = t('Usage storage unavailable. Statistics may be incomplete. Try again later.',
+          '用量存储异常，统计可能不完整。请稍后重试。');
+      } else if ('limit' in reply && 'page' in reply.limit) {
         const { page, today } = reply.limit;
         const scope = page && today ? t('Page and daily limits', '单页和每日额度')
           : page ? t('Page limit', '单页额度') : t('Daily limit', '每日额度');

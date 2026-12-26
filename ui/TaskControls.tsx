@@ -75,6 +75,10 @@ function Progress({ phase, waiting, waitingForSettlement, stabilizing, issue, li
     </div>
     {stabilizing && (pending > 0 || phase === 'paused') && <p className="text-xs text-muted">{settling}</p>}
     {phase === 'paused' && limit && <p role="alert" className="rounded-lg bg-tint px-3 py-2 text-xs leading-relaxed">
+      {'storage' in limit ? t(
+        'Usage storage unavailable. Statistics may be incomplete. Resume to check again.',
+        '用量存储异常，统计可能不完整。点击「继续」重新核对。',
+      ) : <>
       {limit.page && limit.today ? t('Page and daily limits paused translation.', '已因单页和每日额度不足暂停。')
         : limit.page ? t('Page limit paused translation.', '已因单页额度不足暂停。')
         : t('Daily limit paused translation.', '已因每日额度不足暂停。')}
@@ -82,6 +86,7 @@ function Progress({ phase, waiting, waitingForSettlement, stabilizing, issue, li
         `暂停时预计下次请求需要 ${limit.required} Token。点击「继续」重新核对。`)}
       {' '}<a className="font-semibold text-accent underline" href={chrome.runtime.getURL('options.html#usage')}
         target="_blank" rel="noreferrer">{t('Adjust token limits', '调整额度')}</a>
+      </>}
     </p>}
     {issue && <p role="alert" className="rounded-lg bg-tint px-3 py-2 text-xs leading-relaxed wrap-anywhere">
       <strong>{issue.model.modelId}</strong> · {advice[issue.code]} {['auth', 'quota'].includes(issue.code) && t('Test again in Settings.', '请在设置中重新试译。')}

@@ -1,3 +1,4 @@
+import { interruptedSlots } from '../usage/service';
 import { isLoopback, type ModelRef } from './profile';
 import { defaultConcurrency, loadConcurrency, validConcurrency, type Concurrency } from './concurrency-limits';
 
@@ -60,18 +61,23 @@ export type SlotOptions = {
   prefetch?: boolean;
 };
 
-export async function withTranslationSlot<T>(model: ModelRef, run: (queued: boolean) => Promise<T>, options: SlotOptions = {}): Promise<T> {
+export async function withTranslationSlot<T>(model: ModelRef, run: (queued: boolean, slot: string) => Promise<T>, options: SlotOptions = {}): Promise<T> {
   const { signal, waiting } = options;
   signal?.throwIfAborted();
   const key = model.id + ':' + model.revision;
   // Changes applied during the initial storage read supersede its snapshot.
   while (!pools.has(key)) {
     const current = revision;
-    const limits = await loadConcurrency();
+    const [limits, interrupted] = await Promise.all([loadConcurrency(), interruptedSlots(key)]);
     signal?.throwIfAborted();
     if (current !== revision || pools.has(key)) continue;
     const kind = isLoopback(new URL(model.baseUrl)) ? 'local' : 'cloud';
-    pools.set(key, { kind, limit: limits[kind], active: 0, interactive: new Map(), pages: new Map(), pageTurn: false });
+    const pool: Pool = {
+      kind, limit: limits[kind], active: interrupted.length,
+      interactive: new Map(), pages: new Map(), pageTurn: false,
+    };
+    pools.set(key, pool);
+    for (const deadline of interrupted) setTimeout(() => release(key, pool), deadline - Date.now());
   }
   const pool = pools.get(key)!;
   const queued = pool.active >= pool.limit;
@@ -99,10 +105,14 @@ export async function withTranslationSlot<T>(model: ModelRef, run: (queued: bool
   try {
     signal?.throwIfAborted();
     if (queued) waiting?.(false);
-    return await run(queued);
+    return await run(queued, key);
   } finally {
-    pool.active--;
-    dispatch(pool);
-    if (!pool.active) pools.delete(key);
+    release(key, pool);
   }
+}
+
+function release(key: string, pool: Pool) {
+  pool.active--;
+  dispatch(pool);
+  if (!pool.active) pools.delete(key);
 }

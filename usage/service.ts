@@ -1,12 +1,13 @@
+import { transportTimeout } from '../models/transport';
 import { extensionPage } from '../extension-page';
 import type { DocumentAddress } from '../translation/protocol';
 import { send } from '../translation/reader';
 import { usageCalendar } from './calendar';
 import { checkTokenLimits, loadTokenLimits, type ScopeUsage, type TokenLimits } from './limits';
-import { estimateTokens, type UsageTotals } from './tokens';
+import { estimateTokens, settleTokens, type UsageTotals } from './tokens';
 
 type Article = DocumentAddress & { articleId: number };
-export type Usage = { page?: ScopeUsage; today: ScopeUsage; limits: TokenLimits; calendar: ReturnType<typeof usageCalendar> };
+export type Usage = { page?: ScopeUsage; today: ScopeUsage; limits: TokenLimits; refreshAt: number; calendar: ReturnType<typeof usageCalendar> };
 
 type Reservation = {
   id: string;
@@ -15,21 +16,59 @@ type Reservation = {
   incognito: boolean;
   amount: number;
   sent?: true;
+  deadline?: number;
+  sample?: true;
+  slot?: string;
+  receipt?: UsageTotals | null;
 };
 
 const zero: UsageTotals = {};
+const live = new Set<string>();
 
 function store(incognito: boolean) {
   return incognito ? chrome.storage.session : chrome.storage.local;
 }
 
 type DailyUsage = { day: number; tokens: UsageTotals };
+type Journal = DailyUsage & { prior?: DailyUsage[]; pending?: Pick<Reservation, 'id' | 'day' | 'amount' | 'deadline' | 'sample' | 'slot' | 'receipt'>[] };
+
+// Absence on first use is valid. A malformed record must never silently
+// yield zero credit used, or overwrite the reader's previous totals.
+function checkedTotals(tokens: UsageTotals): UsageTotals {
+  if (!tokens || typeof tokens !== 'object' || Array.isArray(tokens)
+    || Object.entries(tokens).some(([name, value]) => name === 'projectedOutput'
+      ? typeof value !== 'boolean' : !Number.isSafeInteger(value) || Number(value) < 0)) unavailable();
+  return tokens;
+}
+
+function checkPending(items: Journal['pending']) {
+  if (items === undefined) return;
+  if (!Array.isArray(items) || new Set(items.map(item => item.id)).size !== items.length) unavailable();
+  for (const item of items) {
+    if (item.receipt != null) checkedTotals(item.receipt);
+    if (!item.id || typeof item.id !== 'string' || !Number.isSafeInteger(item.day)
+      || !Number.isSafeInteger(item.amount) || item.amount <= 0 || item.amount % 2
+      || (item.deadline !== undefined && !Number.isSafeInteger(item.deadline))) unavailable();
+  }
+}
+
+async function readJournal(area: chrome.storage.StorageArea) {
+  const { usage } = await area.get<{ usage?: Journal }>('usage');
+  if (usage === undefined) return;
+  if (!usage || (usage.prior !== undefined && !Array.isArray(usage.prior))) unavailable();
+  for (const totals of [usage, ...usage.prior ?? []]) {
+    if (!Number.isSafeInteger(totals.day)) unavailable();
+    checkedTotals(totals.tokens);
+  }
+  checkPending(usage.pending);
+  return usage;
+}
 
 // Under the usage lock, keep only today's totals and aggregates needed by
 // still open calls. A receipt uses its original send date, even after sleep.
-async function daily(incognito: boolean, pending: Reservation[], report?: DailyUsage, replace?: UsageTotals) {
+async function daily(incognito: boolean, pending: Reservation[], report?: DailyUsage, replace?: UsageTotals, savePending = false) {
   const area = store(incognito);
-  const { usage } = await area.get<{ usage?: DailyUsage & { prior?: DailyUsage[] } }>('usage');
+  const usage = await readJournal(area);
   const calendar = usageCalendar();
   const days = new Map<number, UsageTotals>();
   if (usage) {
@@ -44,8 +83,12 @@ async function daily(incognito: boolean, pending: Reservation[], report?: DailyU
       prior.push({ day, tokens: totals });
     }
   }
-  if (report || (usage && (usage.day !== calendar.day || prior.length !== (usage.prior?.length ?? 0)))) {
-    await area.set({ usage: { day: calendar.day, tokens, ...(prior.length && { prior }) } });
+  if (savePending || report || (usage && (usage.day !== calendar.day || prior.length !== (usage.prior?.length ?? 0)))) {
+    // Commit the daily charge and removal of its reservation in one write.
+    // Page identifiers and incognito records never enter local storage.
+    const attempts = incognito ? [] : pending.filter(item => !item.incognito)
+      .map(({ id, day, amount, deadline, sample, slot }) => ({ id, day, amount, deadline, sample, slot }));
+    await area.set({ usage: { day: calendar.day, tokens, ...(prior.length && { prior }), ...(attempts.length && { pending: attempts }) } });
   }
   return { tokens, calendar };
 }
@@ -57,7 +100,7 @@ function key({ tabId, documentId, articleId }: Article) {
 async function pageUsage(article: Article) {
   const name = key(article);
   const data = await chrome.storage.session.get<Record<string, UsageTotals>>(name);
-  return data[name] ?? zero;
+  return data[name] === undefined ? zero : checkedTotals(data[name]);
 }
 
 function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
@@ -105,9 +148,72 @@ export async function reportPageUsage(address: DocumentAddress, incognito: boole
   };
 }
 
-async function reservations() {
+async function complete(pending: Reservation[], entry: Reservation, tokens?: UsageTotals, replace?: UsageTotals, settled = false) {
+  const index = pending.findIndex(item => item.id === entry.id);
+  if (index >= 0) pending.splice(index, 1);
+  const update: Record<string, unknown> = { usageReservations: pending };
+  if (!settled) await daily(entry.incognito, pending, tokens && { day: entry.day, tokens }, replace, !entry.incognito);
+  if (entry.page && tokens) {
+    // Never recreate a closed article or wait for a renderer under the lock.
+    const page = (await chrome.storage.session.get<Record<string, UsageTotals>>(entry.page))[entry.page];
+    if (page) update[entry.page] = add(page, tokens, replace);
+  }
+  await chrome.storage.session.set(update);
+}
+
+async function sessionReservations() {
   const { usageReservations } = await chrome.storage.session.get<{ usageReservations?: Reservation[] }>('usageReservations');
+  checkPending(usageReservations);
   return usageReservations ?? [];
+}
+
+// Stage the numeric result in session before touching the durable total.
+// If local storage fails the next worker can still use the service report.
+// Once the local id disappears, only the page update remains to be applied.
+async function stageReceipt(id: string, receipt: UsageTotals | null) {
+  const stored = await sessionReservations();
+  const item = stored.find(item => item.id === id);
+  if (!item) return;
+  item.receipt = receipt;
+  await chrome.storage.session.set({ usageReservations: stored });
+}
+
+async function reservations() {
+  const stored = await sessionReservations();
+  const usage = await readJournal(chrome.storage.local);
+  const pending = [...stored];
+  for (const item of usage?.pending ?? []) {
+    if (item.receipt !== undefined) await stageReceipt(item.id, item.receipt);
+    const session = pending.find(entry => entry.id === item.id);
+    const restored: Reservation = { ...item, incognito: false };
+    if (session?.sent && session.deadline) restored.deadline = session.deadline;
+    if (!live.has(item.id) && item.deadline) restored.sent = true;
+    if (session) Object.assign(session, restored);
+    else pending.push(restored);
+  }
+  for (const item of [...pending]) {
+    if (live.has(item.id)) continue;
+    const settled = !item.incognito && !usage?.pending?.some(entry => entry.id === item.id);
+    if (item.receipt !== undefined || settled) {
+      await complete(pending, item, item.receipt ?? undefined, undefined, settled);
+      continue;
+    }
+    if (item.incognito || (item.deadline && item.deadline > Date.now())) continue;
+    const half = item.amount / 2;
+    const tokens = item.deadline ? {
+      ...settleTokens(undefined, { input: half, output: half }), calls: 1, ...(item.sample && { samples: 1 }),
+    } : undefined;
+    if (tokens && item.page) await stageReceipt(item.id, tokens);
+    await complete(pending, item, tokens);
+  }
+  return pending;
+}
+
+// The current worker owns its active slots in memory. Only another worker's
+// unresolved handoffs need an extra slot until the original deadline.
+export function interruptedSlots(slot: string) {
+  return navigator.locks.request('usage', async () => (await reservations()).flatMap(item =>
+    item.slot === slot && item.deadline && !live.has(item.id) ? [item.deadline] : [])).catch(unavailable);
 }
 
 async function snapshot(incognito: boolean, pending: Reservation[], article?: Article): Promise<Usage> {
@@ -115,35 +221,44 @@ async function snapshot(incognito: boolean, pending: Reservation[], article?: Ar
   const page = article && { ...await pageUsage(article), reserved: 0 };
   const { tokens, calendar } = await daily(incognito, pending);
   const today = { ...tokens, reserved: 0 };
+  let refreshAt = calendar.resetAt;
   function include(scope: ScopeUsage, entry: Reservation) {
     scope.reserved += entry.amount;
     if (!entry.sent) return;
     scope.calls = (scope.calls ?? 0) + 1;
-    if (!entry.page) scope.samples = (scope.samples ?? 0) + 1;
+    if (entry.sample) scope.samples = (scope.samples ?? 0) + 1;
   }
   for (const entry of pending) {
     if (entry.incognito !== incognito) continue;
+    if (!live.has(entry.id) && entry.deadline) refreshAt = Math.min(refreshAt, entry.deadline);
     if (calendar.day === entry.day) include(today, entry);
     if (page && entry.page === key(article)) include(page, entry);
   }
-  return { page, today, limits, calendar };
+  return { page, today, limits, calendar, refreshAt };
 }
 
 type Allocation = {
   day: number;
   assertCurrentDay(): void;
+  sending(): Promise<void>;
   sent(): Promise<void>;
   report(tokens?: UsageTotals): Promise<void>;
 };
 
 class DayChanged extends Error {}
 
+export class UsageUnavailable extends Error {}
+
+function unavailable(): never {
+  throw new UsageUnavailable();
+}
+
 export async function withUsage(
   address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
-  dispatch: (allocation: Allocation) => Promise<string>, waitSignal?: AbortSignal,
+  dispatch: (allocation: Allocation) => Promise<string>, waitSignal?: AbortSignal, slot?: string,
 ) {
   for (;;) {
-    const allocation = await reserveUsage(address, incognito, messages, waitSignal);
+    const allocation = await reserveUsage(address, incognito, messages, waitSignal, slot);
     if (allocation.limit) {
       return allocation.settlement ? { settlement: allocation.settlement } : { limit: allocation.limit };
     }
@@ -164,7 +279,11 @@ export async function withUsage(
 function waitForSettlement(blockers: Reservation[], signal: AbortSignal, resetAt?: number) {
   return new Promise<void>(resolve => {
     if (signal.aborted) return resolve();
-    const timer = resetAt === undefined ? undefined : setTimeout(done, resetAt - Date.now());
+    // An interrupted request no longer has a worker that can release it.
+    // Wake waiters even if the panel is closed and no more events arrive.
+    const deadline = Math.min(resetAt ?? Infinity, ...blockers.flatMap(item =>
+      !live.has(item.id) && item.deadline ? [item.deadline] : []));
+    const timer = Number.isFinite(deadline) ? setTimeout(done, deadline - Date.now()) : undefined;
     function done() {
       clearTimeout(timer);
       chrome.storage.session.onChanged.removeListener(changed);
@@ -175,7 +294,7 @@ function waitForSettlement(blockers: Reservation[], signal: AbortSignal, resetAt
       if (!usageReservations) return;
       const before: Reservation[] = Array.isArray(usageReservations.oldValue) ? usageReservations.oldValue : [];
       const after: Reservation[] = Array.isArray(usageReservations.newValue) ? usageReservations.newValue : [];
-      if (blockers.some(({ id }) => before.some(item => item.id === id) && !after.some(item => item.id === id))) done();
+      if (blockers.some(({ id }) => before.some(item => item.id === id) && !after.some(item => item.id === id && item.receipt === undefined))) done();
     }
     chrome.storage.session.onChanged.addListener(changed);
     signal.addEventListener('abort', done, { once: true });
@@ -184,7 +303,7 @@ function waitForSettlement(blockers: Reservation[], signal: AbortSignal, resetAt
 
 async function reserveUsage(
   address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
-  waitSignal?: AbortSignal,
+  waitSignal?: AbortSignal, slot?: string,
 ) {
   const article = address === 'sample' ? undefined
     : { ...address, articleId: (await send(address, { type: 'status' })).articleId };
@@ -201,10 +320,15 @@ async function reserveUsage(
       const resetAt = limit.today ? usage.calendar.resetAt : undefined;
       return { limit, settlement: waitForSettlement(blockers, waitSignal, resetAt) };
     }
-    const entry = { id: crypto.randomUUID(), day: usage.calendar.day, page: article && key(article), incognito, amount: input + output };
+    const entry: Reservation = {
+      id: crypto.randomUUID(), day: usage.calendar.day, slot, amount: input + output,
+      incognito, page: article && key(article), sample: article ? undefined : true,
+    };
     const changes: Record<string, unknown> = { usageReservations: [...pending, entry] };
     if (article && entry.page) changes[entry.page] = await pageUsage(article);
     await chrome.storage.session.set(changes);
+    if (!incognito) await daily(false, [...pending, entry], undefined, undefined, true);
+    live.add(entry.id);
     let finished = false;
     // Only this allocation retains its own estimate, never the response or
     // request body. A release or a second service report cannot undo it.
@@ -216,39 +340,59 @@ async function reserveUsage(
         const replace = estimate;
         if (finished && (!replace || !tokens || tokens.estimatedInput || tokens.estimatedOutput)) return;
         finished = true;
-        estimate = undefined;
-        const all = await reservations();
-        if (!replace && !all.some(item => item.id === entry.id)) return;
-        const remaining = all.filter(item => item.id !== entry.id);
-        const update: Record<string, unknown> = { usageReservations: remaining };
-        await daily(incognito, remaining, tokens && { day: entry.day, tokens }, replace);
-        if (tokens) {
-          // Leaving the article removes its session counter. Never recreate it
-          // on a late response or wait for a busy renderer while holding the lock.
-          if (entry.page) {
-            const page = (await chrome.storage.session.get<Record<string, UsageTotals>>(entry.page))[entry.page];
-            if (page) update[entry.page] = add(page, tokens, replace);
+        estimate = tokens?.projectedOutput ? tokens : undefined;
+        live.delete(entry.id);
+        if (!replace) {
+          try {
+            await stageReceipt(entry.id, tokens ?? null);
+          } catch {
+            // Session writes may fail independently of local ones. Never
+            // move an incognito attempt to the durable journal.
+            if (incognito) return;
+            const usage = await readJournal(chrome.storage.local);
+            const item = usage?.pending?.find(item => item.id === entry.id);
+            if (item) {
+              item.receipt = tokens ?? null;
+              await chrome.storage.local.set({ usage });
+            }
+            return;
           }
         }
-        await chrome.storage.session.set(update);
-        if (tokens?.projectedOutput) estimate = tokens;
+        const all = await reservations();
+        if (replace) await complete(all, entry, tokens, replace);
+      }).catch(() => {
+        // Keep an already received translation. Further calls must reconcile
+        // outstanding receipts under the same lock before admission.
       });
     };
     return {
       day: entry.day,
       report: settle,
-      sent: () => navigator.locks.request('usage', async () => {
+      sending: () => navigator.locks.request('usage', async () => {
         const all = await reservations();
         const attempt = all.find(item => item.id === entry.id);
-        if (!attempt || attempt.sent) return;
-        attempt.sent = true;
-        await chrome.storage.session.set({ usageReservations: all });
-      }),
+        if (!attempt) throw new Error('Missing reservation');
+        attempt.deadline = Date.now() + transportTimeout;
+        if (!incognito) await daily(false, all, undefined, undefined, true);
+      }).catch(unavailable),
+      sent: () => {
+        const deadline = Date.now() + transportTimeout;
+        return navigator.locks.request('usage', async () => {
+          const all = await reservations();
+          const attempt = all.find(item => item.id === entry.id);
+          if (!attempt || attempt.sent) return;
+          attempt.sent = true;
+          const changed = attempt.deadline !== deadline;
+          attempt.deadline = deadline;
+          await chrome.storage.session.set({ usageReservations: all });
+          if (changed && !incognito) await daily(false, all, undefined, undefined, true);
+        });
+      },
       assertCurrentDay() {
         if (entry.day !== usageCalendar().day) throw new DayChanged();
       },
     };
-  });
+  }).catch(unavailable);
 }
 
 export async function readUsage(sender: chrome.runtime.MessageSender, address?: DocumentAddress, windowId?: number) {
