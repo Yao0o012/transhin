@@ -1,0 +1,169 @@
+import { useEffect, useRef, useState } from 'react';
+import { duplicateTerm, normalizeTerm, type GlossaryEntry, type GlossaryReply, type GlossaryRequest, type Term, type TermRef } from '../glossary/entry';
+import { targets } from '../translation/targets';
+import { targetLabel } from './TargetLanguage';
+import { usePreferences } from './preferences';
+
+const field = 'block w-full mt-1 min-h-10 rounded-xl border border-line bg-surface px-3';
+const action = 'min-h-10 rounded-lg px-3 font-medium text-accent hover:bg-tint';
+type Draft = {
+  previous?: TermRef;
+  source: string;
+  keep: boolean;
+  target: string;
+  custom: boolean;
+  translation: string;
+};
+
+function request(message: GlossaryRequest): Promise<GlossaryReply | null> {
+  return chrome.runtime.sendMessage(message).catch(() => null);
+}
+
+export function Glossary() {
+  const { t, target } = usePreferences();
+  const [entries, setEntries] = useState<GlossaryEntry[] | null>();
+  const [draft, setDraft] = useState<Draft>();
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const add = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!draft && !busy) add.current?.focus();
+  }, [draft, busy]);
+  useEffect(() => {
+    void request({ type: 'glossary.read' }).then(result => setEntries(result?.entries ?? null));
+  }, []);
+  if (entries === null) return <p role="alert">{t('Reopen settings to load the glossary.', '词条加载失败，请重新打开设置。')}</p>;
+  if (!entries) return null;
+
+  function edit(entry?: GlossaryEntry) {
+    const language = entry?.target ?? target;
+    setStatus('');
+    setError('');
+    setDraft({
+      previous: entry && { id: entry.id, revision: entry.revision },
+      source: entry?.source ?? '', keep: entry?.target === null, target: language,
+      custom: !targets.some(item => item.name === language), translation: entry?.translation ?? '',
+    });
+  }
+
+  function scope(entry: GlossaryEntry) {
+    return entry.target === null ? t('All languages', '所有目标语言') : targetLabel(entry.target, t);
+  }
+
+  async function remove(entry: GlossaryEntry) {
+    const label = entry.source + ' · ' + scope(entry);
+    if (!confirm(t('Delete this term?', '删除这个词条？') + '\n' + label)) return;
+    setBusy(true);
+    const result = await request({ type: 'glossary.delete', previous: { id: entry.id, revision: entry.revision } });
+    setBusy(false);
+    if (result) setEntries(result.entries);
+    setStatus(!result ? t('Unable to delete. Try again.', '删除失败，请重试。')
+      : result.error ? t('This term changed. Review it before deleting.', '词条已变更，请核对后再删除。')
+      : t('Term deleted', '已删除词条'));
+  }
+
+  const search = normalizeTerm(query).toLowerCase();
+  const matches = entries.filter(entry => [entry.source, entry.translation ?? '']
+    .some(text => normalizeTerm(text).toLowerCase().includes(search)));
+  const term: Term | undefined = draft && (draft.keep
+    ? { source: draft.source, target: null, translation: null }
+    : { source: draft.source, target: draft.target, translation: draft.translation });
+  const conflict = term && duplicateTerm(entries, term, draft?.previous);
+  return <div className="space-y-5">
+    <p className="text-muted">{t('Your glossary stays in this Chrome profile. Translations are filled in locally.',
+      '术语表保存在当前 Chrome 个人资料中。指定译法在本机填回。')}</p>
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="min-w-0 flex-1">{t('Search terms and translations', '搜索原词或指定译法')}
+        <input type="search" className={field} value={query} onChange={event => setQuery(event.target.value)} />
+      </label>
+      <button ref={add} className="primary" disabled={!!draft || busy} onClick={() => edit()}>{t('Add term', '新增词条')}</button>
+    </div>
+    {draft && term && <form key={draft.previous?.id ?? 'new'} className="panel p-5" onSubmit={async event => {
+      event.preventDefault();
+      function invalid(name: string, message: string) {
+        setError(message);
+        const input = event.currentTarget.elements.namedItem(name);
+        if (input instanceof HTMLElement) input.focus();
+      }
+      if (!draft.source.trim()) return invalid('source', t('Enter a source term.', '请输入原词。'));
+      if (!draft.keep && !draft.target.trim()) return invalid('target', t('Enter a target language.', '请输入目标语言。'));
+      if (!draft.keep && !draft.translation.trim()) return invalid('translation', t('Enter a preferred translation.', '请输入指定译法。'));
+      if (conflict) return;
+      setError('');
+      setBusy(true);
+      const result = await request({ type: 'glossary.save', term, previous: draft.previous });
+      setBusy(false);
+      if (!result) {
+        setError(t('Unable to save. Try again.', '保存失败，请重试。'));
+        return;
+      }
+      setEntries(result.entries);
+      if (result.error) {
+        if (result.error === 'stale') setError(t('This term changed. Reopen it to edit the latest version.', '词条已变更，请重新打开最新版本。'));
+        return;
+      }
+      setDraft(undefined);
+      setQuery('');
+      setStatus(t('Term saved', '已保存词条'));
+    }}>
+      <fieldset disabled={busy} className="space-y-4">
+        <label className="block">{t('Source term', '原词')}
+          <input name="source" className={field} autoFocus value={draft.source}
+            onChange={event => setDraft({ ...draft, source: event.target.value })} />
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" className="size-4 accent-accent" checked={draft.keep}
+            onChange={event => setDraft({ ...draft, keep: event.target.checked })} />
+          {t('Always keep original', '始终保留原文')}
+        </label>
+        {!draft.keep && <>
+          <label className="block">{t('Target language', '目标语言')}
+            <select className={field} value={draft.custom ? '' : draft.target} onChange={event =>
+              setDraft({ ...draft, custom: !event.target.value, target: event.target.value })}>
+              {targets.map(({ name, zh }) => <option key={name} value={name}>{t(name, zh)}</option>)}
+              <option value="">{t('Custom…', '自定义…')}</option>
+            </select>
+          </label>
+          {draft.custom && <label className="block">{t('Custom language', '自定义语言')}
+            <input name="target" className={field} value={draft.target} maxLength={80}
+              onChange={event => setDraft({ ...draft, target: event.target.value })} />
+          </label>}
+          <label className="block">{t('Preferred translation', '指定译法')}
+            <input name="translation" className={field} value={draft.translation}
+              onChange={event => setDraft({ ...draft, translation: event.target.value })} />
+          </label>
+        </>}
+        {conflict ? <div className="rounded-xl bg-canvas p-3 wrap-anywhere" role="alert">
+          {t('This term already exists', '已有相冲突的词条')} · {conflict.source} · {scope(conflict)}
+          <button type="button" className={action} onClick={() => edit(conflict)}>
+            {t('Edit existing term', '编辑已有词条')}
+          </button>
+        </div> : error && <p role="alert">{error}</p>}
+        <div className="flex gap-2">
+          <button className="primary">{t('Save term', '保存词条')}</button>
+          <button className={action} type="button" onClick={() => setDraft(undefined)}>{t('Cancel', '取消')}</button>
+        </div>
+      </fieldset>
+    </form>}
+    <p role="status" className="empty:hidden">{status}</p>
+    {matches.length === 0 ? <p className="panel p-6 text-center text-muted">
+      {entries.length ? t('No matching terms', '没有匹配的搜索结果') : t('No terms yet', '还没有词条')}
+    </p> : <ul className="panel divide-y divide-line">
+      {matches.map(entry => <li key={entry.id} className="flex flex-wrap items-center justify-between gap-3 p-5">
+        <div className="min-w-0 wrap-anywhere">
+          <p className="font-semibold">{entry.source}</p>
+          <p className="mt-1 text-muted">{scope(entry)}</p>
+          <p className="whitespace-pre-wrap">{entry.translation ?? t('Always keep original', '始终保留原文')}</p>
+        </div>
+        <div className="flex">
+          <button className={action} disabled={!!draft || busy} onClick={() => edit(entry)}
+            aria-label={[t('Edit', '编辑'), entry.source, scope(entry)].join(' ')}>{t('Edit', '编辑')}</button>
+          <button className={action} disabled={!!draft || busy} onClick={() => remove(entry)}
+            aria-label={[t('Delete', '删除'), entry.source, scope(entry)].join(' ')}>{t('Delete', '删除')}</button>
+        </div>
+      </li>)}
+    </ul>}
+  </div>;
+}
