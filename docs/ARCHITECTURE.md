@@ -27,7 +27,7 @@ flowchart LR
 | [内容脚本](../entrypoints/reader.ts) | [任务](../translation/task.ts)、[阅读单元](../translation/document.ts) | 当前文档持有页面选择、任务、队列和插入节点。重复注入用同一隔离环境中的标记避免重复注册。 |
 | [整页快捷键](../translation/commands.ts) | [文档连接](../translation/reader.ts)、[页面选择](../ui/ReadingPanel.tsx) | 自 v0.2.0 起，Chrome 命令使用触发时的活动标签页。已有任务直接恢复。新任务需有可确认的偏好、有效模型及服务访问权，缺失时通过面板引导修复，不重放。 |
 | [划词快捷键与右键菜单](../entrypoints/background.ts) | [文档连接](../translation/reader.ts)、[选区校验](../selection/reader.ts) | 通过临时访问连接触发时的顶层文档，按文章编号发送 `translate-selection`。菜单文字只用于核对选区是否改变，模型输入取自文档内通过检查的实际选区。 |
-| [后台入口](../entrypoints/background.ts) | [模型目录](../models/service.ts)、[翻译请求](../translation/service.ts)、[传输](../models/transport.ts) | 校验发送方，按模型配置找到凭据和请求地址。标签页激活时只唤醒已有脚本。 |
+| [后台入口](../entrypoints/background.ts) | [模型目录](../models/service.ts)、[翻译请求](../translation/service.ts)、[传输](../models/transport.ts) | 校验发送方，按模型配置找到凭据和请求地址。标签页激活时只唤醒已有脚本，复核该文档访问权。 |
 
 构建使用 Manifest V3、WXT、TypeScript、React 与 Tailwind CSS。网页部分用原生 DOM。[WXT 配置](../wxt.config.ts)定义权限、图标生成和打包许可。[工程配置](../package.json)定义 Node.js、pnpm 和可执行命令。
 
@@ -45,7 +45,8 @@ flowchart LR
 | `translation` | 内容脚本 ↔ 后台，每次请求新建一个连接 | 要求同扩展、HTTP(S) 顶层文档和有效标签页。后台按配置版本、权限、限流和激活状态决定能否派发。断开连接触发中止。 |
 | `account.stop` | 后台 → 已有内容脚本 | 只携带配置标识、修订号、错误类别和是否来自本页整页翻译。相同版本停止后续请求，原请求所在页按直接响应统计失败段落。不会为此注入新文档。 |
 | `access.removed` | 后台 → 已连接的主文档 | 收到 Chrome 撤权事件时按主机停止对应的划词和整页请求，包括稳定等待与退避。后续授权不会重启旧操作。 |
-| `activate` | 后台 → 被激活的标签页主框架 | 和文档可见性变化一起唤醒队列，仍尊重手动暂停和取消。 |
+| `activate`、`page.access` | 后台 ↔ 被激活的标签页主框架 | 已启用的内容脚本请求复核访问权。后台按发送方的标签页和文档标识执行无数据脚本，成功后唤醒队列，仍尊重手动暂停和取消。 |
+| `page.blocked` | 后台 → 指定文档 | 每次翻译派发前重做上述检查。若 Chrome 已禁止访问，该次请求不发送，通知文档停止观察、断开请求并撤下划词入口。新的主动调用通过检查后可再次启用。 |
 
 面板里的 `PageChoice` 仅保存读者临时指定的字段。启动时从页面选择和全局默认值算出 `Selection`，固定模型引用与目标语言。整页与划词独立持有各自发起时的参数，划词不进入整页队列。整页处理完当前正文后仍等待新内容。可在等待、暂停或取消后恢复原文。详情见 [ADR 0003](adr/0003-document-task.md)。
 

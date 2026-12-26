@@ -47,7 +47,7 @@
 
 ## 权限与隐私
 
-- 调用工具栏、右键菜单或快捷键时，`activeTab` 和 `scripting` 提供当前网页临时访问，`contextMenus` 提供右键入口。无需全站授权。模型服务需要另行授权，核对主机后再允许。划词缺少权限时，到设置中对该模型点击「获取模型列表」，再重新划词。
+- 调用工具栏、右键菜单或快捷键时，`activeTab` 和 `scripting` 提供当前网页临时访问，`contextMenus` 提供右键入口。无需全站授权。若 Chrome 屏蔽当前网站，扩展在检查到失去访问权后会停止整页和划词操作。解除屏蔽后需要再次主动调用。模型服务需要另行授权，核对主机后再允许。划词缺少权限时，到设置中对该模型点击「获取模型列表」，再重新划词。
 - `storage` 在当前 Chrome 个人资料中保存偏好和配置。密钥**未加密**，限受信任的扩展上下文读取，不跨设备同步。更换供应商或服务地址需重填密钥。删除配置可移除对应凭据。请在 Chrome 的扩展程序详情中管理已授权的网站。
 - 扩展直连所选服务，远程必须使用 HTTPS。会发送模型 ID、语言、指令、标识和上述待译文字，不附带网页 HTML、Cookie 或浏览记录。扩展跳过表单、编辑区和代码块等内容。正文仍可能敏感，网页脚本也可能观察页内译文。请仅翻译愿意交给该服务的内容。Transhin 没有中转服务器或遥测，不持久保存翻译历史。[权限与数据详情](docs/PRIVACY.md)
 
@@ -96,7 +96,7 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 
 ### Permissions and privacy
 
-- Invoking the toolbar, context menu or a shortcut gives Transhin temporary page access through `activeTab` and `scripting`. The `contextMenus` permission enables the right-click entry. No all-sites grant is required. Model hosts require separate access. Check the host before allowing access. If a lookup lacks permission, click **Load models** for that model in Settings, then select the text again.
+- Invoking the toolbar, context menu or a shortcut gives Transhin temporary page access through `activeTab` and `scripting`. The `contextMenus` permission enables the right-click entry. No all-sites grant is required. If Chrome blocks the site, Transhin stops page translation and lookups when it detects the loss of access. After unblocking the site, invoke Transhin again. Model hosts require separate access. Check the host before allowing access. If a lookup lacks permission, click **Load models** for that model in Settings, then select the text again.
 - `storage` saves preferences and profiles in this Chrome profile. API keys are **unencrypted**, restricted to trusted extension contexts and never synced. Re-enter the key after changing providers or addresses. Delete a profile to remove its credentials. Manage granted sites on the extension's Details page in Chrome.
 - Requests go directly to the chosen service over HTTPS for remote hosts. They include the model ID, language, instructions, identifiers and text described above. Transhin skips forms, editors and code blocks and omits page HTML, cookies and browsing history. Prose can still contain sensitive data and page scripts may observe translations. Only translate content you are comfortable sharing with that service. Transhin has no relay, telemetry or persistent translation history.
 
