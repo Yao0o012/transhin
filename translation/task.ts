@@ -252,16 +252,23 @@ export class ReadingTask {
         version.position = positionOf(unit);
       }
       const output = version.output ?? this.generated.hintFor(unit);
-      if (!output || unit.end.nextSibling === output || !isCurrent(unit)) continue;
-      if (version.repairs < maxRepairs) {
+      if (!output) continue;
+      const overwritten = version.output && this.generated.overwritten(output);
+      if ((!overwritten && unit.end.nextSibling === output) || !isCurrent(unit)) continue;
+      if (version.output && (overwritten || version.repairs >= maxRepairs)) {
+        this.generated.remove(output, true);
+        version.output = undefined;
+        if (version.repairs < maxRepairs) {
+          version.repairs++;
+          this.display(unit, version.work.translation!);
+        } else {
+          this.showRetry(unit);
+          this.publish();
+        }
+      } else if (version.repairs < maxRepairs) {
         version.repairs++;
         unit.end.after(output);
         this.scrollY = window.scrollY;
-      } else if (version.output) {
-        this.generated.remove(output);
-        version.output = undefined;
-        this.showRetry(unit);
-        this.publish();
       }
     }
   }

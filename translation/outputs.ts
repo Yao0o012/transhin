@@ -3,8 +3,8 @@ import type { ReadingUnit } from './document';
 // Keep compact checksums for retired versions, never their translated text or
 // detached nodes. A checksum is only compared within this task and DOM shape.
 function checksum(text: string) {
-  let value = 0;
-  for (let i = 0; i < text.length; i++) value = Math.imul(31, value) + text.charCodeAt(i) | 0;
+  let value = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) value = Math.imul(value ^ text.charCodeAt(i), 0x01000193);
   return [text.length, value];
 }
 
@@ -24,7 +24,8 @@ function signature(node: Element) {
 export class PageOutputs {
   private owner = crypto.getRandomValues(new Uint32Array(2)).join('-');
   private selector = `span[data-transhin][data-transhin-owner="${this.owner}"]`;
-  private originals = new WeakSet<Element>();
+  private originals = new WeakMap<Element, string>();
+  private edited = new WeakSet<Element>();
   private children = new WeakSet<ChildNode>();
   private signatures = new Set<string>();
   private translations = new Set<HTMLElement>();
@@ -42,7 +43,6 @@ export class PageOutputs {
     if (retryFor) this.hints.set(retryFor, node);
     else this.translations.add(node);
     node.dataset.transhinOwner = this.owner;
-    this.originals.add(node);
     this.rememberChildren(node);
   }
 
@@ -52,18 +52,27 @@ export class PageOutputs {
       for (const nested of child.childNodes) this.children.add(nested);
     }
     const copy = signature(node);
-    if (copy) this.signatures.add(copy);
+    if (copy) {
+      this.originals.set(node, copy);
+      this.signatures.add(copy);
+    }
   }
 
   // Unwrap only our own nodes. A control moved here by the site must keep
   // its identity, live value and listeners, including after observation stops.
-  remove(node: HTMLElement) {
+  remove(node: HTMLElement, keepExcluded = false) {
     this.translations.delete(node);
     for (const child of [...node.childNodes]) {
       if (!this.children.has(child)) continue;
       child.replaceWith(...[...child.childNodes].filter(nested => !this.children.has(nested)));
     }
-    node.replaceWith(...node.childNodes);
+    // A site may put new content in the generated shell. Avoid interpreting it
+    // as fresh source text during a repair. Unwrap it once observation ends.
+    if (!keepExcluded || !node.hasChildNodes()) node.replaceWith(...node.childNodes);
+  }
+
+  overwritten(node: HTMLElement) {
+    return this.edited.delete(node) && signature(node) !== this.originals.get(node);
   }
 
   removeHint(unit: ReadingUnit) {
@@ -86,6 +95,11 @@ export class PageOutputs {
   inspect(changes: MutationRecord[]) {
     let checkAnchors = false;
     for (const change of changes) {
+      const parent = change.target instanceof HTMLElement ? change.target : change.target.parentElement;
+      if (parent && this.translations.has(parent)) {
+        this.edited.add(parent);
+        checkAnchors = true;
+      }
       if (change.removedNodes.length) checkAnchors = true;
       for (const node of change.addedNodes) {
         if (node instanceof Element && this.originals.has(node)) continue;
@@ -101,7 +115,10 @@ export class PageOutputs {
   restore() {
     for (const node of this.translations) this.remove(node);
     // A site can clone translated paragraphs after cancellation stops observation.
-    for (const clone of document.querySelectorAll(this.selector)) this.removeCopy(clone);
+    for (const clone of document.querySelectorAll<HTMLElement>(this.selector)) {
+      if (this.originals.has(clone)) this.remove(clone);
+      else this.removeCopy(clone);
+    }
     this.signatures.clear();
   }
 }

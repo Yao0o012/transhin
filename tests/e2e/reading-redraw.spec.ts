@@ -274,3 +274,25 @@ test('B18/B22 · restoring reused outputs preserves the site’s original contro
   await expect(article.locator('p')).toHaveText(['Original.', 'Another.']);
   expect(sent).toEqual(['Original.', 'Another.']);
 });
+
+test('B18/B20 · a site overwriting an output cannot silently replace a completed translation', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Source text.</p>');
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    sent.push(text);
+    return { id, text: 'Valid result.' };
+  }));
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  const output = article.getByText('Valid result.', { exact: true });
+  await output.evaluate(node => { node.textContent = 'Website note.'; });
+  await expect(output).toBeVisible();
+  await output.evaluate(node => { node.firstChild!.textContent = 'Overwritten.'; });
+  await expect(output).toBeVisible();
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(article.locator('p')).toHaveText('Source text.Website note.');
+  expect(sent).toEqual(['Source text.']);
+});
