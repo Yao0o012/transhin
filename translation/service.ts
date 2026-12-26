@@ -145,7 +145,17 @@ async function translate(
   const checked = await checkDispatch();
   if (!('tab' in checked)) return checked;
   const { tab } = checked;
-  if ('local' in prepared && prepared.local) return prepared.local;
+  const address = { tabId, documentId: sender.documentId };
+  const lookup = 'operation' in input
+    ? { id: input.operation.id, report: await reportPageUsage(address, sender.tab.incognito) }
+    : undefined;
+  function deliver(reply: TranslationReply): Delivery {
+    if (!lookup || !('result' in reply)) return reply;
+    return { ...reply, async onReceipt(accepted) {
+      if (accepted.includes(lookup.id)) await lookup.report({ selections: 1 });
+    } };
+  }
+  if ('local' in prepared && prepared.local) return deliver(prepared.local);
   const { messages, pageTab, parse } = prepared;
   if (!messages) return { error: 'invalid' };
   const block = await restriction(profile);
@@ -181,7 +191,7 @@ async function translate(
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
     }
-    const report = 'operation' in input ? undefined : await reportPageUsage({ tabId, documentId: sender.documentId }, sender.tab.incognito);
+    const report = lookup?.report ?? await reportPageUsage(address, sender.tab.incognito);
     return chat(profile, messages, { signal, beforeSend, report }).catch(async error => {
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
@@ -192,7 +202,7 @@ async function translate(
   if (error) return { error };
   const reply = parse(value);
   const item = 'translations' in reply && reply.translations[0];
-  if (!cache || !item || item.id !== cache.id) return reply;
+  if (!cache || !item || item.id !== cache.id) return deliver(reply);
   return { ...reply, async onReceipt(accepted) {
     if (accepted.includes(item.id)) await cache.write(item.text);
   } };

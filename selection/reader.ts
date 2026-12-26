@@ -223,8 +223,13 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
     if (!valid(source)) return close();
     if ('withdrawn' in reply) return close();
     const text = 'result' in reply && restoreCode(reply.result, source.code);
-    if (text) view.display(source.range, text);
-    else if ('error' in reply && reply.error === 'permission') {
+    if (text) {
+      view.display(source.range, text);
+      reply.acknowledge?.([id]);
+      return;
+    }
+    reply.acknowledge?.([]);
+    if ('error' in reply && reply.error === 'permission') {
       showPermissionError(source, selection.model);
     } else if ('error' in reply && (reply.error === 'changed' || reply.error === 'rules')) {
       view.display(source.range, changed, 'error');

@@ -1,4 +1,5 @@
 import { withTranslationSlot, type SlotOptions } from './concurrency';
+import { reportDailyUsage } from '../usage/service';
 import { extensionPage } from '../extension-page';
 import { clearRestriction, recordFailure, restriction } from './availability';
 import { chat, listModels, ModelError } from './transport';
@@ -94,7 +95,7 @@ async function list(draft: Connection): Promise<ListResult> {
   }
 }
 
-async function probe(profile: Profile, options: SlotOptions): Promise<ProbeResult> {
+async function probe(profile: Profile, options: SlotOptions, incognito: boolean): Promise<ProbeResult> {
   const models = await loadModels();
   const stored = models.profiles.find(item => item.id === profile.id);
   if (!stored || !sameModel(stored, profile)) return { error: 'changed' };
@@ -113,7 +114,7 @@ async function probe(profile: Profile, options: SlotOptions): Promise<ProbeResul
       const text = await chat(stored, [
         { role: 'system', content: 'Translate into Simplified Chinese. Return only the translation.' },
         { role: 'user', content: 'Good morning.' },
-      ], { signal: options.signal });
+      ], { signal: options.signal, report: tokens => reportDailyUsage(incognito, { ...tokens, samples: 1 }) });
       if (block.stop) await clearRestriction(stored, block.stop.token);
       return { text };
     } catch (error) {
@@ -132,7 +133,10 @@ export async function handleModels(message: ModelRequest | OptionsRequest, sende
     return publicCatalog(await loadModels());
   }
   if (page !== 'options') return;
-  if (message.type === 'model.test') return probe(message.profile, options);
+  if (message.type === 'model.test') {
+    const incognito = sender.tab?.incognito ?? (await chrome.windows.getLastFocused()).incognito;
+    return probe(message.profile, options, incognito);
+  }
   if (message.type === 'model.list') return list(message.connection);
   if (message.type === 'model.default' || message.type === 'model.delete') {
     const { type, id } = message;

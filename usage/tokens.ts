@@ -8,6 +8,8 @@ export type Tokens = {
   projectedOutput?: boolean;
 };
 
+export type UsageTotals = Tokens & { calls?: number; selections?: number; samples?: number };
+
 function estimate(text: string) {
   return Math.ceil(new TextEncoder().encode(text).byteLength / 3);
 }

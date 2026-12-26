@@ -65,7 +65,9 @@
 
 **并发上限**　同一模型配置在所有窗口共用翻译名额，默认云端 3 路、本机回环服务 1 路。整页、划词、重试和试译都计入。划词浮窗和试译按钮会显示等待状态。获取模型列表不占名额。同一账户保存为多份配置时，并发请求可能叠加。
 
-**核对用量**　在面板查看本页和今日整页翻译用量，在「用量与性能」查看今日汇总。服务只报告总数时列为「未拆分」。缺少可靠数字时，输入和输出分别标出已计入的本机估算量。未收到输出文本和用量时按发送前的预估计入，可能偏高。实际费用以服务账单为准。同一篇中恢复原文或更换模型，已用 Token 继续累计。换文章或刷新页面后，本页重新计数。
+**核对用量**　在面板查看本页和今日用量，在「用量与性能」查看今日汇总。整页和划词共用本页计数，包括单独指定的划词模型。每次模型请求单独计量，包括失败和重试。浮窗成功显示一次就记一次划词，跨段选区也只算一次。固定示例试译按实际发送次数计入今日，获取模型列表不计翻译用量。
+
+服务只报告总数时列为「未拆分」。缺少可靠数字时，输入和输出分别标出已计入的本机估算量。未收到输出文本和用量时按发送前的预估计入，可能偏高。实际费用以服务账单为准。同一篇中恢复原文或更换模型，已用 Token 继续累计。换文章或刷新页面后，本页重新计数。
 
 整页译文尽量保留强调、斜体、删除线、行内命令和链接。译文链接使用可核实的原文目标，点击时才访问。网站反复更改链接目标时，译文链接会退为文字，请使用原链接。格式不可靠时显示完整纯文本。不能确认段落归属或还原命令与术语时，保留原文并提示重试。**完成只表示通过了结构检查。** 请对照原文核实重要的否定、数值和指代。
 
@@ -141,7 +143,9 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 
 **Concurrent translations**　Each model profile allows three cloud requests or one local loopback request at a time by default. All windows share the limit for pages, selections, retries and sample translations. The selection dialog and sample button show when a request is waiting. Loading a model list uses no translation slot. Separate profiles for one account can increase the combined number of requests.
 
-**Check usage**　The panel shows token counts for page translation on this page and today. Open **Usage and performance** for today's summary. A total without a breakdown appears as **Unsplit**. Input and output counts show how many tokens were estimated locally when reliable figures were missing. If neither the output text nor its count arrives, the estimate made before sending may be high. Check your provider's bill for actual charges. Restoring the original or switching models keeps the count for this article. Opening another article or refreshing the page starts a new page count.
+**Check usage**　The panel shows usage for this page and today. Open **Usage and performance** for today's summary. Page translation and selections share the page total, even when you choose a separate selection model. Each model request counts, including failures and retries. A selection counts once when its result appears, even across paragraphs. Each test translation sent counts toward today's usage only. Loading the model list uses no translation tokens.
+
+A total without a breakdown appears as **Unsplit**. Input and output counts show how many tokens were estimated locally when reliable figures were missing. If neither the output text nor its count arrives, the estimate made before sending may be high. Check your provider's bill for actual charges. Restoring the original or switching models keeps the count for this article. Opening another article or refreshing the page starts a new page count.
 
 Page translations can include emphasis, italics, strikethrough, inline commands and links. A translated link uses a verified original destination and opens only when activated. If a site repeatedly changes that destination, the translated link becomes plain text. Use the original link instead. If formatting is unreliable, the complete translation appears as plain text. If Transhin cannot verify the paragraph or its protected terms and commands, it leaves the original and offers a retry. **Completion indicates that structural checks passed.** Compare negations, numbers and references with the original.
 
