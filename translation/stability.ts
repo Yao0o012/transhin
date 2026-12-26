@@ -131,7 +131,11 @@ export function watchReading(
   doc.addEventListener('change', scan, { capture: true, signal });
   doc.addEventListener('animationend', scan, { capture: true, signal });
   doc.addEventListener('transitionend', event => {
-    if (['opacity', 'visibility', 'display', 'clip-path', 'transform', 'scale'].includes(event.propertyName)) scan();
+    // Immediately after the style mutation a collapsing box can still have
+    // its old dimensions. Check the final size, including min/max constraints.
+    const property = event.propertyName.replace(/^(min|max)-/, '');
+    if (['height', 'width', 'block-size', 'inline-size', 'opacity', 'visibility',
+      'display', 'clip-path', 'transform', 'scale'].includes(property)) scan();
   }, { capture: true, signal });
   const observer = new view.MutationObserver(records => {
     // Compare copies before the scan retires their originals. Reattach

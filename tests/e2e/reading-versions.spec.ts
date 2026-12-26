@@ -195,3 +195,31 @@ test('B17/B20 · a CSS checkbox switch retires hidden prose and waits for reveal
   await expect(reopened.getByText('1 skipped')).toBeVisible();
   expect(sent).toEqual(['Visible first.', 'Revealed later.']);
 });
+
+test('B17 · expanding zero-height and zero-width sections via CSS transitions reveals stable text', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <style>section { overflow:hidden; transition:height .3s, width .3s }</style>
+    <button onclick="document.querySelector('#row').style.height='80px'">Open row</button>
+    <section id="row" style="height:0"><p>Vertical text.</p></section>
+    <button onclick="document.querySelector('#column').style.width='200px'">Open column</button>
+    <section id="column" style="width:0"><p>Horizontal text.</p></section>`);
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    sent.push(text);
+    return { id, text: '译 ' + text };
+  }));
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('Waiting for new text')).toBeVisible();
+  await panel.close();
+  expect(sent).toEqual([]);
+  await article.getByRole('button', { name: 'Open row' }).click();
+  await expect(article.locator('#row')).toHaveCSS('height', '80px');
+  await expect(article.getByText('译 Vertical text.', { exact: true })).toBeVisible();
+  expect(sent).toEqual(['Vertical text.']);
+  await article.getByRole('button', { name: 'Open column' }).click();
+  await expect(article.locator('#column')).toHaveCSS('width', '200px');
+  await expect(article.getByText('译 Horizontal text.', { exact: true })).toBeVisible();
+  expect(sent).toEqual(['Vertical text.', 'Horizontal text.']);
+});
