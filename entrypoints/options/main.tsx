@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Brand } from '../../ui/Brand';
+import { DefaultTranslationStyle } from '../../ui/TranslationStyle';
 import { TargetLanguage } from '../../ui/TargetLanguage';
 import { Models } from '../../ui/Models';
 import { useModels } from '../../ui/useModels';
@@ -96,6 +97,7 @@ function Preferences() {
             onChange={value => setPreference('target', value)} />
         </div>
       </div>
+      <DefaultTranslationStyle />
       <div className="border-t border-line py-6">
         <fieldset className="@container">
           <legend className="font-semibold">{t('Appearance', '外观')}</legend>

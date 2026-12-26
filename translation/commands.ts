@@ -20,7 +20,7 @@ export async function togglePage(tab: chrome.tabs.Tab | undefined) {
   if (!preferences || !model || !await chrome.permissions.contains(accessFor(model.baseUrl))) {
     return showCommandPanel(tab);
   }
-  const selection = { model: modelRef(model), target: status.choice.target ?? preferences.target };
+  const selection = { model: modelRef(model), target: status.choice.target ?? preferences.target, style: preferences.defaultStyle.id };
   await send(address, { type: 'start', articleId: status.articleId, selection, language: preferences.language });
 }
 

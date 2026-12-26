@@ -1,7 +1,7 @@
 import { mockModels, type ModelHandler } from './mockModel';
 import { answerPermission } from './permission';
 import { shortcut } from './browserUI';
-import { cp, mkdtemp, rename, rm } from 'node:fs/promises';
+import { cp, mkdtemp, realpath, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from '@playwright/test';
@@ -31,13 +31,16 @@ export type Extension = {
   restart(): Promise<void>;
 };
 
-export const test = base.extend<{ extension: Extension; upgradeFrom: string }>({
+export const test = base.extend<{ extension: Extension; upgradeFrom: string; loadAtStartup: boolean }>({
   upgradeFrom: ['', { option: true }],
-  extension: async ({ locale, colorScheme, upgradeFrom }, use) => {
+  loadAtStartup: [false, { option: true }],
+  extension: async ({ locale, colorScheme, upgradeFrom, loadAtStartup }, use) => {
     const profile = await mkdtemp(join(tmpdir(), 'transhin-'));
     // Chrome derives an unpacked extension's ID from its path. Keep both stable across the upgrade.
-    const path = upgradeFrom ? join(profile, 'unpacked') : production;
-    if (upgradeFrom) await cp(resolve(upgradeFrom), path, { recursive: true });
+    const unpacked = upgradeFrom ? join(profile, 'unpacked') : production;
+    if (upgradeFrom) await cp(resolve(upgradeFrom), unpacked, { recursive: true });
+    // Chrome reports canonical paths. Avoid mistaking /var and /private/var for separate installs.
+    const path = loadAtStartup ? await realpath(unpacked) : unpacked;
     const models = await mockModels(profile);
     const requests: string[] = [];
     async function launch() {
@@ -50,6 +53,7 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string }>({
         colorScheme,
         args: [
           ...models.args,
+          ...(loadAtStartup ? ['--load-extension=' + path] : []),
           '--enable-unsafe-extension-debugging',
           '--enable-ui-devtools=0',
           '--enable-features=ui-debug-tools-enable-synthetic-events',
@@ -60,6 +64,10 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string }>({
           if (/^https?:/.test(request.url())) requests.push(`${request.method()} ${request.url()}`);
         });
         const browser = await context.browser()!.newBrowserCDPSession();
+        if (loadAtStartup) {
+          await base.expect.poll(async () => (await browser.send('Extensions.getExtensions')).extensions
+            .find(item => item.path === path)?.enabled).toBe(true);
+        }
         const { extensions } = await browser.send('Extensions.getExtensions');
         const existing = extensions.find(item => item.path === path && item.enabled);
         const { id } = existing ?? await browser.send('Extensions.loadUnpacked', { path });
@@ -91,9 +99,14 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string }>({
             // Reload the updated unpacked extension before restarting. Replacing
             // files with Chromium shut down can leave the old worker registered.
             const background = 'chrome-extension://' + session.id + '/background.js';
+            // Reinstalling via CDP can drop optional grants. Reload a startup
+            // extension through the browser's own manager, like an unpacked update.
+            const manager = loadAtStartup ? await session.context.newPage() : undefined;
+            await manager?.goto('chrome://extensions/');
             const [worker] = await Promise.all([
               session.context.waitForEvent('serviceworker', worker => worker.url() === background),
-              session.browser.send('Extensions.loadUnpacked', { path }),
+              manager ? manager.getByRole('button', { name: /Reload|重新加载/ }).click()
+                : session.browser.send('Extensions.loadUnpacked', { path }),
             ]);
             await waitForActivation(worker);
             upgradePending = false;

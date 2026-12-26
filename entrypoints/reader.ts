@@ -2,7 +2,7 @@ import { accessRemoved } from '../models/profile';
 import type { AccountStop } from '../models/availability';
 import { createSelectionReader } from '../selection/reader';
 import { ReadingTask } from '../translation/task';
-import { progressChannel, sameSelection, type PageChoice, type PageCommand, type PageStatus, type TaskAction } from '../translation/protocol';
+import { progressChannel, samePageSelection, type PageChoice, type PageCommand, type PageStatus, type TaskAction } from '../translation/protocol';
 
 function articleURL() {
   // A hash router can itself carry a section anchor, e.g. #/article/2#notes.
@@ -143,7 +143,7 @@ export default defineUnlistedScript(() => {
     }
     if (message.type === 'translate-selection' && background) selection.translate(message.menuText);
     if (message.type === 'choose') choice = message.choice;
-    if (message.type === 'retranslate' && task && !sameSelection(task.selection, message.selection)) {
+    if (message.type === 'retranslate' && task && !samePageSelection(task.selection, message.selection)) {
       stopPage();
     }
     if ((message.type === 'start' || message.type === 'retranslate') && !task) {
