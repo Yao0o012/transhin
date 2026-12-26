@@ -24,17 +24,35 @@ export function sameLinks(before?: Map<string, LinkTarget>, after?: Map<string, 
   return true;
 }
 
-function bindLink(node: HTMLElement, link: LinkTarget, output: HTMLElement) {
+type LinkBindings = Map<string, (target?: LinkTarget) => void>;
+const bindings = new WeakMap<HTMLElement, LinkBindings>();
+
+// Refresh the original per-format bindings without replacing the result.
+// A newly safe link may need a new node if it started as plain text.
+export function updateLinks(output: HTMLElement, links?: Map<string, LinkTarget>) {
+  const current = bindings.get(output);
+  for (const [id, update] of current ?? []) update(links?.get(id));
+  return !links || [...links.keys()].every(id => current?.has(id));
+}
+
+function bindLink(node: HTMLElement, id: string, link: LinkTarget | undefined, output: HTMLElement) {
   function apply({ href, target }: LinkTarget) {
     if (node.getAttribute('href') !== href) node.setAttribute('href', href);
     if (node.getAttribute('target') !== target) node.setAttribute('target', target);
     if (node.getAttribute('rel') !== 'noopener noreferrer') node.setAttribute('rel', 'noopener noreferrer');
   }
-  apply(link);
+  const current = bindings.get(output) ?? new Map();
+  current.set(id, (target?: LinkTarget) => {
+    link = target;
+    if (target) apply(target);
+    else node.removeAttribute('href');
+  });
+  bindings.set(output, current);
+  if (link) apply(link);
   // Click covers both primary pointer and Enter. Recheck even if the
   // observer has not run yet or the reader cancelled the translation task.
   function verify(event: Event) {
-    const anchor = link.source.deref();
+    const anchor = link?.source.deref();
     const target = anchor && output.parentElement?.contains(anchor) && linkTarget(anchor);
     if (target) apply(target);
     else {
@@ -137,7 +155,7 @@ export function appendFormatted(output: HTMLElement, text: string, formats: Inli
     if (kind === 'a') {
       const link = links?.get(id);
       if (!link) continue;
-      bindLink(node, link, output);
+      bindLink(node, id, link, output);
     }
     stack.at(-1)!.node.append(node);
     stack.push({ node, end });

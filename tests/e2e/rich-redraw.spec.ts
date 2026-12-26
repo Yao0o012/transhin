@@ -353,3 +353,82 @@ test('C30 · ambiguous copied labels preserve site nodes inserted on either side
   await expect(article).toHaveTitle(/01$/);
   expect(sent).toEqual([[source]]);
 });
+
+test('C27/C30 · a copied translation with a stale href is removed without losing inserted controls', async ({ extension }) => {
+  const { article, panel, sent } = await discussion(extension,
+    `${comment('private-patch')}<input aria-label="Draft" value="Unsaved">`);
+  const paragraph = article.locator('p');
+  await expect(paragraph).toHaveText(source + result);
+  await paragraph.evaluate(node => {
+    const copy = node.querySelector('span')!.cloneNode(true) as HTMLElement;
+    const anchor = copy.querySelector('a')!;
+    anchor.href = '/stale';
+    anchor.append(document.querySelector('input')!);
+    node.append(copy);
+  });
+  await expect(paragraph.getByRole('link')).toHaveCount(2);
+  await expect(paragraph.locator('a[href="/stale"]')).toHaveCount(0);
+  await expect(paragraph).toHaveText(source + result);
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByRole('heading', { name: 'Cancelled' })).toBeVisible();
+  await paragraph.evaluate(node => {
+    const copy = node.querySelector('span')!.cloneNode(true) as HTMLElement;
+    copy.querySelector('a')!.href = '/stale-after-cancel';
+    node.append(copy);
+  });
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(paragraph).toHaveText(source);
+  await expect(paragraph.getByRole('link')).toHaveCount(1);
+  await expect(article.getByLabel('Draft')).toHaveValue('Unsaved');
+  expect(sent).toEqual([[source]]);
+});
+
+test('C27/C30 · changing a source address during output insertion cannot trigger a repair loop', async ({ extension }) => {
+  const { article, panel, sent } = await discussion(extension, comment('private-update'));
+  const link = article.getByRole('link', { name: '补丁' });
+  await expect(link).toBeVisible();
+  const edits = await article.locator('p').evaluate(async node => {
+    let rounds = 0;
+    const source = node.querySelector('a')!;
+    const observer = new MutationObserver(() => {
+      if (++rounds < 15) source.href = '#target' + rounds;
+    });
+    observer.observe(node, { childList: true });
+    source.href = '#target0';
+    await new Promise(resolve => setTimeout(resolve, 500));
+    observer.disconnect();
+    return { rounds, href: source.href };
+  });
+  expect(edits.rounds).toBeLessThanOrEqual(3);
+  await expect(link).toHaveJSProperty('href', edits.href);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await panel.close();
+  await link.click();
+  await expect(article).toHaveURL(edits.href);
+  await extension.shortcut('Y');
+  await expect(article.locator('p')).toHaveText(source);
+  expect(sent).toEqual([[source]]);
+});
+
+test('C27/C30 · an address observer cannot loop on the translated href either', async ({ extension }) => {
+  const { article, panel, sent } = await discussion(extension, comment('private-cycle'));
+  const paragraph = article.locator('p');
+  await expect(paragraph).toHaveText(source + result);
+  const rounds = await paragraph.evaluate(async node => {
+    const original = node.querySelector('a')!;
+    let count = 0;
+    const observer = new MutationObserver(() => {
+      if (++count < 15) original.href = '#reply' + count;
+    });
+    observer.observe(node.querySelector('span a')!, { attributes: true, attributeFilter: ['href'] });
+    original.href = '#start';
+    await new Promise(resolve => setTimeout(resolve, 300));
+    observer.disconnect();
+    return count;
+  });
+  expect(rounds).toBeLessThanOrEqual(4); // Three updates and a final downgrade to text.
+  await expect(paragraph.getByRole('link')).toHaveCount(1);
+  await expect(paragraph).toHaveText(source + result);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  expect(sent).toEqual([[source]]);
+});

@@ -1,3 +1,4 @@
+import { updateLinks } from './formats';
 import type { ReadingUnit } from './document';
 
 // Keep compact checksums for retired versions, never their translated text or
@@ -8,12 +9,12 @@ function checksum(text: string) {
   return [text.length, value];
 }
 
-type Shape = { fingerprint: string; children: Shape[] };
+type Shape = { fingerprint: string; withoutHref?: string; children: Shape[] };
 
-function fingerprint(node: ChildNode) {
+function fingerprint(node: ChildNode, omitHref = false) {
   if (node instanceof Text) return JSON.stringify(checksum(node.data));
   if (!(node instanceof HTMLElement)) return '';
-  const attributes = [...node.attributes].map(({ name, value }) => [name, checksum(value)]);
+  const attributes = [...node.attributes].filter(attr => !omitHref || attr.name !== 'href').map(({ name, value }) => [name, checksum(value)]);
   return JSON.stringify([node.localName, attributes]);
 }
 
@@ -22,7 +23,10 @@ function fingerprint(node: ChildNode) {
 // The task marker alone is never sufficient evidence for removing a subtree.
 function matchCopy(node: ChildNode, shape: Shape, exact = false): ChildNode[] | undefined {
   if (exact && node.childNodes.length !== shape.children.length) return;
-  if (fingerprint(node) !== shape.fingerprint) return;
+  // A clone loses the activation guard. A stale href alone must not keep
+  // the clone clickable. Live originals still require an exact match.
+  if (fingerprint(node) !== shape.fingerprint
+    && (exact || !shape.withoutHref || fingerprint(node, true) !== shape.withoutHref)) return;
   const earliest: ChildNode[][] = [];
   for (const child of node.childNodes) {
     const expected = shape.children[earliest.length];
@@ -65,6 +69,8 @@ export class PageOutputs {
   private signatures = new Map<string, Shape>();
   private translations = new Set<HTMLElement>();
   private hints = new Map<ReadingUnit, HTMLElement>();
+  private linkUpdates = new Map<HTMLElement, number>();
+  private resetUpdates?: number;
 
   get completed() {
     return this.translations.size;
@@ -81,6 +87,18 @@ export class PageOutputs {
     this.rememberChildren(node);
   }
 
+  refreshLinks(node: HTMLElement, links: ReadingUnit['links'], limit: number) {
+    // Mutation observers can also respond to href changes in the same turn.
+    // Break that feedback by demoting the link, without removing the text.
+    const updates = this.linkUpdates.get(node) ?? 0;
+    if (updates > limit) return true;
+    if (!this.linkUpdates.size) this.resetUpdates = window.setTimeout(() => this.linkUpdates.clear(), 0);
+    this.linkUpdates.set(node, updates + 1);
+    const refreshed = updateLinks(node, updates === limit ? undefined : links);
+    this.rememberChildren(node);
+    return refreshed;
+  }
+
   rememberChildren(node: HTMLElement) {
     // On an update (e.g. Retry), the site may have moved its own children
     // inside the hint. Never adopt them as part of a generated signature.
@@ -89,7 +107,8 @@ export class PageOutputs {
       .filter(child => !updating || fragments.get(child) === this.owner)
       .map(child => {
         fragments.set(child, this.owner);
-        return { fingerprint: fingerprint(child), children: children(child) };
+        const withoutHref = child instanceof HTMLAnchorElement ? fingerprint(child, true) : undefined;
+        return { fingerprint: fingerprint(child), withoutHref, children: children(child) };
       });
     const id = String(this.signatures.size);
     node.dataset.transhinCopy = id;
@@ -132,7 +151,9 @@ export class PageOutputs {
     this.hints.delete(unit);
   }
 
-  clearHints() {
+  stopWatching() {
+    clearTimeout(this.resetUpdates);
+    this.linkUpdates.clear();
     for (const unit of this.hints.keys()) this.removeHint(unit);
   }
 

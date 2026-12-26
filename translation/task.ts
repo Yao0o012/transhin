@@ -102,6 +102,8 @@ export class ReadingTask {
       // A redrawn paragraph also has new source links. Replacing its missing
       // output belongs to the bounded anchor repair below.
       if (!version?.output || unit.end.nextSibling !== version.output || !version.work.translation?.formats) return;
+      if (this.generated.refreshLinks(version.output, unit.links, maxRepairs) || version.repairs >= maxRepairs) return;
+      version.repairs++;
       this.generated.remove(version.output, true);
       this.display(unit, version.work.translation);
     });
@@ -472,7 +474,7 @@ export class ReadingTask {
     this.active.clear();
     this.results.clear();
     this.retired.clear();
-    this.generated.clearHints();
+    this.generated.stopWatching();
   }
 
   cancel() {
