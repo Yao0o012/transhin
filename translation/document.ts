@@ -82,18 +82,20 @@ function translatable(text: string) {
   return !(/\d/.test(words) && /^[\s\d.,/-]+$/.test(numericDate));
 }
 
-type Passage = { node: HTMLElement; end: ChildNode; text: string; code: string[] };
+type Passage = { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[] };
 export type ReadingUnit = Passage & { id: string };
 
 // Flush before a nested block so an item's translation stays above its sublist.
 function passages(node: HTMLElement, collect: (passage: Passage) => void, descend: boolean) {
   let text = '';
   let code: string[] = [];
+  let start: ChildNode | undefined;
   let end: ChildNode | undefined;
   function flush() {
     const normalized = text.replace(/\s+/g, ' ').trim();
-    if (end && translatable(normalized)) collect({ node, end, text: normalized, code });
+    if (start && end && translatable(normalized)) collect({ node, start, end, text: normalized, code });
     text = '';
+    start = undefined;
     end = undefined;
     code = [];
   }
@@ -111,7 +113,10 @@ function passages(node: HTMLElement, collect: (passage: Passage) => void, descen
     }
     const part = readingText(child, code);
     text += part;
-    if (part.trim()) end = child;
+    if (part.trim()) {
+      start ??= child;
+      end = child;
+    }
   }
   flush();
 }
