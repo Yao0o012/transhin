@@ -1,3 +1,4 @@
+import { generatedFragment } from '../translation/outputs';
 import { prose, protect, protectMarkers, restoreCode } from '../translation/code';
 import { blocks, literalElements, readable } from '../translation/document';
 import { singleWord, wordLookup } from './word';
@@ -53,6 +54,7 @@ export function readRange(range: Range) {
   }
   function visit(node: Node): boolean {
     if (!range.intersectsNode(node)) return true;
+    if (generatedFragment(node)) return false;
     if (node instanceof Element) {
       if (!safe(node)) return false;
       if (node.tagName === 'BR') {
@@ -107,6 +109,7 @@ function adjacent(node: Text, offset: number, before: boolean) {
       current = parent;
     }
     current = current[sibling]!;
+    if (generatedFragment(current)) return '';
     while (current instanceof Element) {
       if (current.matches(`${blocks},${literalElements},br`) || !safe(current)) return '';
       if (!current[child]) break;

@@ -88,6 +88,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | B11、B15、B17、B20–B23 | 跨面板暂停与切页、多次改写、改选和配置失效。用原生整页快捷键恢复等待稳定、在途、暂停、空闲和取消后的任务，核对请求中止、重绘后的原文和表单 | [reading-controls](../tests/e2e/reading-controls.spec.ts) |
 | B22、B23 | 锚点、换文章、前进后退、刷新和关页。检查退避与在途请求、已显示内容、授权期间的旧命令 | [navigation](../tests/e2e/navigation.spec.ts) |
 | C26、C28 | 核对调序后的强调、删除线、命令和按键，实际复制命令。跨段借用格式时检查纯文本、进度及零补发，命令丢失时只重试该段 | [行内格式](../tests/e2e/inline-formats.spec.ts)、[边界和嵌套校验](../translation/response.test.ts) |
+| C23、C27、C29、C30 | 在合成讨论页重建在途、已完成和失败的段落，核对各位置的链接、进度、实发内容和三次修复上限。改写、复制和移出嵌套译文节点，取消后再挂回旧副本，用面板和整页快捷键分别恢复，检查原控件、输入值、监听器和样式 | [富文本重绘与恢复](../tests/e2e/rich-redraw.spec.ts) |
 | C26–C28 | 在合成页面调换同名链接顺序，验证鼠标和键盘操作、原事件、窗口隔离和实际请求去向。分别在请求在途、显示后和取消后改动地址，核对基址、协议、下载动作、嵌套与模型伪造地址的回退 | [译文链接](../tests/e2e/translated-links.spec.ts) |
 | C10、C12、C26、C28、C29 | 同组倒序返回不同长度的术语、命令与链接，核对实际目标、逐字复制和纯文本回退。320 像素宽的明暗主题中核对 Flex 标题、Grid 正文、嵌套列表和单元格。另用网站样式隐藏译文链接，核对整段可读、划词和新增正文请求及恢复 | [术语与链接](../tests/e2e/glossary.spec.ts)、[技术页](../tests/e2e/technical-layout.spec.ts)、[展开后的字形边界](../translation/document.test.ts) |
 

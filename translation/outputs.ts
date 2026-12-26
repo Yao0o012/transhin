@@ -8,26 +8,49 @@ function checksum(text: string) {
   return [text.length, value];
 }
 
-function signature(node: Element) {
-  // A translation has one text node. A retry hint can also have a plain button.
-  // Never treat an arbitrary subtree or a site control as a copy.
-  const button = node.lastElementChild;
-  if (node.firstChild?.nodeType !== Node.TEXT_NODE || node.childNodes.length !== (button ? 2 : 1)) return;
-  if (button && (!(button instanceof HTMLButtonElement) || button.childNodes.length !== 1
-    || button.firstChild?.nodeType !== Node.TEXT_NODE)) return;
-  return JSON.stringify([
-    (node.cloneNode(false) as Element).outerHTML, checksum(node.firstChild.textContent!),
-    button && (button.cloneNode(false) as Element).outerHTML, button?.textContent,
-  ]);
+type Shape = { fingerprint: string; children: Shape[] };
+
+function fingerprint(node: ChildNode) {
+  if (node instanceof Text) return JSON.stringify(checksum(node.data));
+  if (!(node instanceof HTMLElement)) return '';
+  const attributes = [...node.attributes].map(({ name, value }) => [name, checksum(value)]);
+  return JSON.stringify([node.localName, attributes]);
+}
+
+// A copied discussion can have additional site children even inside an
+// emphasis or link. Recognize only the original nodes, in their original order.
+// The task marker alone is never sufficient evidence for removing a subtree.
+function matchCopy(node: ChildNode, shape: Shape, exact = false): ChildNode[] | undefined {
+  if (exact && node.childNodes.length !== shape.children.length) return;
+  if (fingerprint(node) !== shape.fingerprint) return;
+  const matched = [node];
+  let index = 0;
+  for (const child of node.childNodes) {
+    const expected = shape.children[index];
+    if (!expected) break;
+    const nested = matchCopy(child, expected, exact);
+    if (nested) {
+      matched.push(...nested);
+      index++;
+    }
+  }
+  if (index === shape.children.length) return matched;
+}
+
+// Selection remains available after cancellation stops the DOM observer.
+// Remember generated nodes by identity without keeping detached content alive.
+const fragments = new WeakMap<Node, string>();
+
+export function generatedFragment(node: Node) {
+  return fragments.has(node);
 }
 
 export class PageOutputs {
   private owner = crypto.getRandomValues(new Uint32Array(2)).join('-');
   private selector = `span[data-transhin][data-transhin-owner="${this.owner}"]`;
-  private originals = new WeakMap<Element, string>();
+  private originals = new WeakMap<Element, Shape>();
   private edited = new WeakSet<Element>();
-  private children = new WeakSet<ChildNode>();
-  private signatures = new Set<string>();
+  private signatures = new Map<string, Shape>();
   private translations = new Set<HTMLElement>();
   private hints = new Map<ReadingUnit, HTMLElement>();
 
@@ -47,32 +70,43 @@ export class PageOutputs {
   }
 
   rememberChildren(node: HTMLElement) {
-    for (const child of node.childNodes) {
-      this.children.add(child);
-      for (const nested of child.childNodes) this.children.add(nested);
-    }
-    const copy = signature(node);
-    if (copy) {
-      this.originals.set(node, copy);
-      this.signatures.add(copy);
-    }
+    const remember = (child: ChildNode): Shape => {
+      fragments.set(child, this.owner);
+      return { fingerprint: fingerprint(child), children: [...child.childNodes].map(remember) };
+    };
+    const id = String(this.signatures.size);
+    node.dataset.transhinCopy = id;
+    const shape = { fingerprint: fingerprint(node), children: [...node.childNodes].map(remember) };
+    this.originals.set(node, shape);
+    this.signatures.set(id, shape);
   }
 
   // Unwrap only our own nodes. A control moved here by the site must keep
   // its identity, live value and listeners, including after observation stops.
+  private unwrap(child: ChildNode) {
+    if (fragments.get(child) !== this.owner) return;
+    for (const nested of [...child.childNodes]) this.unwrap(nested);
+    child.replaceWith(...child.childNodes);
+  }
+
   remove(node: HTMLElement, keepExcluded = false) {
     this.translations.delete(node);
-    for (const child of [...node.childNodes]) {
-      if (!this.children.has(child)) continue;
-      child.replaceWith(...[...child.childNodes].filter(nested => !this.children.has(nested)));
-    }
+    for (const child of [...node.childNodes]) this.unwrap(child);
     // A site may put new content in the generated shell. Avoid interpreting it
     // as fresh source text during a repair. Unwrap it once observation ends.
     if (!keepExcluded || !node.hasChildNodes()) node.replaceWith(...node.childNodes);
   }
 
   overwritten(node: HTMLElement) {
-    return this.edited.delete(node) && signature(node) !== this.originals.get(node);
+    if (!this.edited.delete(node)) return false;
+    // On the live original an *extra* child belongs to the site, even when
+    // it looks just like an adjacent generated node. Never adopt it.
+    const matched = matchCopy(node, this.originals.get(node)!, true);
+    if (!matched) return true;
+    if (matched.every(child => child === node || fragments.get(child) === this.owner)) return false;
+    // Replacing an anchor with identical markup loses its activation guard.
+    for (const child of matched) if (child !== node) fragments.set(child, this.owner);
+    return true;
   }
 
   removeHint(unit: ReadingUnit) {
@@ -85,10 +119,29 @@ export class PageOutputs {
     for (const unit of this.hints.keys()) this.removeHint(unit);
   }
 
-  private removeCopy(node: Element) {
+  private removeCopy(node: HTMLElement, keepExcluded = false) {
     if (this.originals.has(node)) return;
-    const copy = signature(node);
-    if (copy && this.signatures.has(copy)) node.remove();
+    const shape = this.signatures.get(node.dataset.transhinCopy!);
+    const matched = shape && matchCopy(node, shape);
+    if (!matched) return;
+    for (const child of matched) if (child !== node) fragments.set(child, this.owner);
+    this.originals.set(node, shape);
+    this.remove(node, keepExcluded);
+  }
+
+  // A site can lift just an inline or text node out of the marked shell.
+  // Check identities before the next prose scan, and once more on restore.
+  private removeFragments(root: Node, restoring = false) {
+    const iterator = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    const moved: ChildNode[] = [];
+    for (let node = iterator.nextNode(); node; node = iterator.nextNode()) {
+      if (fragments.get(node) !== this.owner) continue;
+      const parent = node.parentElement;
+      if (!restoring && (node instanceof HTMLButtonElement
+        || (parent && (fragments.get(parent) === this.owner || this.originals.has(parent))))) continue;
+      moved.push(node as ChildNode);
+    }
+    for (const child of moved) this.unwrap(child);
   }
 
   // Check clones before source reconciliation. Only repair the anchors afterwards.
@@ -96,17 +149,19 @@ export class PageOutputs {
     let checkAnchors = false;
     for (const change of changes) {
       const parent = change.target instanceof HTMLElement ? change.target : change.target.parentElement;
-      if (parent && this.translations.has(parent)) {
-        this.edited.add(parent);
+      const output = parent?.closest<HTMLElement>(this.selector);
+      if (output && this.translations.has(output)) {
+        this.edited.add(output);
         checkAnchors = true;
       }
       if (change.removedNodes.length) checkAnchors = true;
       for (const node of change.addedNodes) {
         if (node instanceof Element && this.originals.has(node)) continue;
         checkAnchors = true;
+        this.removeFragments(node);
         if (!(node instanceof Element)) continue;
-        if (node.matches(this.selector)) this.removeCopy(node);
-        for (const clone of node.querySelectorAll(this.selector)) this.removeCopy(clone);
+        if (node instanceof HTMLElement && node.matches(this.selector)) this.removeCopy(node, true);
+        for (const clone of node.querySelectorAll<HTMLElement>(this.selector)) this.removeCopy(clone, true);
       }
     }
     return checkAnchors;
@@ -119,6 +174,7 @@ export class PageOutputs {
       if (this.originals.has(clone)) this.remove(clone);
       else this.removeCopy(clone);
     }
+    this.removeFragments(document, true);
     this.signatures.clear();
   }
 }

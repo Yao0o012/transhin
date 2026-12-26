@@ -99,7 +99,9 @@ export class ReadingTask {
     }, changes => this.generated.inspect(changes) ? () => this.repairAnchors() : undefined, unit => {
       // Only the local target changed. Keep the same work and repair budget.
       const version = this.active.get(unit);
-      if (!version?.output || !version.work.translation?.formats) return;
+      // A redrawn paragraph also has new source links. Replacing its missing
+      // output belongs to the bounded anchor repair below.
+      if (!version?.output || unit.end.nextSibling !== version.output || !version.work.translation?.formats) return;
       this.generated.remove(version.output, true);
       this.display(unit, version.work.translation);
     });
@@ -302,12 +304,18 @@ export class ReadingTask {
     else this.total++;
     const version = { repairs: 0, ...previous, work, returning: !!previous, position: positionOf(unit) };
     this.active.set(unit, version);
-    if (previous && previous.position.path[0]!.ref.deref() !== unit.node
-      && (previous.failed || work.translation)) version.repairs++;
-    if (version.repairs > maxRepairs + 1) {
-      version.failed = true;
-      this.failed++;
-    } else if (work.failed || previous?.failed || version.repairs > maxRepairs) this.showRetry(unit);
+    // Clearing a paragraph and then refilling it replaces the anchor even
+    // when its element survives. Hiding an unchanged paragraph does not.
+    if (previous && (previous.position.path[0]!.ref.deref() !== unit.node
+      || previous.position.end.deref() !== unit.end) && (previous.failed || work.translation)) {
+      if (version.repairs >= maxRepairs) {
+        if (previous.failed) this.failed++;
+        else this.showRetry(unit);
+        return;
+      }
+      version.repairs++;
+    }
+    if (work.failed || previous?.failed) this.showRetry(unit);
     else if (work.translation) this.display(unit, work.translation);
     else this.queue.push(unit);
   }
@@ -403,7 +411,7 @@ export class ReadingTask {
       if (!output) continue;
       const overwritten = version.output && this.generated.overwritten(output);
       if ((!overwritten && unit.end.nextSibling === output) || !isCurrent(unit)) continue;
-      if (version.output && (overwritten || version.repairs >= maxRepairs)) {
+      if (version.output) {
         this.generated.remove(output, true);
         version.output = undefined;
         if (version.repairs < maxRepairs) {
@@ -429,7 +437,6 @@ export class ReadingTask {
       if (this.controller.signal.aborted || !this.active.has(unit) || !isCurrent(unit)) return;
       this.generated.rememberChildren(hint);
       version.failed = false;
-      version.repairs = 0;
       this.failed--;
       if (version.work.translation) {
         this.generated.removeHint(unit);
