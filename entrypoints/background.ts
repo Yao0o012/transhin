@@ -2,6 +2,7 @@ import { closeTab, leaveArticle, readUsage } from '../usage/service';
 import { loadBatchLimits } from '../translation/batch';
 import { currentRules, notifyRuleChange } from '../translation/rules';
 import { handlePrompts } from '../prompts/service';
+import { handleCache } from '../cache/service';
 import { handleGlossary } from '../glossary/service';
 import { showCommandPanel, togglePage, translateSelection, verifyPage } from '../translation/commands';
 import { resolveSelection } from '../selection/settings';
@@ -61,6 +62,10 @@ export default defineBackground(() => {
     }
     if (typeof message?.type === 'string' && message.type.startsWith('glossary.')) {
       handleGlossary(message, sender).then(reply, () => reply(null));
+      return true;
+    }
+    if (typeof message?.type === 'string' && message.type.startsWith('cache.')) {
+      handleCache(message, sender).then(reply, () => reply(null));
       return true;
     }
     if (message?.type === 'usage.leave' && isReader(sender) && Number.isSafeInteger(message.articleId)) {
