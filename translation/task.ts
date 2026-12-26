@@ -38,6 +38,7 @@ export class ReadingTask {
   private resetLayout?: () => void;
   private outputs = new Set<HTMLElement>();
   private outputOwner = crypto.getRandomValues(new Uint32Array(2)).join('-');
+  private outputSelector = `span[data-transhin][data-transhin-owner="${this.outputOwner}"]`;
   private generated = new WeakSet<Element>();
   private hints = new Map<ReadingUnit, HTMLElement>();
   private active = new Map<ReadingUnit, Version>();
@@ -262,7 +263,6 @@ export class ReadingTask {
   private checkOutputs(changes: MutationRecord[]) {
     // Sites may clone a rendered subtree, including a stale translation or a
     // retry button without its listener. Only this task's originals can stay.
-    const selector = `[data-transhin-owner="${this.outputOwner}"]`;
     let checkAnchors = false;
     for (const change of changes) {
       if (change.removedNodes.length) checkAnchors = true;
@@ -270,8 +270,8 @@ export class ReadingTask {
         if (node instanceof Element && this.generated.has(node)) continue;
         checkAnchors = true;
         if (!(node instanceof Element)) continue;
-        if (node.matches(selector)) node.remove();
-        for (const clone of node.querySelectorAll(selector)) {
+        if (node.matches(this.outputSelector)) node.remove();
+        for (const clone of node.querySelectorAll(this.outputSelector)) {
           if (!this.generated.has(clone)) clone.remove();
         }
       }
@@ -339,7 +339,13 @@ export class ReadingTask {
 
   restore() {
     this.stop();
-    for (const output of this.outputs) output.remove();
+    const originals = [...this.outputs];
+    for (const output of originals) output.remove();
+    // A site can clone translated paragraphs after cancellation stops observation.
+    // Remove only exact copies, preserving site content that reused a wrapper.
+    for (const clone of document.querySelectorAll(this.outputSelector)) {
+      if (originals.some(output => output.isEqualNode(clone))) clone.remove();
+    }
     this.outputs.clear();
     this.resetLayout?.();
   }

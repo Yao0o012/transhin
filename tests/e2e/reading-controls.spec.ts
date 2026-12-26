@@ -1,0 +1,219 @@
+import { expect, test } from './extension';
+import { customModel, notes, openSettings, saveModel } from './models';
+import { mockTranslations, openArticle, translated, translationRequest } from './reading';
+
+test('B11/B15/B22 · cancelling an idle task keeps results until the shortcut restores even a redrawn paragraph', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <nav><a href="#topic" onclick="this.textContent='Followed'">Jump</a></nav>
+    <p id="topic" style="display:flex">Discussion.</p><p>Invalid.</p>
+    <input aria-label="Draft">`);
+  await article.getByRole('textbox').fill('My notes');
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    const { id, text } = paragraphs[0]!;
+    sent.push(text);
+    return text === 'Invalid.' ? [] : [{ id, text: '讨论。' }];
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('combobox', { name: 'Target language' }).selectOption('Japanese');
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('Waiting for new text')).toBeVisible();
+  await expect(panel.getByText('2 / 2')).toBeVisible();
+  const retry = article.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByRole('heading', { name: 'Cancelled' })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await panel.close();
+
+  const topic = article.locator('#topic');
+  await topic.evaluate(node => {
+    node.replaceWith(node.cloneNode(true));
+    document.body.insertAdjacentHTML('beforeend', '<p>New comment.</p>');
+  });
+  // A site can reuse the wrapper for its own controls during a redraw.
+  await article.getByText('讨论。', { exact: true }).evaluate(output => {
+    const wrapper = output.cloneNode(false);
+    const field = document.createElement('input');
+    field.setAttribute('aria-label', 'Site notes');
+    field.value = 'Still editing';
+    wrapper.appendChild(field);
+    document.body.appendChild(wrapper);
+  });
+  const reopened = await extension.openPopup(article);
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  await expect(reopened.getByRole('heading', { name: 'Cancelled' })).toBeVisible();
+  await expect(reopened.getByText('2 / 2')).toBeVisible();
+  await expect(topic).toHaveText('Discussion.讨论。');
+  await expect(topic).toHaveCSS('flex-wrap', 'wrap');
+  await reopened.close();
+
+  await extension.shortcut('Y');
+  await expect(topic).toHaveText('Discussion.');
+  await expect(topic).toHaveCSS('flex-wrap', 'nowrap');
+  await expect(article.getByLabel('Draft')).toHaveValue('My notes');
+  await expect(article.getByLabel('Site notes')).toHaveValue('Still editing');
+  await article.getByRole('link', { name: 'Jump' }).click();
+  await expect(article).toHaveURL(/#topic$/);
+  await expect(article.getByRole('link', { name: 'Followed' })).toBeVisible();
+  const restored = await extension.openPopup(article);
+  await expect(restored.getByRole('combobox', { name: 'Target language' })).toHaveValue('Japanese');
+  await expect(restored.getByRole('button', { name: 'Translate this page' })).toBeEnabled();
+  expect(sent).toEqual(['Discussion.', 'Invalid.']);
+});
+
+test('B11/B17/B20/B21 · repeated tab changes preserve a manual pause and only the final stable edit is sent on resume', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>First.</p>');
+  const sent: string[] = [];
+  const release = Promise.withResolvers<void>();
+  mockTranslations(extension, async ({ paragraphs }) => {
+    const { id, text } = paragraphs[0]!;
+    sent.push(text);
+    if (text === 'First.') await release.promise;
+    return [{ id, text: '译 ' + text }];
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await panel.close();
+  await expect.poll(() => sent).toEqual(['First.']);
+
+  const other = await extension.context.newPage();
+  await other.bringToFront();
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id="comment">Second.</p>'));
+  release.resolve();
+  await expect(article.getByText('译 First.')).toBeVisible();
+  await new Promise(resolve => setTimeout(resolve, 1300));
+  expect(sent).toEqual(['First.']);
+  const resumed = await extension.openPopup(article);
+  await expect(resumed.getByText('2 completed')).toBeVisible();
+  await resumed.getByRole('button', { name: 'Pause' }).click();
+  await expect(resumed.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await resumed.close();
+
+  const comment = article.locator('#comment');
+  for (const version of ['Third.', 'Fourth.']) {
+    await other.bringToFront();
+    await comment.evaluate((node, value) => { node.textContent = value; }, version);
+    const paused = await extension.openPopup(article);
+    await expect(paused.getByRole('heading', { name: 'Paused' })).toBeVisible();
+    await expect(paused.getByText('1 pending')).toBeVisible();
+    await expect(paused.getByText('1 completed')).toBeVisible();
+    await expect(paused.getByText(version === 'Third.' ? '1 skipped' : '2 skipped')).toBeVisible();
+    await paused.close();
+  }
+  expect(sent).toEqual(['First.', 'Second.']);
+  const latest = await extension.openPopup(article);
+  await comment.evaluate(node => { node.textContent = 'Final.'; });
+  await expect(latest.getByText('Waiting for text to settle')).toBeVisible();
+  await expect(latest.getByText('4 / 4')).toBeVisible();
+  await latest.getByRole('button', { name: 'Resume' }).click();
+  await expect(latest.getByText('5 / 5')).toBeVisible();
+  await expect(latest.getByText('3 skipped')).toBeVisible();
+  await expect(latest.getByText('2 completed')).toBeVisible();
+  await expect(comment).toHaveText('Final.译 Final.');
+  await latest.getByRole('button', { name: 'Pause' }).click();
+  await expect(latest.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await latest.close();
+  await extension.shortcut('Y');
+  await expect(article.locator('p')).toHaveText(['First.', 'Final.']);
+  expect(sent).toEqual(['First.', 'Second.', 'Final.']);
+});
+
+test('B09/B11/B22 · the page shortcut restores after a changed revision stops new comments and after model deletion', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Opening.</p>');
+  const sent: string[][] = [];
+  mockTranslations(extension, ({ paragraphs, target }, request) => {
+    const { id, text } = paragraphs[0]!;
+    sent.push([request.headers.get('authorization')!, target, text]);
+    return [{ id, text: '译 ' + text }];
+  });
+  const initial = await extension.openPopup(article);
+  await initial.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(initial.getByText('1 completed')).toBeVisible();
+  await initial.getByRole('combobox', { name: 'Target language' }).selectOption('Japanese');
+  await initial.close();
+
+  const replacement = { ...customModel, apiKey: 'synthetic-replacement' };
+  const settings = await openSettings(extension, article);
+  await saveModel(settings, replacement);
+  await settings.close();
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p>Comment.</p>'));
+  const stopped = await extension.openPopup(article);
+  await expect(stopped.getByRole('heading', { name: 'Stopped' })).toBeVisible();
+  await expect(stopped.getByText('1 completed')).toBeVisible();
+  await expect(stopped.getByText('1 cancelled')).toBeVisible();
+  await expect(stopped.getByRole('button', { name: 'Retranslate' })).toBeEnabled();
+  await stopped.close();
+  await extension.shortcut('Y');
+  await expect(article.locator('p')).toHaveText(['Opening.', 'Comment.']);
+  expect(sent).toEqual([['Bearer synthetic-reading-key', 'Simplified Chinese', 'Opening.']]);
+
+  await extension.shortcut('Y');
+  await expect(article.locator('p')).toHaveText(['Opening.译 Opening.', 'Comment.译 Comment.']);
+  const editor = await openSettings(extension, article);
+  editor.once('dialog', dialog => dialog.accept());
+  await editor.getByRole('button', { name: 'Delete Reading' }).click();
+  await expect(editor.getByLabel('Display name')).toHaveValue('');
+  await editor.close();
+  await extension.shortcut('Y');
+  await expect(article.locator('p')).toHaveText(['Opening.', 'Comment.']);
+  const restored = await extension.openPopup(article);
+  await expect(restored.getByRole('button', { name: 'Set up a model' })).toBeVisible();
+  expect(sent).toEqual([
+    ['Bearer synthetic-reading-key', 'Simplified Chinese', 'Opening.'],
+    ['Bearer synthetic-replacement', 'Japanese', 'Opening.'],
+    ['Bearer synthetic-replacement', 'Japanese', 'Comment.'],
+  ]);
+});
+
+test('B11/B15/B22 · new comments use the original account and target until retranslation aborts the old request', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Original.</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('button', { name: 'Add model' }).click();
+  await saveModel(settings, notes);
+  await settings.close();
+  const sent: string[][] = [];
+  const release = Promise.withResolvers<void>();
+  let late: AbortSignal | undefined;
+  for (const url of [customModel.baseUrl, notes.baseUrl]) {
+    extension.mockModel(url, async request => {
+      const { target, paragraphs } = await translationRequest(request);
+      const { id, text } = paragraphs[0]!;
+      sent.push([request.url, (await request.json()).model, target, text]);
+      if (text === 'Comment.' && target === 'Simplified Chinese') {
+        late = request.signal;
+        await release.promise;
+      }
+      return translated([{ id, text: target + ' / ' + text }]);
+    });
+  }
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await panel.getByRole('combobox', { name: 'Model' }).selectOption({ label: notes.name });
+  await panel.getByRole('combobox', { name: 'Target language' }).selectOption('Japanese');
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p>Comment.</p>'));
+  await expect.poll(() => sent).toEqual([
+    ['https://model.test/proxy/v1/chat/completions', 'example-chat', 'Simplified Chinese', 'Original.'],
+    ['https://model.test/proxy/v1/chat/completions', 'example-chat', 'Simplified Chinese', 'Comment.'],
+  ]);
+  await expect(panel.getByText('1 / 2')).toBeVisible();
+  await panel.getByRole('button', { name: 'Retranslate' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => late?.aborted).toBe(true);
+  release.resolve();
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await expect(panel.getByText('Waiting for new text')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['Original.Japanese / Original.', 'Comment.Japanese / Comment.']);
+  await panel.close();
+  await extension.shortcut('Y');
+  await expect(article.locator('p')).toHaveText(['Original.', 'Comment.']);
+  expect(sent.slice(2)).toEqual([
+    ['https://notes.test/v1/chat/completions', 'notes-chat', 'Japanese', 'Original.'],
+    ['https://notes.test/v1/chat/completions', 'notes-chat', 'Japanese', 'Comment.'],
+  ]);
+});
