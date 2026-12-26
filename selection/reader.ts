@@ -235,11 +235,21 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
       view.display(source.range, changed, 'error');
     } else if ('error' in reply && (reply.error === 'auth' || reply.error === 'quota')) {
       showAccountError(source, reply.error);
-    } else view.display(source.range, t('Translation failed.', '翻译失败。'), 'error', () => {
-      if (active || document.hidden || current !== source) return;
-      if (!valid(source)) return close();
-      start(source, selection);
-    });
+    } else {
+      let reason = t('Translation failed.', '翻译失败。');
+      if ('limit' in reply) {
+        const { page, today } = reply.limit;
+        const scope = page && today ? t('Page and daily limits', '单页和每日额度')
+          : page ? t('Page limit', '单页额度') : t('Daily limit', '每日额度');
+        reason = t(`${scope} would be exceeded. Check Usage and performance, then retry.`,
+          `${scope}不足。请在「用量与性能」中查看额度后重试。`);
+      }
+      view.display(source.range, reason, 'error', () => {
+        if (active || document.hidden || current !== source) return;
+        if (!valid(source)) return close();
+        start(source, selection);
+      });
+    }
   }
 
   function checkFocus() {

@@ -1,5 +1,5 @@
 import { withTranslationSlot, type SlotOptions } from './concurrency';
-import { reportDailyUsage } from '../usage/service';
+import { reserveUsage } from '../usage/service';
 import { extensionPage } from '../extension-page';
 import { clearRestriction, recordFailure, restriction } from './availability';
 import { chat, listModels, ModelError } from './transport';
@@ -110,16 +110,23 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
       if (latest.waitUntil) return { error: 'rate' };
       if (latest.stop && latest.stop.token !== block.stop?.token) return { error: latest.stop.code };
     }
+    const messages = [
+      { role: 'system' as const, content: 'Translate into Simplified Chinese. Return only the translation.' },
+      { role: 'user' as const, content: 'Good morning.' },
+    ];
+    const settle = await reserveUsage('sample', incognito, messages);
+    if ('limit' in settle) return { error: 'dailyLimit' };
     try {
-      const text = await chat(stored, [
-        { role: 'system', content: 'Translate into Simplified Chinese. Return only the translation.' },
-        { role: 'user', content: 'Good morning.' },
-      ], { signal: options.signal, report: tokens => reportDailyUsage(incognito, { ...tokens, samples: 1 }) });
+      const text = await chat(stored, messages, {
+        signal: options.signal, report: tokens => settle({ ...tokens, samples: 1 }),
+      });
       if (block.stop) await clearRestriction(stored, block.stop.token);
       return { text };
     } catch (error) {
       await recordFailure(stored, error);
       return { error: error instanceof ModelError ? error.code : 'network' };
+    } finally {
+      await settle();
     }
   }, options);
 }
