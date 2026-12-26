@@ -193,8 +193,10 @@ async function splitRetry(extension: Extension, cloneFirst: boolean) {
     const paragraphs = document.querySelectorAll('p');
     if (!cloneFirst) paragraphs[1]!.remove();
     paragraphs[2]!.style.marginTop = '300vh';
-    paragraphs[2]!.replaceWith(paragraphs[2]!.cloneNode(true));
+    const replacement = paragraphs[2]!.cloneNode(true) as HTMLElement;
+    paragraphs[2]!.replaceWith(replacement);
     if (cloneFirst) paragraphs[1]!.remove();
+    replacement.replaceWith(replacement.cloneNode(true));
     document.body.insertAdjacentHTML('beforeend', '<p>New text.</p>');
     window.scrollTo(0, document.body.scrollHeight);
   }, cloneFirst);
