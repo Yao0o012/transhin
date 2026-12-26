@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useState, type R
 import { loadPreferences, migrationNotice, resolvePreferences, type Preferences } from '../preferences';
 import { targets } from '../translation/targets';
 
-function openPreferences() {
+function openPreferences(onInitialLoad: () => void) {
   return navigator.locks.request('preferences', async () => {
     const saved = await loadPreferences();
     if (saved) return saved;
@@ -15,11 +15,13 @@ function openPreferences() {
       interfaceLanguage: language === 'en' || language === 'zh-CN' ? language : 'browser',
     };
     await chrome.storage.local.set(legacy);
+    onInitialLoad();
     return resolvePreferences(legacy);
   });
 }
 
 type PagePreferences = ReturnType<typeof resolvePreferences> & {
+  initialLoad: boolean;
   t(en: string, zh: string): string;
   setPreference(key: keyof Preferences, value: string): void;
 };
@@ -27,9 +29,10 @@ const PreferencesContext = createContext<PagePreferences | null>(null);
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState<ReturnType<typeof resolvePreferences>>();
+  const [initialLoad, setInitialLoad] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    const refresh = () => openPreferences().then(setPreferences, () => setFailed(true));
+    const refresh = () => openPreferences(() => setInitialLoad(true)).then(setPreferences, () => setFailed(true));
     const changed = (changes: Record<string, chrome.storage.StorageChange>) => {
       if (changes.target || changes.theme || changes.interfaceLanguage) void refresh();
     };
@@ -51,7 +54,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   if (failed) return <p role="alert">{migrationNotice}</p>;
   if (!preferences) return null;
   return <PreferencesContext value={{
-    ...preferences,
+    ...preferences, initialLoad,
     t: (en, zh) => preferences.language === 'zh-CN' ? zh : en,
     setPreference(key, value) {
       // Independent keys avoid replacing an edit made in a second settings tab.

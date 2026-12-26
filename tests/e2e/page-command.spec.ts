@@ -71,3 +71,102 @@ test('B11 · the page shortcut starts on a new document and restores after a cha
   await expect(article.getByText('Japanese / Another morning.')).toBeVisible();
   expect(sent).toEqual(['Simplified Chinese', 'Japanese']);
 });
+
+async function shortcutPanel(extension: Extension, key = 'Y') {
+  const [panel] = await Promise.all([
+    extension.context.waitForEvent('page', {
+      predicate: page => page.url().startsWith('chrome-extension://' + extension.id + '/popup.html'),
+      timeout: 3500,
+    }),
+    extension.shortcut(key),
+  ]);
+  return panel;
+}
+
+test('B10 · a restricted page shows access advice in the extension without any text request', async ({ extension }) => {
+  const settings = await readyModel(extension);
+  await settings.close();
+  await extension.context.pages()[0]!.goto('chrome://version');
+  const panel = await shortcutPanel(extension);
+  await expect(panel.getByRole('alert')).toContainText('Cannot access this page');
+  await expect(panel.getByRole('button', { name: 'Translate this page' })).toBeDisabled();
+  expect(extension.requests.filter(request => request.startsWith('POST'))).toHaveLength(1);
+});
+
+test('B10 · the service host is identified and a separate grant never replays an earlier page command', async ({ extension }) => {
+  const settings = await openSettings(extension);
+  await saveModel(settings);
+  await settings.close();
+  const article = await freshArticle(extension);
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    sent.push(text);
+    return { id, text: '翻译成功。' };
+  }));
+  const panel = await shortcutPanel(extension);
+  const grant = panel.getByRole('button', { name: 'Allow access to model.test' });
+  await grant.click();
+  await extension.answerPermission(false);
+  await expect(panel.getByRole('alert')).toContainText('Allow access to model.test');
+  await grant.click();
+  await extension.answerPermission(true);
+  await expect(grant).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Translate this page' })).toBeEnabled();
+  await panel.close();
+  await article.locator('p').evaluate(p => { p.textContent = 'After permission.'; });
+  expect(sent).toEqual([]);
+  await extension.shortcut('Y');
+  await expect(article.getByText('翻译成功。')).toBeVisible();
+  expect(sent).toEqual(['After permission.']);
+});
+
+test.describe('Page command after upgrade', () => {
+  test.use({ upgradeFrom: process.env.TRANSHIN_UPGRADE_FROM ?? '' });
+  test('B08 · direct invocation loads legacy preferences without sending until a new action after restart', async ({ extension, upgradeFrom }) => {
+    const settings = await readyModel(extension);
+    if (upgradeFrom) {
+      await settings.getByRole('link', { name: 'Preferences' }).click();
+      await settings.getByRole('combobox', { name: 'Default target language' }).selectOption({ label: 'Custom…' });
+      await settings.getByRole('textbox', { name: 'Custom language' }).fill('Icelandic');
+      await settings.getByRole('button', { name: 'Apply' }).click();
+    } else {
+      // Recreate the v0.1 extension storage boundary before launching the new version.
+      await settings.goto('chrome-extension://' + extension.id + '/manifest.json');
+      await settings.evaluate(async () => {
+        localStorage.setItem('target', 'Icelandic');
+        await chrome.storage.local.remove(['target', 'theme', 'interfaceLanguage']);
+      });
+    }
+    await extension.restart();
+    const sent: string[][] = [];
+    mockTranslations(extension, async ({ target, paragraphs }, request) => {
+      sent.push([request.url, (await request.json()).model, target, paragraphs[0]!.text]);
+      return paragraphs.map(({ id }) => ({ id, text: 'Halló.' }));
+    });
+    await freshArticle(extension);
+    const migration = await shortcutPanel(extension);
+    await expect(migration.getByText(/preferences.*loaded.*shortcut again/i)).toBeVisible();
+    await expect(migration.getByRole('textbox', { name: 'Custom language' })).toHaveValue('Icelandic');
+    expect(sent).toEqual([]);
+    await extension.restart();
+    const article = await freshArticle(extension);
+    // Chromium may withdraw optional host grants when reloading an unpacked extension.
+    const panel = () => extension.context.pages().find(page =>
+      page.url() === 'chrome-extension://' + extension.id + '/popup.html');
+    await extension.shortcut('Y');
+    await expect.poll(() => !!sent.length || !!panel()).toBe(true);
+    const permission = panel();
+    if (permission) {
+      await expect(permission.getByRole('textbox', { name: 'Custom language' })).toHaveValue('Icelandic');
+      const allow = permission.getByRole('button', { name: 'Allow access to model.test' });
+      await allow.click();
+      await extension.answerPermission(true);
+      await expect(allow).toHaveCount(0);
+      await permission.close();
+      expect(sent).toEqual([]);
+      await extension.shortcut('Y');
+    }
+    await expect(article.getByText('Halló.')).toBeVisible();
+    expect(sent).toEqual([['https://model.test/proxy/v1/chat/completions', 'example-chat', 'Icelandic', 'Another morning.']]);
+  });
+});

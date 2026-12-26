@@ -1,11 +1,11 @@
-import { togglePage } from '../translation/commands';
+import { showCommandPanel, togglePage } from '../translation/commands';
 import { resolveSelection } from '../selection/settings';
 import { handleTranslation, isReader } from '../translation/service';
 import { handleModels } from '../models/service';
 
 export default defineBackground(() => {
   chrome.commands.onCommand.addListener((command, tab) => {
-    if (command === 'toggle-page') void togglePage(tab);
+    if (command === 'toggle-page') void togglePage(tab).catch(() => showCommandPanel(tab));
   });
   chrome.runtime.onConnect.addListener(handleTranslation);
   chrome.tabs.onActivated.addListener(({ tabId }) => {

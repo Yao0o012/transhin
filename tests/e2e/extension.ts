@@ -71,12 +71,26 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string }>({
         mockModel: models.mockModel,
         answerPermission: allow => answerPermission(profile, allow),
         async restart() {
-          await session.context.close();
           if (upgradePending) {
             await rename(path, join(profile, 'previous'));
             await cp(production, path, { recursive: true });
+            // Reload the updated unpacked extension before restarting. Replacing
+            // files with Chromium shut down can leave the old worker registered.
+            const background = 'chrome-extension://' + session.id + '/background.js';
+            const [worker] = await Promise.all([
+              session.context.waitForEvent('serviceworker', worker => worker.url() === background),
+              session.browser.send('Extensions.loadUnpacked', { path }),
+            ]);
+            await worker.evaluate(async () => {
+              const { serviceWorker } = self as unknown as { serviceWorker: ServiceWorker };
+              if (serviceWorker.state === 'activated') return;
+              await new Promise<void>(resolve => serviceWorker.addEventListener('statechange', () => {
+                if (serviceWorker.state === 'activated') resolve();
+              }));
+            });
             upgradePending = false;
           }
+          await session.context.close();
           session = await launch();
         },
         async openPopup(tab = session.context.pages()[0]!) {
