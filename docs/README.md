@@ -31,6 +31,8 @@ ADR 用递增编号和具体英文短名。若改变已有方案，新 ADR 说�
 
 ## 版本规格
 
+v0.3.0 翻译质量见 [GitHub Issue #34](https://github.com/jnyer/transhin/issues/34)、[规格快照](specs/v0.3.0.md)和[版本衔接](ROADMAP.md#v030-的规格约定)。[23 个子任务与直接依赖](specs/v0.3.0-tickets.md)记录拆分时的 GitHub 关系。可按 [C01–C32 查找用户故事和具体任务](specs/v0.3.0-tickets.md#按验收场景查找任务)，各项尚待开发和验证。
+
 v0.2.0 日常阅读见 [GitHub Issue #16](https://github.com/jnyer/transhin/issues/16)、[规格快照](specs/v0.2.0.md)和 [17 个子任务与直接依赖](specs/v0.2.0-tickets.md)。可按 [B01–B25 查找对应任务](specs/v0.2.0-tickets.md#按验收场景查找任务)。
 
 - [初次验收](acceptance-v0.2.0.md)按 B01–B25 和 A01–A13 记录观察结果。

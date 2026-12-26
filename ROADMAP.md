@@ -1,19 +1,29 @@
 # Transhin 路线图
 
-**v0.2.0 本地加载版已完成审查修复和受控环境复测。** [验收记录](docs/acceptance-v0.2.0.md#审查修复后复测)列出构建、首版升级、站点屏蔽和仍需补测的入口。[首版代码与验收记录](https://github.com/jnyer/transhin/commit/b76a6ba94cea55e21713fae303316b8d163f1ddf) 已合入 `main`，[#1 及 14 个子任务](docs/specs/v0.1.0-tickets.md) 已完成。未发布正式版，未上架 Chrome Web Store。每个阶段都以可在 Chrome 本地加载为目标。
+**v0.3.0「翻译质量」已发布[开发规格 #34](https://github.com/jnyer/transhin/issues/34)，待开发验收。** [v0.2.0 本地加载版](https://github.com/jnyer/transhin/commit/517b65163a2bc39426e26aa8dd0958981a1de3b6)已合入 `main`，[验收记录](docs/acceptance-v0.2.0.md#审查修复后复测)列出构建、首版升级、站点屏蔽和仍需补测的入口。未发布正式版，未上架 Chrome Web Store。
 
-依据 [Q38](docs/product/decisions.md#q38)、[Q49](docs/product/decisions.md#q49) 和 [#1 的版本范围](docs/specs/v0.1.0.md#out-of-scope)。v0.2.0 已有[开发规格和验收清单](docs/specs/v0.2.0.md)，后续版本仍按产品方向列出。尚无确定发布日期或工期。
+依据 [Q38](docs/product/decisions.md#q38)、[Q49](docs/product/decisions.md#q49) 和 [#1 的版本范围](docs/specs/v0.1.0.md#out-of-scope)。每个阶段都以可在 Chrome 本地加载为目标，后续版本尚无确定发布日期或工期。
 
 | 版本 | 状态 | 读者获得的能力 | 相关决策 |
 | --- | --- | --- | --- |
 | v0.1.0 翻译核心 | 已合入，已验收 | 配置自有模型、测试翻译、选择目标语言、整页双语、任务控制、恢复原文 | [首版规格](docs/specs/v0.1.0.md) · [实测范围](docs/acceptance-v0.1.0.md) |
 | v0.2.0 日常阅读 | [#16](https://github.com/jnyer/transhin/issues/16) · [17 个子任务](docs/specs/v0.2.0-tickets.md) · [修复后复测](docs/acceptance-v0.2.0.md#审查修复后复测) | 选中词句后主动翻译、语境释义、独立划词模型、右键和快捷键。可视区域优先，预取两屏，跟进新增及稳定后的变化文字 | Q6、Q7、Q9、Q11、Q16、Q19、Q20、Q29、Q41 |
-| v0.3.0 翻译质量 | 规划中 | 多段上下文、风格与提示词、用户术语表、译文富文本还原 | Q14、Q15、Q17、Q18、Q44 |
+| v0.3.0 翻译质量 | [规格 #34](https://github.com/jnyer/transhin/issues/34) · [23 个子任务](docs/specs/v0.3.0-tickets.md) · [C01–C32 验收清单](docs/specs/v0.3.0.md#v030-验收清单) | 相邻段落上下文、翻译风格与自定义提示词、用户术语表、译文富文本还原 | Q14、Q15、Q17、Q18、Q44、Q46 |
 | v0.4.0 成本与性能 | 规划中 | 本地缓存、批量与并发控制、用量统计、单页和每日额度保护 | Q21、Q22、Q41、Q48 |
 | v0.5.0 个性化 | 规划中 | 按站点授权与规则、自动翻译、可选悬浮按钮、样式预览及导入导出 | Q7、Q20、Q27、Q30–Q32、Q46、Q47 |
 | v1.0.0 正式版准备 | 规划中 | 完整兼容性回归、开源与发布文档、商店上架准备 | Q1、Q37、Q38、Q50 |
 
-## 接手 v0.2.0
+## 接手 v0.3.0
+
+先核对 [#34 正文、评论和依赖](https://github.com/jnyer/transhin/issues/34)，离线可查[规格快照](docs/specs/v0.3.0.md)。结合[阶段衔接](docs/ROADMAP.md#v030-的规格约定)和[当前引擎](docs/architecture/translation-engine.md)区分基线与新需求。
+
+拆分时 [#35–#38 可并行开始](docs/specs/v0.3.0-tickets.md#从哪些任务开始)。按[直接前置](docs/specs/v0.3.0-tickets.md#任务与直接前置)和 GitHub 最新状态判断后续任务，最后由 [#57](https://github.com/jnyer/transhin/issues/57) 负责整体验收。
+
+- C01–C14 验证设置和升级、翻译规则的优先级、术语匹配及划词接收方。
+- C15–C25 验证上下文组合、逐段校验、同文复用、动态任务和失败隔离。
+- C26–C32 验证译文富文本、纯文本回退、恢复原文及普通和无痕窗口的数据边界。
+
+## v0.2.0 回归基线
 
 先读取 [#16 正文、评论和依赖](https://github.com/jnyer/transhin/issues/16)，离线可查[规格快照](docs/specs/v0.2.0.md)。结合 [50 项决策](docs/product/decisions.md)、[跨版本约束](docs/ROADMAP.md)和[翻译引擎](docs/architecture/translation-engine.md)核对以下变化。
 
