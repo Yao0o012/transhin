@@ -1,9 +1,9 @@
-import { prose, sameMarkers } from '../translation/code';
+import { escapeLiteral, prose, sameMarkers } from '../translation/code';
 import type { InterfaceLanguage, Selection } from '../translation/protocol';
 
 export type Operation =
   | { id: string; mode: 'translation'; text: string }
-  | { id: string; mode: 'word'; text: string; language: InterfaceLanguage; sentence?: string; offset?: number };
+  | { id: string; mode: 'word'; text: string; language: InterfaceLanguage; wholeWord: boolean; sentence?: string; offset?: number };
 export type SelectionRequest = Selection & { operation: Operation };
 
 export function selectionMessages({ target, operation }: SelectionRequest) {
@@ -29,7 +29,7 @@ export function selectionMessages({ target, operation }: SelectionRequest) {
   ];
 }
 
-export function selectionResult(operation: Operation, content: string, apiKey: string) {
+export function selectionResult(operation: Operation, content: string, apiKey: string, term?: string) {
   const item = JSON.parse(content);
   if (item?.id !== operation.id || item.mode !== operation.mode || typeof item.text !== 'string'
     || !item.text.trim() || (apiKey && item.text.includes(apiKey))) return;
@@ -37,8 +37,10 @@ export function selectionResult(operation: Operation, content: string, apiKey: s
   if (operation.mode === 'word') {
     if (!/[\p{L}\p{N}\p{S}]/u.test(prose(text))) return;
     const chinese = operation.language === 'zh-CN';
-    if (!operation.sentence) return (chinese ? '无可用语境 · 一般释义' : 'No sentence context · General meaning') + '\n' + text;
-    const main = (chinese ? '当前语境' : 'In this sentence') + '\n' + text;
+    if (apiKey && term?.includes(apiKey)) return;
+    const local = term ? [chinese ? '我的术语' : 'My term', escapeLiteral(term), ''].join('\n') : '';
+    if (!operation.sentence) return local + (chinese ? '无可用语境 · 一般释义' : 'No sentence context · General meaning') + '\n' + text;
+    const main = local + (chinese ? '当前语境' : 'In this sentence') + '\n' + text;
     const other = item.alternatives ?? [];
     if (!Array.isArray(other) || other.some(value => typeof value !== 'string' || !value.trim()
       || (apiKey && value.includes(apiKey)))) return;

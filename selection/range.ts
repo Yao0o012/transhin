@@ -1,6 +1,6 @@
 import { prose, protect, protectMarkers, restoreCode } from '../translation/code';
 import { blocks, literalElements, readable } from '../translation/document';
-import { singleWord, wordContext } from './word';
+import { singleWord, wordLookup } from './word';
 
 function safe(element: Element) {
   if (!(element instanceof HTMLElement) || !readable(element)) return false;
@@ -89,24 +89,26 @@ export function readRange(range: Range) {
 }
 
 export type SelectedText = NonNullable<ReturnType<typeof readRange>> & {
-  context?: ReturnType<typeof wordContext>;
+  lookup?: ReturnType<typeof wordLookup>;
 };
 
-function contextOf({ text, word }: SelectedText) {
-  return word && wordContext(text, word.node, word.offset);
+function lookupOf({ text, word }: SelectedText) {
+  return word && wordLookup(text, word.node, word.offset);
 }
 
 // A passive selection must not scan any surrounding prose.
 export function readLookup(): SelectedText | undefined {
   const source = readSelection();
-  if (source) return { ...source, context: contextOf(source) };
+  if (source) return { ...source, lookup: lookupOf(source) };
 }
 
 export function matches(source: SelectedText, next?: SelectedText) {
   if (!next || next.text !== source.text) return false;
-  if (source.context) {
-    const context = contextOf(next);
-    if (source.context.sentence !== context?.sentence || source.context.offset !== context.offset) return false;
+  if (source.lookup) {
+    const lookup = lookupOf(next);
+    const { wholeWord, context } = source.lookup;
+    if (wholeWord !== lookup?.wholeWord || context?.sentence !== lookup.context?.sentence
+      || context?.offset !== lookup.context?.offset) return false;
   }
   return source.word?.offset === next.word?.offset
     && source.nodes.length === next.nodes.length && source.nodes.every((node, i) => node === next.nodes[i])
