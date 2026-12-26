@@ -62,8 +62,10 @@ test('A06 · an entirely matching page stays intact with no request and an expla
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await extension.answerPermission(true);
-  await expect(popup.getByText('No text needs translation.')).toBeVisible();
-  await expect(popup.getByRole('button', { name: 'Translate this page' })).toBeEnabled();
+  await expect(popup.getByText('Waiting for new text')).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Pause' })).toBeEnabled();
+  await expect(popup.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  await expect(popup.getByRole('button', { name: 'Restore original' })).toBeEnabled();
   await expect(article.locator('body')).toHaveText('这篇文章介绍 React。示例');
   expect(sent).toEqual([]);
 });
