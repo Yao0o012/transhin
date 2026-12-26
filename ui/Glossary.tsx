@@ -15,6 +15,10 @@ type Draft = {
   translation: string;
 };
 
+function focusAlert(element: HTMLElement | null) {
+  element?.focus();
+}
+
 function request(message: GlossaryRequest): Promise<GlossaryReply | null> {
   return chrome.runtime.sendMessage(message).catch(() => null);
 }
@@ -23,16 +27,29 @@ export function Glossary() {
   const { t, target } = usePreferences();
   const [entries, setEntries] = useState<GlossaryEntry[] | null>();
   const [draft, setDraft] = useState<Draft>();
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ field?: string; message?: string }>();
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!error?.field) return;
+    const input = form.current?.elements.namedItem(error.field);
+    if (input instanceof HTMLElement) input.focus();
+  }, [error]);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const add = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!draft && !busy) add.current?.focus();
   }, [draft, busy]);
   useEffect(() => {
-    void request({ type: 'glossary.read' }).then(result => setEntries(result?.entries ?? null));
+    // Storage events are ordered. A late read or save reply could otherwise undo a newer event.
+    function changed(changes: Record<string, chrome.storage.StorageChange>) {
+      if (changes.glossary) setEntries((changes.glossary.newValue ?? []) as GlossaryEntry[]);
+    }
+    chrome.storage.local.onChanged.addListener(changed);
+    void request({ type: 'glossary.read' }).then(result => setEntries(current => current ?? result?.entries ?? null));
+    return () => chrome.storage.local.onChanged.removeListener(changed);
   }, []);
   if (entries === null) return <p role="alert">{t('Reopen settings to load the glossary.', '词条加载失败，请重新打开设置。')}</p>;
   if (!entries) return null;
@@ -40,7 +57,8 @@ export function Glossary() {
   function edit(entry?: GlossaryEntry) {
     const language = entry?.target ?? target;
     setStatus('');
-    setError('');
+    setError(undefined);
+    setStale(false);
     setDraft({
       previous: entry && { id: entry.id, revision: entry.revision },
       source: entry?.source ?? '', keep: entry?.target === null, target: language,
@@ -52,13 +70,17 @@ export function Glossary() {
     return entry.target === null ? t('All languages', '所有目标语言') : targetLabel(entry.target, t);
   }
 
+  const impact = t(
+    'Glossary changes stop page and selection translations in the affected languages. Entries kept in the original affect all languages. Completed page translations stay visible.',
+    '增删或修改词条会停止相关目标语言的整页和划词翻译，保留已显示的整页译文。“始终保留原文”影响所有目标语言。',
+  );
+
   async function remove(entry: GlossaryEntry) {
     const label = entry.source + ' · ' + scope(entry);
-    if (!confirm(t('Delete this term?', '删除这个词条？') + '\n' + label)) return;
+    if (!confirm(t('Delete this term?', '删除这个词条？') + '\n' + label + '\n' + impact)) return;
     setBusy(true);
     const result = await request({ type: 'glossary.delete', previous: { id: entry.id, revision: entry.revision } });
     setBusy(false);
-    if (result) setEntries(result.entries);
     setStatus(!result ? t('Unable to delete. Try again.', '删除失败，请重试。')
       : result.error ? t('This term changed. Review it before deleting.', '词条已变更，请核对后再删除。')
       : t('Term deleted', '已删除词条'));
@@ -71,6 +93,7 @@ export function Glossary() {
     ? { source: draft.source, target: null, translation: null }
     : { source: draft.source, target: draft.target, translation: draft.translation });
   const conflict = term && duplicateTerm(entries, term, draft?.previous);
+  const invalidField = error?.message ? error.field : !stale && conflict ? 'source' : undefined;
   return <div className="space-y-5">
     <p className="text-muted">{t('Your glossary stays in this Chrome profile. Translations are filled in locally.',
       '术语表保存在当前 Chrome 个人资料中。指定译法在本机填回。')}</p>
@@ -84,30 +107,21 @@ export function Glossary() {
       </label>
       <button ref={add} className="primary" disabled={!!draft || busy} onClick={() => edit()}>{t('Add term', '新增词条')}</button>
     </div>
-    {draft && term && <form key={draft.previous?.id ?? 'new'} className="panel p-5" onSubmit={async event => {
+    {draft && term && <form ref={form} onInput={() => setError(undefined)} key={draft.previous?.id ?? 'new'} className="panel p-5" onSubmit={async event => {
       event.preventDefault();
-      function invalid(name: string, message: string) {
-        setError(message);
-        const input = event.currentTarget.elements.namedItem(name);
-        if (input instanceof HTMLElement) input.focus();
-      }
-      if (!draft.source.trim()) return invalid('source', t('Enter a source term.', '请输入原词。'));
-      if (!draft.keep && !draft.target.trim()) return invalid('target', t('Enter a target language.', '请输入目标语言。'));
-      if (!draft.keep && !draft.translation.trim()) return invalid('translation', t('Enter a preferred translation.', '请输入指定译法。'));
-      if (conflict) return;
-      setError('');
+      if (!draft.source.trim()) return setError({ field: 'source', message: t('Enter a source term.', '请输入原词。') });
+      if (!draft.keep && !draft.target.trim()) return setError({ field: 'target', message: t('Enter a target language.', '请输入目标语言。') });
+      if (!draft.keep && !draft.translation.trim()) return setError({ field: 'translation', message: t('Enter a preferred translation.', '请输入指定译法。') });
+      setError(undefined);
       setBusy(true);
       const result = await request({ type: 'glossary.save', term, previous: draft.previous });
       setBusy(false);
-      if (!result) {
-        setError(t('Unable to save. Try again.', '保存失败，请重试。'));
-        return;
-      }
-      setEntries(result.entries);
-      if (result.error) {
-        if (result.error === 'stale') setError(t('This term changed. Reopen it to edit the latest version.', '词条已变更，请重新打开最新版本。'));
-        return;
-      }
+      if (!result) return setError({ message: t(
+        'Unable to save locally. Check available storage and try again.',
+        '本地保存失败，请检查可用存储空间后重试。',
+      ) });
+      if (result.error === 'stale') return setStale(true);
+      if (result.error === 'duplicate') return setError({ field: 'source' });
       setDraft(undefined);
       setQuery('');
       setStatus(t('Term saved', '已保存词条'));
@@ -115,6 +129,7 @@ export function Glossary() {
       <fieldset disabled={busy} className="space-y-4">
         <label className="block">{t('Source term', '原词')}
           <input name="source" className={field} autoFocus value={draft.source}
+            aria-invalid={invalidField === 'source'} aria-describedby={invalidField === 'source' ? 'term-error' : undefined}
             onChange={event => setDraft({ ...draft, source: event.target.value })} />
         </label>
         <label className="flex items-center gap-2">
@@ -131,22 +146,34 @@ export function Glossary() {
             </select>
           </label>
           {draft.custom && <label className="block">{t('Custom language', '自定义语言')}
-            <input name="target" className={field} value={draft.target} maxLength={80}
+            <input name="target" className={field} value={draft.target}
+              aria-invalid={invalidField === 'target'} aria-describedby={invalidField === 'target' ? 'term-error' : undefined} maxLength={80}
               onChange={event => setDraft({ ...draft, target: event.target.value })} />
           </label>}
           <label className="block">{t('Preferred translation', '指定译法')}
             <input name="translation" className={field} value={draft.translation}
+              aria-invalid={invalidField === 'translation'} aria-describedby={invalidField === 'translation' ? 'term-error' : undefined}
               onChange={event => setDraft({ ...draft, translation: event.target.value })} />
           </label>
         </>}
-        {conflict ? <div className="rounded-xl bg-canvas p-3 wrap-anywhere" role="alert">
+        <p className="text-sm leading-relaxed text-muted">{impact}</p>
+        {stale ? <div role="alert" tabIndex={-1} ref={focusAlert}>
+          {entries.some(item => item.id === draft.previous?.id)
+            ? t('This term changed. Review the latest version.', '词条已变更，请核对最新版本。')
+            : t('This term was deleted.', '该词条已删除。')}
+          <button type="button" className={action} onClick={() => {
+            setStale(false);
+            setDraft({ ...draft, previous: undefined });
+          }}>{t('Use draft for a new term', '用草稿新建词条')}</button>
+        </div> : error?.message ? <p role="alert" id="term-error" tabIndex={-1} ref={error.field ? undefined : focusAlert}>{error.message}</p>
+        : conflict && <div className="rounded-xl bg-canvas p-3 wrap-anywhere" role="alert" id="term-error">
           {t('This term already exists', '已有相冲突的词条')} · {conflict.source} · {scope(conflict)}
           <button type="button" className={action} onClick={() => edit(conflict)}>
             {t('Edit existing term', '编辑已有词条')}
           </button>
-        </div> : error && <p role="alert">{error}</p>}
+        </div>}
         <div className="flex gap-2">
-          <button className="primary">{t('Save term', '保存词条')}</button>
+          <button className="primary" disabled={stale}>{t('Save term', '保存词条')}</button>
           <button className={action} type="button" onClick={() => setDraft(undefined)}>{t('Cancel', '取消')}</button>
         </div>
       </fieldset>

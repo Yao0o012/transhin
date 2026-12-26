@@ -249,6 +249,7 @@ export class ReadingTask {
           }
         }
         const error = 'error' in reply ? reply.error : undefined;
+        if (error === 'rules') return this.stop(error);
         if (error === 'auth' || error === 'quota' || error === 'permission' || error === 'changed') {
           this.issue = { code: error, model: this.selection.model };
           if (error !== 'changed') {
@@ -373,7 +374,7 @@ export class ReadingTask {
     this.publish();
   }
 
-  stopAccount(code: 'auth' | 'quota' | 'permission') {
+  stop(code: 'auth' | 'quota' | 'permission' | 'rules') {
     if (this.controller.signal.aborted) return;
     this.issue = { code, model: this.selection.model };
     this.cancel();
@@ -443,7 +444,7 @@ export class ReadingTask {
     this.track(hint, unit);
   }
 
-  private stop() {
+  private release() {
     this.controller.abort();
     this.rescan = undefined;
     this.stabilizing = false;
@@ -456,12 +457,12 @@ export class ReadingTask {
   }
 
   cancel() {
-    this.stop();
+    this.release();
     this.publish();
   }
 
   restore() {
-    this.stop();
+    this.release();
     this.generated.restore();
     this.resetLayout?.();
   }

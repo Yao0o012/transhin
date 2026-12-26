@@ -1,6 +1,5 @@
-import { promptBody } from '../prompts/service';
-import { normalizeTerm } from '../glossary/entry';
-import { loadGlossary } from '../glossary/service';
+import { currentRules, loadRules } from './rules';
+import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
 import { prepareDirect, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
 import { recordFailure, restriction } from '../models/availability';
@@ -34,8 +33,7 @@ type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: numb
 
 // Select the outbound format, response validation and error origin together.
 // JSON escapes may hide a credential from the transport's raw text check.
-async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: string, prompt?: string) {
-  const terms = (await loadGlossary()).filter(entry => entry.target === null || entry.target === input.target);
+function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: string, terms: Term[], prompt?: string) {
   if ('operation' in input) {
     const { operation } = input;
     if (operation.mode === 'translation') return prepareDirect(input, terms, apiKey, prompt);
@@ -85,6 +83,7 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
 }
 
 class InactiveTab extends Error {}
+class RulesChanged extends Error {}
 
 // A content script may survive Chrome blocking the site. Ask Chrome about
 // this exact top-level document, without reading any text or injecting a reader.
@@ -107,9 +106,10 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   const ref = 'operation' in input
     ? input.operation.mode === 'translation' && input.rules?.shared ? input.rules.prompt : undefined
     : input.prompt;
-  const prompt = ref && await promptBody(ref);
-  if (ref !== undefined && !prompt) return { error: 'changed' };
-  const prepared = await prepareTranslation(input, tabId, profile.apiKey, prompt);
+  const refs = { target, glossaryRevision: input.glossaryRevision, prompt: ref };
+  const rules = await loadRules(refs);
+  if (!rules) return { error: 'rules' };
+  const prepared = prepareTranslation(input, tabId, profile.apiKey, rules.terms, rules.prompt);
   async function beforeSend() {
     // The connection's sender is a snapshot taken before storage and permission checks.
     if (!await hasPageAccess(sender)) {
@@ -117,6 +117,7 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
       throw new Error('Cannot access page');
     }
     if (!(await chrome.tabs.get(tabId)).active) throw new InactiveTab();
+    if (!await currentRules(refs)) throw new RulesChanged();
   }
   if ('local' in prepared && prepared.local) {
     await beforeSend();
@@ -131,6 +132,7 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
     await recordFailure(profile, error, { retries, pageTab });
     throw error;
   });
+  if (!await currentRules(refs)) return { error: 'rules' };
   return parse(value);
 }
 
@@ -154,6 +156,7 @@ export function handleTranslation(port: chrome.runtime.Port) {
     port.onMessage.removeListener(receive);
     translate(input, sender, controller.signal)
       .catch((error): TranslationReply => {
+        if (error instanceof RulesChanged) return { error: 'rules' };
         if (error instanceof InactiveTab) return { inactive: true };
         if (error instanceof ModelError) return { error: error.code, retryAt: error.retryAt };
         return { error: 'invalid' };

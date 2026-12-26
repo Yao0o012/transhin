@@ -1,6 +1,7 @@
 import { accessRemoved } from '../models/profile';
 import type { AccountStop } from '../models/availability';
 import { createSelectionReader } from '../selection/reader';
+import { checkRules } from '../translation/client';
 import { ReadingTask } from '../translation/task';
 import { progressChannel, samePageSelection, type PageChoice, type PageCommand, type PageStatus, type TaskAction } from '../translation/protocol';
 
@@ -104,9 +105,18 @@ export default defineUnlistedScript(() => {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) task?.activate();
   });
-  chrome.runtime.onMessage.addListener((message: PageCommand | AccountStop | { type: 'access.removed'; origins: string[] } | { type: 'activate' } | { type: 'page.blocked' }, sender, reply) => {
+  chrome.runtime.onMessage.addListener((message: PageCommand | AccountStop | { type: 'access.removed'; origins: string[] } | { type: 'activate' } | { type: 'rules.changed' } | { type: 'page.blocked' }, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
     const background = sender.url === chrome.runtime.getURL('background.js');
+    if (message.type === 'rules.changed') {
+      if (!background || blocked) return;
+      void selection.checkRules();
+      const current = task;
+      if (current) void checkRules(current.selection).then(valid => {
+        if (task === current && !valid) current.stop('rules');
+      });
+      return;
+    }
     if (message.type === 'page.blocked' || message.type === 'activate') {
       if (!background || blocked) return;
       if (message.type === 'page.blocked') return blockPage();
@@ -121,7 +131,7 @@ export default defineUnlistedScript(() => {
     if (message.type === 'access.removed') {
       if (!background) return;
       selection.revoke(message.origins);
-      if (task && accessRemoved(task.selection.model.baseUrl, message.origins)) task.stopAccount('permission');
+      if (task && accessRemoved(task.selection.model.baseUrl, message.origins)) task.stop('permission');
       return;
     }
     if (message.type === 'account.stop') {
@@ -130,7 +140,7 @@ export default defineUnlistedScript(() => {
       const model = task?.selection.model;
       // Let the originating page count its own failed paragraph from the direct reply.
       if (!message.fromPage && model?.id === message.id && model.revision === message.revision) {
-        task?.stopAccount(message.code);
+        task?.stop(message.code);
       }
       return;
     }

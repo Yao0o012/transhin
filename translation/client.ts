@@ -1,6 +1,11 @@
 import { backoff } from '../models/failure';
+import type { RuleRefs } from './rules';
 import type { SelectionRequest } from '../selection/format';
 import type { TranslationReply, TranslationRequest } from './protocol';
+
+export function checkRules({ prompt, target, glossaryRevision }: RuleRefs): Promise<boolean> {
+  return chrome.runtime.sendMessage({ type: 'rules.check', prompt, target, glossaryRevision }).catch(() => false);
+}
 
 export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, retries = 0) {
   return new Promise<TranslationReply>(resolve => {

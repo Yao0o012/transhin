@@ -5,7 +5,7 @@ import { modelAdvice } from '../ui/modelAdvice';
 import { migrationNotice } from '../preferences';
 import { samePrompt } from '../prompts/catalog';
 import { restoreCode } from '../translation/code';
-import { request, retryDeadline, wait } from '../translation/client';
+import { checkRules, request, retryDeadline, wait } from '../translation/client';
 import { sameSelection, type PageChoice, type Selection } from '../translation/protocol';
 import { focusedFrame, matches, readLookup, readRange, readSelection, type SelectedText } from './range';
 import type { LookupSelection, SelectionRequest } from './format';
@@ -40,7 +40,21 @@ export function createSelectionReader(choice: () => PageChoice) {
   const { t } = view;
   let current: SelectedText | undefined;
   let active: AbortController | undefined;
-  let pendingModel: Selection['model'] | undefined;
+  let pending: LookupSelection | undefined;
+
+  function changedMessage() {
+    return t('Settings changed. Select the text again.', '设置已更改，请重新选择文字。');
+  }
+
+  async function checkPendingRules() {
+    const operation = active;
+    if (!operation || !pending) return;
+    const valid = await checkRules({ ...pending, prompt: pending.rules?.prompt });
+    if (!valid && operation === active && current && !operation.signal.aborted) {
+      operation.abort();
+      view.display(current.range, changedMessage(), 'error');
+    }
+  }
 
   function showAccountError(source: SelectedText, code: AccountStop['code']) {
     const advice = modelAdvice(t)[code];
@@ -48,7 +62,7 @@ export function createSelectionReader(choice: () => PageChoice) {
   }
 
   function stopAccount({ id, revision, code }: AccountStop) {
-    if (!active || !current || pendingModel?.id !== id || pendingModel.revision !== revision) return;
+    if (!active || !current || pending?.model.id !== id || pending.model.revision !== revision) return;
     active.abort();
     showAccountError(current, code);
   }
@@ -60,9 +74,9 @@ export function createSelectionReader(choice: () => PageChoice) {
   }
 
   function revoke(origins: string[]) {
-    if (!active || !current || !pendingModel || !accessRemoved(pendingModel.baseUrl, origins)) return;
+    if (!active || !current || !pending || !accessRemoved(pending.model.baseUrl, origins)) return;
     active.abort();
-    showPermissionError(current, pendingModel);
+    showPermissionError(current, pending.model);
   }
 
   function checkSource() {
@@ -77,7 +91,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     visibilityTimer = undefined;
     active?.abort();
     active = undefined;
-    pendingModel = undefined;
+    pending = undefined;
     current = undefined;
     view.close();
   }
@@ -143,7 +157,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     }).finally(() => {
       if (active?.signal === signal) {
         active = undefined;
-        pendingModel = undefined;
+        pending = undefined;
       }
     });
   }
@@ -158,7 +172,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     if (!valid(source)) return close();
     if (!resolved) return view.display(source.range, migrationNotice, 'error');
     view.appearance(resolved);
-    const changed = t('Settings changed. Select the text again.', '设置已更改，请重新选择文字。');
+    const changed = changedMessage();
     // A retry may verify the latest preferences but can only send to the original revision.
     if (original && !sameLookup(original, resolved.selection)) {
       return view.display(source.range, changed, 'error');
@@ -170,7 +184,7 @@ export function createSelectionReader(choice: () => PageChoice) {
       return view.display(source.range, t('The prompt was deleted. Check the panel.', '提示词已删除，请在面板中重新选择。'), 'error');
     }
     const selection = original ?? resolved.selection;
-    pendingModel = selection.model;
+    pending = selection;
     view.display(source.range, t('Translating…', '正在翻译…'), 'pending');
     const id = crypto.getRandomValues(new Uint32Array(3)).join('-');
     const input: SelectionRequest = {
@@ -212,7 +226,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     if (text) view.display(source.range, text);
     else if ('error' in reply && reply.error === 'permission') {
       showPermissionError(source, selection.model);
-    } else if ('error' in reply && reply.error === 'changed') {
+    } else if ('error' in reply && (reply.error === 'changed' || reply.error === 'rules')) {
       view.display(source.range, changed, 'error');
     } else if ('error' in reply && (reply.error === 'auth' || reply.error === 'quota')) {
       showAccountError(source, reply.error);
@@ -239,5 +253,5 @@ export function createSelectionReader(choice: () => PageChoice) {
     document.removeEventListener('selectionchange', update);
     close();
   }
-  return { translate, close, stopAccount, revoke, enable, disable };
+  return { translate, close, stopAccount, revoke, enable, disable, checkRules: checkPendingRules };
 }

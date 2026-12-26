@@ -1,3 +1,4 @@
+import { currentRules, notifyRuleChange } from '../translation/rules';
 import { handlePrompts } from '../prompts/service';
 import { handleGlossary } from '../glossary/service';
 import { showCommandPanel, togglePage, translateSelection } from '../translation/commands';
@@ -25,6 +26,7 @@ export default defineBackground(() => {
   }
   chrome.runtime.onStartup.addListener(refreshMenu);
   chrome.storage.local.onChanged.addListener(changes => {
+    if (changes.promptCatalog || changes.glossaryRevisions) void notifyRuleChange();
     if (changes.interfaceLanguage) void refreshMenu();
   });
   chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -56,6 +58,10 @@ export default defineBackground(() => {
     }
     if (typeof message?.type === 'string' && message.type.startsWith('glossary.')) {
       handleGlossary(message, sender).then(reply, () => reply(null));
+      return true;
+    }
+    if (message?.type === 'rules.check' && isReader(sender)) {
+      currentRules(message).then(reply, () => reply(false));
       return true;
     }
     if (message?.type === 'page.access' && isReader(sender)) {

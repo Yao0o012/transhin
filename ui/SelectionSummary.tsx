@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { GlossarySummary } from '../glossary/entry';
 import type { Catalog } from '../models/profile';
 import { selectionChoice } from '../preferences';
 import type { PromptChoices } from '../prompts/catalog';
@@ -7,14 +8,14 @@ import { targetLabel } from './TargetLanguage';
 import { styleLabel } from './TranslationStyle';
 import { usePreferences } from './preferences';
 
-function useTermCount(target: string) {
-  const [saved, setSaved] = useState<{ target: string; count: number | null }>();
+export function useGlossarySummary(target: string) {
+  const [saved, setSaved] = useState<{ target: string; summary: GlossarySummary | null }>();
   useEffect(() => {
     let version = 0;
     async function refresh() {
       const read = ++version;
-      const count = await chrome.runtime.sendMessage({ type: 'glossary.count', target }).catch(() => null);
-      if (read === version) setSaved({ target, count });
+      const summary = await chrome.runtime.sendMessage({ type: 'glossary.summary', target }).catch(() => null);
+      if (read === version) setSaved({ target, summary });
     }
     function changed(changes: Record<string, chrome.storage.StorageChange>) {
       if (changes.glossary) void refresh();
@@ -26,19 +27,18 @@ function useTermCount(target: string) {
       chrome.storage.local.onChanged.removeListener(changed);
     };
   }, [target]);
-  return saved?.target === target ? saved.count : undefined;
+  return saved?.target === target ? saved.summary : undefined;
 }
 
-type Props = { catalog: Catalog; page?: PageChoice; prompts?: PromptChoices | null };
+type Props = { count?: number; catalog: Catalog; page?: PageChoice; prompts?: PromptChoices | null };
 
-export function SelectionSummary({ catalog, page, prompts }: Props) {
+export function SelectionSummary({ catalog, page, prompts, count }: Props) {
   const preferences = usePreferences();
   const { t, selectionProfileId } = preferences;
   const { id, target } = selectionChoice(preferences, catalog.defaultId, page);
   const profile = catalog.profiles.find(item => item.id === id);
   const title = t('Selection translation', '划词翻译');
   const shared = selectionProfileId === '';
-  const count = useTermCount(target);
   const style = page?.style ?? preferences.defaultStyle.id;
   const rules = prompts && pageRules(page ?? {}, style, prompts);
   const name = prompts?.choices.find(item => item.id === rules?.prompt?.id)?.name;

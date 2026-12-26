@@ -1,9 +1,34 @@
-import { duplicateTerm, normalizeTerm, type GlossaryEntry, type GlossaryReply, type GlossaryRequest, type Term } from './entry';
+import { duplicateTerm, normalizeTerm, type GlossarySummary, type GlossaryEntry, type GlossaryReply, type GlossaryRequest, type Term } from './entry';
 
-export async function loadGlossary() {
+type Revision = { target: string | null; version: number };
+export type SavedGlossary = { glossary?: GlossaryEntry[]; glossaryRevisions?: Revision[] };
+
+async function loadGlossary() {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-  const { glossary } = await chrome.storage.local.get<{ glossary?: GlossaryEntry[] }>('glossary');
-  return glossary ?? [];
+  const { glossary = [], glossaryRevisions = [] } = await chrome.storage.local.get<SavedGlossary>(['glossary', 'glossaryRevisions']);
+  return { entries: glossary, revisions: glossaryRevisions };
+}
+
+// Keep the counter even after the last entry is deleted. Adding then deleting a
+// term must not make a previous task's reference valid again.
+async function saveGlossary(entries: GlossaryEntry[], revisions: Revision[], ...targets: Term['target'][]) {
+  for (const target of new Set(targets)) {
+    const item = revisions.find(revision => revision.target === target);
+    if (item) item.version++;
+    else revisions.push({ target, version: 1 });
+  }
+  await chrome.storage.local.set({ glossary: entries, glossaryRevisions: revisions });
+}
+
+export async function applicableTerms(target: string) {
+  const { entries, revisions } = await loadGlossary();
+  return glossaryFor(target, { glossary: entries, glossaryRevisions: revisions });
+}
+
+export function glossaryFor(target: string, { glossary: entries = [], glossaryRevisions: revisions = [] }: SavedGlossary) {
+  const version = (scope: Term['target']) => revisions.find(item => item.target === scope)?.version ?? 0;
+  const terms = entries.filter(entry => entry.target === null || entry.target === target);
+  return { terms, revision: version(null) + ':' + version(target) };
 }
 
 function validate(term: Term): Term | undefined {
@@ -15,19 +40,20 @@ function validate(term: Term): Term | undefined {
   if (target && target.length <= 80 && translation) return { source, target, translation };
 }
 
-export async function handleGlossary(message: GlossaryRequest | { type: 'glossary.count'; target: string },
-  sender: chrome.runtime.MessageSender): Promise<GlossaryReply | number | undefined> {
+export async function handleGlossary(message: GlossaryRequest | { type: 'glossary.summary'; target: string },
+  sender: chrome.runtime.MessageSender): Promise<GlossaryReply | GlossarySummary | undefined> {
   if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0) return;
   const page = sender.url?.split(/[?#]/)[0];
-  if (message.type === 'glossary.count') {
+  if (message.type === 'glossary.summary') {
     if (page !== chrome.runtime.getURL('popup.html') && page !== chrome.runtime.getURL('options.html')) return;
-    return (await loadGlossary()).filter(entry => entry.target === null || entry.target === message.target).length;
+    const { terms, revision } = await applicableTerms(message.target);
+    return { count: terms.length, revision };
   }
   if (page !== chrome.runtime.getURL('options.html')) return;
-  if (message.type === 'glossary.read') return { entries: await loadGlossary() };
+  if (message.type === 'glossary.read') return { entries: (await loadGlossary()).entries };
   if (message.type !== 'glossary.save' && message.type !== 'glossary.delete') return;
   return navigator.locks.request('glossary', async (): Promise<GlossaryReply | undefined> => {
-    const entries = await loadGlossary();
+    const { entries, revisions } = await loadGlossary();
     const { previous } = message;
     const index = entries.findIndex(item => item.id === previous?.id);
     const current = entries[index];
@@ -37,7 +63,7 @@ export async function handleGlossary(message: GlossaryRequest | { type: 'glossar
     if (message.type === 'glossary.delete') {
       if (!current) return;
       entries.splice(index, 1);
-      await chrome.storage.local.set({ glossary: entries });
+      await saveGlossary(entries, revisions, current.target);
       return { entries };
     }
     const term = validate(message.term);
@@ -49,7 +75,7 @@ export async function handleGlossary(message: GlossaryRequest | { type: 'glossar
       }
       entries[index] = { ...term, id: current.id, revision: current.revision + 1 };
     } else entries.push({ ...term, id: crypto.randomUUID(), revision: 1 });
-    await chrome.storage.local.set({ glossary: entries });
+    await saveGlossary(entries, revisions, term.target, current ? current.target : term.target);
     return { entries };
   });
 }
