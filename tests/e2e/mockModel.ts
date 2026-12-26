@@ -13,6 +13,9 @@ export type ModelHandler = (request: Request) => Response | Promise<Response>;
 // grant. Terminate HTTP(S) in this test profile only. Nothing is forwarded.
 export async function mockModels(profile: string) {
   const handlers = new Map<string, ModelHandler>();
+  // A Request follows its controller through a weak reference in Node. Keep
+  // the request alive while a delayed handler waits for a real disconnect.
+  const pending = new Set<Request>();
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url!, 'https://' + req.headers.host);
     const handler = handlers.get(url.origin);
@@ -23,10 +26,15 @@ export async function mockModels(profile: string) {
       method: req.method, headers: req.headers as HeadersInit, signal: controller.signal,
       body: req.method === 'POST' ? await text(req) : undefined,
     });
-    const reply = await handler(request);
-    if (!reply.status) return res.destroy();
-    res.writeHead(reply.status, Object.fromEntries(reply.headers));
-    res.end(Buffer.from(await reply.arrayBuffer()));
+    pending.add(request);
+    try {
+      const reply = await handler(request);
+      if (!reply.status) return res.destroy();
+      res.writeHead(reply.status, Object.fromEntries(reply.headers));
+      res.end(Buffer.from(await reply.arrayBuffer()));
+    } finally {
+      pending.delete(request);
+    }
   }
 
   const keyFile = join(profile, 'fixture.key');
