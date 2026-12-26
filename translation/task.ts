@@ -59,6 +59,7 @@ export class ReadingTask {
   private stabilizing = false;
   private skipped = 0;
   private paused = false;
+  private limit?: TaskProgress['limit'];
   private activation = 0;
   private failed = 0;
   private issue?: TaskProgress['issue'];
@@ -74,7 +75,8 @@ export class ReadingTask {
     const pending = this.total - completed - this.failed - this.skipped;
     return {
       phase: this.controller.signal.aborted ? 'cancelled'
-        : this.paused ? 'paused' : 'running',
+        : this.paused || this.limit ? 'paused' : 'running',
+      limit: this.limit,
       stabilizing: this.stabilizing,
       waiting: this.nextRequest > Date.now(),
       issue: this.issue,
@@ -128,7 +130,10 @@ export class ReadingTask {
 
   setPaused(paused: boolean) {
     // CSS rules may change without notifying the mutation observer.
-    if (!paused) this.rescan?.();
+    if (!paused) {
+      this.rescan?.();
+      this.limit = undefined;
+    }
     this.paused = paused;
     this.publish();
     if (!paused) void this.drain();
@@ -142,7 +147,7 @@ export class ReadingTask {
   }
 
   private get canDispatch() {
-    return !this.controller.signal.aborted && !this.paused && !this.inactive && !document.hidden;
+    return !this.controller.signal.aborted && !this.paused && !this.limit && !this.inactive && !document.hidden;
   }
 
   private priorityOrder(current?: Flight) {
@@ -298,8 +303,8 @@ export class ReadingTask {
     // A retry can reuse the same reading unit. Never accept its earlier response ID.
     const requestNumber = ++this.requestNumber;
     const paragraphs = groups.flatMap((items, index) => items.map(({ text, formats, breaks }) => ({
-      // Keep the document and its reading positions local, including on HTTP pages.
-      id: crypto.getRandomValues(new Uint32Array(3)).join('-'),
+      // Fixed width keeps the estimate stable on resume. getRandomValues also works on HTTP.
+      id: Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16).padStart(8, '0')).join(''),
       text, formats, breaks, group: groups.length > 1 ? index + 1 : undefined,
     })));
     const { retries } = pending[0]!;
@@ -307,23 +312,23 @@ export class ReadingTask {
       if (!this.canDispatch || !batch.every((item, i) =>
         this.active.get(item)?.work === pending[i] && isCurrent(item))) return false;
       // An explicit retry never borrows neighbours or competes with the viewport.
-      if (pending[0]!.manual) {
-        confirmed();
-        return true;
-      }
+      if (pending[0]!.manual) return true;
       // The queue and DOM boundaries may have changed during permission checks.
       const current = readingBatch(this.queue, this.priorityOrder(flight)[0]!, available, adjacent, limits, shareContext);
-      const valid = current.length === groups.length && current.every((items, i) =>
+      return current.length === groups.length && current.every((items, i) =>
         byContext.has(groupKey(items)) && items.length === groups[i]!.length
         && items.every((item, j) => item === groups[i]![j]));
-      if (valid) confirmed();
-      return valid;
+    };
+    const beforeSend = () => {
+      if (!verify()) return false;
+      confirmed();
+      return true;
     };
     const missedGroups = [...byContext].flatMap(([key, members], i) =>
       members.every((work, j) => work.cacheSlot?.key === key && work.cacheSlot.index === j) ? [i + 1] : []);
     const reply = await request({
       ...this.selection, paragraphs, missedGroups, manual: pending[0]!.manual,
-    }, signal, verify, retries);
+    }, signal, beforeSend, retries);
     if (signal.aborted) return;
     if ('withdrawn' in reply) {
       this.rescan?.();
@@ -336,6 +341,15 @@ export class ReadingTask {
     }
     if ('waitUntil' in reply) {
       this.nextRequest = reply.waitUntil;
+      return;
+    }
+    if ('limit' in reply) {
+      if (!verify()) {
+        this.rescan?.();
+        return;
+      }
+      this.limit = reply.limit;
+      this.publish();
       return;
     }
     const affected = new Set([...pending, ...recipients.keys()]);

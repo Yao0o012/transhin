@@ -1,6 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { handleModels } from './service';
+import { readUsage } from '../usage/service';
 import type { Profile } from './profile';
 
 afterEach(() => {
@@ -14,13 +15,18 @@ function sampleService(baseUrl: string) {
     id: crypto.randomUUID(), name: 'Test', provider: 'custom', modelId: 'sample', revision: 1, hasKey: true, baseUrl,
   };
   const sender = { id: 'fixture', url: 'chrome-extension://fixture/options.html' };
+  const data: Record<string, unknown> = { models: { profiles: [{ ...profile, apiKey: 'synthetic-key' }] } };
   vi.stubGlobal('chrome', {
+    windows: { getLastFocused: async () => ({ incognito: false }) },
     runtime: { id: sender.id, getURL: (path: string) => 'chrome-extension://fixture/' + path },
     permissions: { contains: async () => true },
     storage: {
       local: {
         setAccessLevel: async () => {},
-        get: async () => ({ models: { profiles: [{ ...profile, apiKey: 'synthetic-key' }] } }),
+        get: async (key: string | Record<string, unknown>) => typeof key === 'string'
+          ? { [key]: data[key] }
+          : Object.fromEntries(Object.entries(key).map(([name, value]) => [name, data[name] ?? value])),
+        set: async (values: Record<string, unknown>) => { Object.assign(data, values); },
       },
       session: { get: async () => ({}) },
     },
@@ -32,7 +38,7 @@ function sampleService(baseUrl: string) {
     calls.push(() => resolve(Response.json({ choices: [{ message: { content: '早安' } }] })));
   }));
   const probe = () => handleModels({ type: 'model.test', profile }, sender);
-  return { probe, calls };
+  return { probe, calls, usage: () => readUsage(sender) };
 }
 
 test('D21 · sample translations to the same loopback profile wait their turn even with a key', async () => {
@@ -44,7 +50,7 @@ test('D21 · sample translations to the same loopback profile wait their turn ev
     setTimeout(() => controller.abort(), delay);
     return controller.signal;
   });
-  const { probe, calls } = sampleService('https://127.9.1.2/v1');
+  const { probe, calls, usage } = sampleService('https://127.9.1.2/v1');
   const results = [probe(), probe(), probe()];
   for (const [i, result] of results.entries()) {
     await setImmediate();
@@ -52,5 +58,8 @@ test('D21 · sample translations to the same loopback profile wait their turn ev
     await vi.advanceTimersByTimeAsync(24_000);
     calls[i]!();
     await expect(result).resolves.toEqual({ text: '早安' });
+    await expect(usage()).resolves.toMatchObject({
+      today: { calls: i + 1, samples: i + 1, output: (i + 1) * 2, estimatedOutput: (i + 1) * 2 },
+    });
   }
 });

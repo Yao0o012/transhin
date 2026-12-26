@@ -1,4 +1,4 @@
-import { estimateTokens, settleTokens, type Tokens } from '../usage/tokens';
+import { estimateTokens, settleTokens, type UsageTotals } from '../usage/tokens';
 import { classifyFailure, retryAfter } from './failure';
 import { accessFor, normalizeBaseUrl, type Connection, type QueryError } from './profile';
 import { usesModelStudio } from './providers';
@@ -13,15 +13,31 @@ export class ModelError extends Error {
 type Dispatch = {
   signal?: AbortSignal;
   beforeSend?: () => Promise<void>;
-  report?: (tokens: Tokens) => Promise<void>;
+  report?: (tokens: UsageTotals) => Promise<void>;
 };
 
 type ChatMessage = { role: 'user' | 'system'; content: string };
 type ChatBody = { model: string; stream: false; messages: ChatMessage[] };
 
+// A cancelled request must return its slot and tokens even if the browser
+// has not finished the final host check. Never let a late grant resume it.
+async function canSend(base: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const permission = chrome.permissions.contains(accessFor(base));
+  if (!signal) return permission;
+  const cancelled = Promise.withResolvers<never>();
+  const abort = () => cancelled.reject(signal.reason);
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    return await Promise.race([permission, cancelled.promise]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 async function request(profile: Connection, url: string, payload?: ChatBody, dispatch: Dispatch = {}) {
   const base = normalizeBaseUrl(profile.baseUrl);
-  if (!base || new URL(url).origin !== new URL(base).origin || !await chrome.permissions.contains(accessFor(base))) {
+  if (!base || new URL(url).origin !== new URL(base).origin || !await canSend(base, dispatch.signal)) {
     throw new ModelError('permission');
   }
   const { signal } = dispatch;
@@ -49,7 +65,7 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
     // A submitted request may be billed even if reading the response failed.
     if (projection && dispatch.report) {
       const content = Array.isArray(data?.choices) ? data.choices[0]?.message?.content : undefined;
-      await dispatch.report(settleTokens(data?.usage, projection, content));
+      await dispatch.report({ ...settleTokens(data?.usage, projection, content), calls: 1 });
     }
   }
   if (!response.ok || data?.error) {
