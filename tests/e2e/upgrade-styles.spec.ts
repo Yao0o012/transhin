@@ -52,8 +52,10 @@ test('C01 · the first page command after restart keeps both accounts and the cu
   });
   await article.route('https://reader.test/**', route => route.fulfill({ contentType: 'text/html', body: '<p>Good morning.</p>' }));
   await article.goto('https://reader.test/new');
+  await article.bringToFront();
   expect(extension.requests.filter(item => item.startsWith('POST'))).toEqual([]);
   await extension.shortcut('Y');
+  await expect.poll(() => sent.length).toBe(1);
   await expect(article.getByText('Góðan daginn.')).toBeVisible();
   await extension.shortcut('Y');
   await expect(article.locator('body')).toHaveText('Good morning.');
@@ -78,4 +80,8 @@ test('C01 · the first page command after restart keeps both accounts and the cu
   await expect(article.getByRole('dialog')).toContainText('Góðan daginn!');
   expect(sent).toHaveLength(2);
   expect(sent[1]).toEqual([notes.baseUrl + '/chat/completions', 'Bearer ' + notes.apiKey, notes.modelId, 'Icelandic', 'Good morning.']);
+  const settings = await extension.context.newPage();
+  await settings.goto('chrome-extension://' + id + '/options.html');
+  await settings.getByRole('link', { name: '用户术语表' }).click();
+  await expect(settings.getByText('还没有词条')).toBeVisible();
 });

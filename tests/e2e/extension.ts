@@ -71,7 +71,7 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string; loa
         const { extensions } = await browser.send('Extensions.getExtensions');
         const existing = extensions.find(item => item.path === path && item.enabled);
         const { id } = existing ?? await browser.send('Extensions.loadUnpacked', { path });
-        if (!existing) {
+        if (!existing || loadAtStartup) {
           const matches = (worker: Worker) => worker.url() === 'chrome-extension://' + id + '/background.js';
           await waitForActivation(context.serviceWorkers().find(matches) ?? await context.waitForEvent('serviceworker', matches));
         }
