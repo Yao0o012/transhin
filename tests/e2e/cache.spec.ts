@@ -33,6 +33,23 @@ test('D05 · restoring and reopening a new path of the same origin reuses an acc
   await panel.getByRole('button', { name: 'Translate this page' }).click();
   await expect(article.locator('p')).toHaveText(source + '私密示例。');
   expect(received).toEqual([source]);
+  expect(await article.evaluate(() => typeof chrome.runtime?.sendMessage)).toBe('undefined');
+  const access = await panel.evaluate(async () => {
+    const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [reader] = await chrome.scripting.executeScript({
+      target: { tabId: active!.id! },
+      func: async () => {
+        const messages = ['cache.summary', 'cache.read', 'cache.clear', 'cache.toggle'];
+        return Promise.all(messages.map(async type =>
+          !!await chrome.runtime.sendMessage({ type, key: 'f'.repeat(64), enabled: false })));
+      },
+    });
+    return {
+      reader: reader?.result,
+      panel: !!await chrome.runtime.sendMessage({ type: 'cache.clear' }),
+    };
+  });
+  expect(access).toEqual({ reader: [false, false, false, false], panel: false });
   await panel.getByRole('button', { name: 'Restore original' }).click();
   await expect(article.locator('p')).toHaveText(source);
   await panel.close();
