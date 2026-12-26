@@ -48,7 +48,7 @@ export function watchReading(
   target: string,
   signal: AbortSignal,
   publish: (units: ReadingUnit[], stabilizing: boolean, expired: ReadingUnit[]) => void,
-  checkOutputs?: (changes: MutationRecord[]) => void,
+  checkOutputs?: (changes: MutationRecord[]) => (() => void) | undefined,
 ) {
   let current: Candidate[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -127,8 +127,11 @@ export function watchReading(
   // A media query can reveal text without a DOM mutation.
   view.addEventListener('resize', scan, { signal });
   const observer = new view.MutationObserver(records => {
+    // Compare copies before the scan retires their originals. Reattach
+    // remaining translations only after the scan updates their anchors.
+    const repair = checkOutputs?.(records);
     if (records.some(sourceChanged)) scan();
-    checkOutputs?.(records);
+    repair?.();
   });
   observer.observe(doc, { subtree: true, childList: true, characterData: true, attributes: true });
   signal.addEventListener('abort', () => {

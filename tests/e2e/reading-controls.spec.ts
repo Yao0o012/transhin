@@ -116,8 +116,14 @@ test('B11/B17/B20/B21 · repeated tab changes preserve a manual pause and only t
   await latest.getByRole('button', { name: 'Pause' }).click();
   await expect(latest.getByRole('heading', { name: 'Paused' })).toBeVisible();
   await latest.close();
+  await article.getByText('译 Final.', { exact: true }).evaluate(output => {
+    const wrapper = output.cloneNode(false);
+    wrapper.textContent = 'Local annotation';
+    document.body.appendChild(wrapper);
+  });
   await extension.shortcut('Y');
   await expect(article.locator('p')).toHaveText(['First.', 'Final.']);
+  await expect(article.getByText('Local annotation')).toBeVisible();
   expect(sent).toEqual(['First.', 'Second.', 'Final.']);
 });
 
@@ -216,4 +222,55 @@ test('B11/B15/B22 · new comments use the original account and target until retr
     ['https://notes.test/v1/chat/completions', 'notes-chat', 'Japanese', 'Original.'],
     ['https://notes.test/v1/chat/completions', 'notes-chat', 'Japanese', 'Comment.'],
   ]);
+});
+
+test('B11/B22/B23 · a shortcut task ends on restore or a route change, including during stability checks and requests', async ({ extension }) => {
+  const article = await openArticle(extension, '<p id="chapter">Draft.</p>');
+  const sent: string[] = [];
+  const release = Promise.withResolvers<void>();
+  const pending: AbortSignal[] = [];
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    const { id, text } = paragraphs[0]!;
+    sent.push(text);
+    pending.push(request.signal);
+    await release.promise;
+    return [{ id, text: '迟到的译文' }];
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('Waiting for text to settle')).toBeVisible();
+  await panel.close();
+  await extension.shortcut('Y');
+  const restored = await extension.openPopup(article);
+  await expect(restored.getByRole('button', { name: 'Translate this page' })).toBeEnabled();
+  await restored.close();
+  expect(sent).toEqual([]);
+
+  await article.locator('p').evaluate(node => { node.textContent = 'Old article.'; });
+  await extension.shortcut('Y');
+  await expect.poll(() => sent).toEqual(['Old article.']);
+  await article.evaluate(() => { location.hash = 'chapter'; });
+  await expect(article).toHaveURL(/#chapter$/);
+  const same = await extension.openPopup(article);
+  await expect(same.getByText('1 pending')).toBeVisible();
+  expect(pending[0]?.aborted).toBe(false);
+  await same.close();
+  await article.evaluate(() => {
+    history.replaceState({}, '', '?next');
+    document.querySelector('p')!.textContent = 'New article.';
+  });
+  await expect.poll(() => pending[0]?.aborted).toBe(true);
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  expect(sent).toEqual(['Old article.']);
+
+  await extension.shortcut('Y');
+  await expect.poll(() => sent).toEqual(['Old article.', 'New article.']);
+  await extension.shortcut('Y');
+  await expect.poll(() => pending[1]?.aborted).toBe(true);
+  release.resolve();
+  const next = await extension.openPopup(article);
+  await expect(next.getByRole('button', { name: 'Translate this page' })).toBeEnabled();
+  await expect(article.locator('p')).toHaveText('New article.');
+  expect(sent).toEqual(['Old article.', 'New article.']);
 });
