@@ -77,7 +77,7 @@ function protectParagraph({ text, breaks = [], formats, cutStart, cutEnd }: Sour
     expandMarkers(translated, values, markerOffset, ranges);
   return {
     ...source,
-    count: values.length,
+    count: values.length, markerOffset,
     local: /^[\s\p{P}]*$/u.test(prose(source.text)),
     restoreParagraph,
     restore: (translated: string) => restoreParagraph(translated)?.text,

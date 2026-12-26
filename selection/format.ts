@@ -6,7 +6,7 @@ import { sameSelection, type InterfaceLanguage, type PageSelection, type Selecti
 import { isStyle, writingInstructions } from '../translation/styles';
 
 export type Operation =
-  | { id: string; mode: 'translation'; text: string; cutStart?: boolean; cutEnd?: boolean }
+  | { id: string; mode: 'translation'; text: string; literalDigest?: string; cutStart?: boolean; cutEnd?: boolean }
   | { id: string; mode: 'word'; text: string; language: InterfaceLanguage; wholeWord: boolean; sentence?: string; offset?: number };
 export type LookupSelection = Selection & { rules?: Pick<PageSelection, 'style' | 'prompt'> & { shared: boolean } };
 export type SelectionRequest = LookupSelection & { operation: Operation; manual?: boolean };
@@ -40,9 +40,14 @@ export function prepareDirect(input: SelectionRequest, terms: Term[], apiKey: st
   return {
     messages: selectionMessages({ ...input, operation }, prompt),
     pageTab: undefined,
-    parse(value: string): TranslationReply {
+    parse(value: string): TranslationReply & { cacheText?: string } {
       const text = selectionResult(operation, value, apiKey)?.result;
-      return text ? restore(text.split('\n\n')) : { error: 'invalid' };
+      if (!text) return { error: 'invalid' };
+      const reply = restore(text.split('\n\n'));
+      // Store only validated model paragraphs. Terms and commands are still
+      // placeholders, and local-only paragraphs are rebuilt on each read.
+      if (!('result' in reply) || (prompt && text.includes(prompt.replaceAll('\r\n', '\n')))) return reply;
+      return { ...reply, cacheText: JSON.stringify({ text }) };
     },
   };
 }

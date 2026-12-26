@@ -1,3 +1,4 @@
+import { digest as sha256 } from 'ohash/crypto';
 import type { SelectionRequest } from '../selection/format';
 import { codeMarkers } from '../translation/code';
 import type { TranslationRequest } from '../translation/protocol';
@@ -9,23 +10,35 @@ export async function pageCacheKey(url: string, input: TranslationRequest, index
   const item = paragraphs[index];
   if (!item) return;
   const group = paragraphs.filter(p => p.group === item.group);
-  if (group.some(p => p.breaks?.length || p.formats?.length || p.text.match(codeMarkers))) return;
+  if (group.some(p => !p.literalDigest && p.text.match(codeMarkers))) return;
   return digest([
-    'cache:1', 'page:1', new URL(url).origin, 'auto', target,
+    'cache:1', 'page:2', new URL(url).origin, 'auto', target,
     model.id, model.revision, model.provider, model.baseUrl, model.modelId,
     style, prompt?.id, prompt?.revision, glossaryRevision,
-    group.map(p => p.text), group.indexOf(item),
+    group.map(p => [
+      p.text, p.literalDigest, p.breaks, p.formats?.map(({ kind, start, end }) => [kind, start, end]),
+    ]), group.indexOf(item),
   ]);
 }
 
 export async function selectionCacheKey(url: string, input: SelectionRequest) {
-  const { model, target, glossaryRevision, operation } = input;
-  if (operation.mode !== 'word') return;
+  const { model, target, glossaryRevision, operation, rules } = input;
+  const fields = [
+    'cache:1', operation.mode === 'word' ? 'word:1' : 'direct:1', new URL(url).origin, 'auto', target,
+    model.id, model.revision, model.provider, model.baseUrl, model.modelId, glossaryRevision, operation.text,
+  ];
+  if (operation.mode === 'word') return digest([...fields, operation.wholeWord, operation.sentence, operation.offset]);
+  if (!rules || (operation.text.match(codeMarkers) && !operation.literalDigest)) return;
+  const prompt = rules.shared ? rules.prompt : undefined;
   return digest([
-    'cache:1', 'word:1', new URL(url).origin, 'auto', target,
-    model.id, model.revision, model.provider, model.baseUrl, model.modelId, glossaryRevision,
-    operation.text, operation.wholeWord, operation.sentence, operation.offset,
+    ...fields, operation.literalDigest, !!operation.cutStart, !!operation.cutEnd, rules.shared, rules.style, prompt?.id, prompt?.revision,
   ]);
+}
+
+// Compute in the original document. Only the digest crosses to the worker.
+// HTTP pages lack SubtleCrypto, so use the same SHA-256 helper on both schemes.
+export function literalDigest(code: string[]) {
+  if (code.length) return sha256(JSON.stringify(code));
 }
 
 async function digest(fields: unknown[]) {

@@ -3,6 +3,7 @@ import { extensionPage } from '../extension-page';
 import type { Paragraph, TranslationReply, TranslationRequest } from '../translation/protocol';
 import { cacheUsage, clearCache, readTranslation, touchTranslation, writeTranslation } from './database';
 import { pageCacheKey, selectionCacheKey } from './key';
+import { decodePage, encodePage, type ProtectedParagraph } from './page';
 
 export type CacheSummary = { enabled: boolean; count: number; bytes: number };
 
@@ -29,20 +30,42 @@ export async function handleCache(message: { type: string; enabled?: boolean }, 
   });
 }
 
-export async function openPageCache(url: string, input: TranslationRequest) {
+export async function openPageCache(
+  url: string, page: { input: TranslationRequest; paragraphs: ProtectedParagraph[]; prompt?: string },
+  parse: (value: string) => TranslationReply,
+) {
   const original = generation;
   if (!await enabled()) return;
-  const items = await Promise.all(input.paragraphs.map(async ({ id, group }, index) => {
+  const { input, paragraphs } = page;
+  const prompt = page.prompt?.replaceAll('\r\n', '\n');
+  const cacheable = (text: string) => !(prompt && text.replaceAll('\r\n', '\n').includes(prompt))
+    && !paragraphs.some(({ id }) => text.includes(id));
+  const items = await Promise.all(paragraphs.map(async (source, index) => {
+    const { id, group } = source;
     const key = await pageCacheKey(url, input, index);
     if (!key || original !== generation) return;
-    const record = input.manual || input.missedGroups?.includes(group ?? 1) ? undefined : await readTranslation(key);
-    return { id, key, record };
+    // A corrupt slot must be evicted without losing its healthy neighbours.
+    let hit: Paragraph | undefined;
+    const skip = input.manual || input.missedGroups?.includes(group ?? 1);
+    const record = skip ? undefined : await readTranslation(key, text => {
+      try {
+        const item = decodePage(source, text);
+        if (!item || !cacheable(item.text)) return false;
+        const reply = parse(JSON.stringify({ translations: [item] }));
+        if (!('translations' in reply)) return false;
+        hit = reply.translations.find(item => item.id === id);
+        return !!hit;
+      } catch {
+        return false;
+      }
+    });
+    return { id, key, record, source, hit };
   }));
   if (original !== generation) return;
   const entries = items.filter(item => item !== undefined);
   if (!entries.length) return;
   return {
-    hits: entries.flatMap(({ id, record }) => record ? [{ id, text: record.text }] : []),
+    hits: entries.flatMap(({ hit }) => hit ?? []),
     current: () => original === generation,
     onHit(accepted: string[]) {
       return navigator.locks.request('translation-cache', async () => {
@@ -55,17 +78,19 @@ export async function openPageCache(url: string, input: TranslationRequest) {
     write(translations: Paragraph[], accepted: string[]) {
       return navigator.locks.request('translation-cache', async () => {
         if (original !== generation) return;
-        for (const { id, key } of entries) {
+        for (const { id, key, source } of entries) {
           const item = translations.find(p => p.id === id);
-          if (item && accepted.includes(id)) await writeTranslation(key, item.text);
+          if (!item || !accepted.includes(id) || !cacheable(item.text)) continue;
+          const text = encodePage(source, item);
+          if (text) await writeTranslation(key, text);
         }
       });
     },
   };
 }
 
-// Bind a stored meaning to the new operation. The normal selection parser
-// checks it again and assembles the display with the current local term.
+// Bind the whole result to the new operation. The selection parser validates
+// it again and restores this selection's local terms and paragraph positions.
 export async function openSelectionCache(
   url: string, input: SelectionRequest, parse: (value: string) => TranslationReply,
 ) {
