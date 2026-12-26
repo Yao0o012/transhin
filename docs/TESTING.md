@@ -1,6 +1,6 @@
 # 测试与验收指南
 
-当前基线见 [v0.2.0 规格 B01–B25](specs/v0.2.0.md)和[本次验收记录](acceptance-v0.2.0.md)。回归[首版 A01–A13](specs/v0.1.0.md)时，保留 A06 空页零请求和 A09 旧响应不得错位的断言。另检查当前任务仍等待新正文，改写后稳定的可读版本另计并入队。历史结果见[首版记录](acceptance-v0.1.0.md)。
+当前基线见 [v0.2.0 规格 B01–B25](specs/v0.2.0.md)和[审查修复后复测](acceptance-v0.2.0.md#审查修复后复测)。回归[首版 A01–A13](specs/v0.1.0.md)时，保留 A06 空页零请求和 A09 旧响应不得错位的断言。另检查当前任务仍等待新正文，改写后稳定的可读版本另计并入队。历史结果见[首版记录](acceptance-v0.1.0.md)。
 
 ## 常用命令
 
@@ -43,7 +43,7 @@ TRANSHIN_UPGRADE_FROM="$legacy/.output/chrome-mv3" pnpm exec playwright test
 | A01 | 首次设置、偏好、打开面板零模型请求 | [first-run](../tests/e2e/first-run.spec.ts)、[preferences](../tests/e2e/preferences.spec.ts) |
 | A02–A04 | 持久化、密钥隔离、列表失败后手填、试译、连接地址与权限 | [model-catalog](../tests/e2e/model-catalog.spec.ts)、[custom-model](../tests/e2e/custom-model.spec.ts)、[cloud-models](../tests/e2e/cloud-models.spec.ts)、[local-model](../tests/e2e/local-model.spec.ts) |
 | A05–A08 | 段落切分、屏外正文、目标语言、过滤、排版和交互 | [document](../tests/e2e/document.spec.ts)、[language](../tests/e2e/language.spec.ts)、[reading](../tests/e2e/reading.spec.ts) |
-| A09、B17、B20 | 非法项、占位符与重试。改写、替换、隐藏、折叠、删除时核对请求、已处理数和译文对应关系。v0.2.0 允许稳定且可读的新版本单独发送，过期版本计为跳过 | [retry](../tests/e2e/retry.spec.ts)、[reading](../tests/e2e/reading.spec.ts)、[reading-versions](../tests/e2e/reading-versions.spec.ts) 与下列结果对齐单测 |
+| A09、B17、B20 | 非法项、占位符与重试。改写、替换、隐藏、折叠、删除或 CSS 尺寸过渡后核对请求、已处理数和译文对应关系。v0.2.0 允许稳定且可读的新版本单独发送，过期版本计为跳过 | [retry](../tests/e2e/retry.spec.ts)、[reading](../tests/e2e/reading.spec.ts)、[reading-versions](../tests/e2e/reading-versions.spec.ts) 与下列结果对齐单测 |
 | A10–A12 | 任务去重、重译、切页、暂停、超时与限流、账户停止、取消及恢复 | [controls](../tests/e2e/controls.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | A13 | 不能注入或拒绝服务授权时无正文外发 | [reading](../tests/e2e/reading.spec.ts) |
 | B10、B15 | 模型授权与网页临时权限分离，当前文档站点屏蔽、浏览器扩展详情撤权、等待稳定和划词请求途中撤权、重新授权、两个服务分别停止 | [access-removal](../tests/e2e/access-removal.spec.ts) |
@@ -51,7 +51,7 @@ TRANSHIN_UPGRADE_FROM="$legacy/.output/chrome-mv3" pnpm exec playwright test
 | B12、B24 | 划词超时与重试、两个标签页和试译共享限流、账户停止、试译恢复与独立配置。检查实际请求时间、浮窗、面板计数及已完成译文 | [selection-outages](../tests/e2e/selection-outages.spec.ts)、[可控时钟](../tests/e2e/selection-clock.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | B01、B04、B05、B07、B10、B12、B25 | 面板启用划词，完整范围校验、子帧焦点、空行和行内命令保护、授权提示、危险输出、重译期间划词独立与在途失效 | [selection-button](../tests/e2e/selection-button.spec.ts) |
 | B02、B05、B07、B08、B10、B11 | 新文档通过原生快捷键划词，在途重复触发、选区不安全、升级迁移、改键和解绑 | [selection-command](../tests/e2e/selection-command.spec.ts) |
-| B03–B05、B07、B12、B25 | 重复单词的句内位置、无安全语境的回退、句子变化时旧释义失效 | [selection-word](../tests/e2e/selection-word.spec.ts)、[词句边界](../selection/word.test.ts) |
+| B03–B05、B07、B12、B25 | 重复单词的句内位置、裁切区域与无安全语境的回退、句子变化时旧释义失效 | [selection-word](../tests/e2e/selection-word.spec.ts)、[词句边界](../selection/word.test.ts) |
 | B06、B07、B09、B12 | 窗口边缘的长译文、外观和语言、键盘操作、剪贴板授权与拒绝、切换选区、重试前改选，以及整页运行、暂停和取消时的划词 | [selection-dialog](../tests/e2e/selection-dialog.spec.ts) |
 | B08–B11、B22 | 整页命令、改选后恢复、受限页与模型授权。通过 [Chromium 窗口](../tests/e2e/browserUI.ts)派发按键，在 Chrome 扩展快捷键管理页改键和解绑 | [page-command](../tests/e2e/page-command.spec.ts) |
 | B08、B09、B12 | 划词与整页模型的共用和切换、接收方提示、重启后的自定义语言、删除与改名、已有任务隔离 | [selection-model](../tests/e2e/selection-model.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts) |
@@ -75,7 +75,7 @@ Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../model
 
 1. 在 macOS 用 ⌘⇧U 和 ⌘⇧Y，在 Windows 用 Ctrl+Shift+U 和 Ctrl+Shift+Y。使用两个未开过面板的文档，分别验证第一次主动划词与整页翻译。再次按整页键应恢复，零新增请求。Esc 仅关闭打开的划词浮窗。
 2. 在 `chrome://extensions/shortcuts` 把划词改为整页键，核对实际冲突处理和「偏好设置」显示。解绑后检查旧键、选区按钮和面板。用合成文字核对「复制」内容，拒绝剪贴板权限后应能手动选择。
-3. 在受限页调用检查提示。网页临时访问通过跨站导航测试，新文档不应出现旧按钮和译文。另在浏览器允许时单测当前站点拒绝或撤销。[站点屏蔽用例](../tests/e2e/access-removal.spec.ts)只在临时资料中开启 `chrome://flags/#extensions-menu-access-control` 并重启，经过 `chrome://extensions/sitePermissions` 禁止扩展访问合成网页。保持原文档，追加段落并划词，检查不再发送且按钮撤下。此项仅代表实验菜单的站点屏蔽。模型权限在扩展详情中关闭，观察等待及在途工作停止。单独授权后仍应零正文请求，主动重试才发送。
+3. 在受限页调用检查提示。网页临时访问通过跨站导航测试，新文档不应出现旧按钮和译文。另在浏览器允许时单测当前站点拒绝或撤销。[站点屏蔽用例](../tests/e2e/access-removal.spec.ts)只在临时资料中开启 `chrome://flags/#extensions-menu-access-control` 并重启，经过 `chrome://extensions/sitePermissions` 禁止扩展访问合成网页。保持原文档，追加段落并划词，检查不再发送且按钮撤下。另可用模拟服务分别挂起整页和单词响应，屏蔽后切回原文档，观察连接是否中断，解除后是否未经操作就重发。此项仅代表实验菜单的站点屏蔽。模型权限在扩展详情中关闭，观察等待及在途工作停止。单独授权后仍应零正文请求，主动重试才发送。
 4. 用同一路径、同一扩展 ID 从首版升级，验证自定义语言。升级后先试快捷键，若提示需要迁移或授权，观察完成前后均未发送正文，再主动触发。核对新请求的目标、模型和接收地址。
 
 ## 测试能证明什么

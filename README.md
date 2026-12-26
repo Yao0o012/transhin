@@ -1,6 +1,6 @@
 # Transhin
 
-在桌面版 Chrome 里用自己的模型查词、读长文。选中单词查看语境义，或让译文跟在每段原文下方，包括稍后加载的评论。v0.2.0 供本地加载使用。
+在桌面版 Chrome 里用自己的模型查词、读长文。选中单词查看语境义，或让译文跟在每段原文下方，包括稍后加载的评论。v0.2.0 供本地加载使用。[审查修复后复测](docs/acceptance-v0.2.0.md#审查修复后复测)记录了安装包校验值、首装和升级结果，以及仍未验证的操作。
 
 [English guide](#english-guide) · [构建与测试 / Build and test](#build-and-test) · [验收记录 / Test results](docs/acceptance-v0.2.0.md) · [MIT](LICENSE)
 
@@ -43,7 +43,7 @@
 3. 关闭面板继续翻译。切走标签页会暂停新请求，返回后继续。手动「暂停」后需点「继续」。改选后任务仍沿用原参数，点击「重新翻译」才会替换任务。
 4. 「取消」停止跟进并保留已显示的译文。「恢复原文」还会移除译文、提示和划词浮窗。已有任务时，整页快捷键一律恢复原文，包括暂停、等待和取消后。已发请求仍可能计费。换文章后请重新启动。
 
-**排查问题**　局部失败可点击「重试」。密钥或额度异常时检查账户、保存修改并重新试译，再恢复原文并重新开始。Chrome 内部页面、商店、PDF 和嵌入框架内的正文不支持翻译。
+**排查问题**　部分页面用复杂形状裁切文字。扩展无法确认这些区域是否可读时会跳过它们，部分可见文字也可能漏译。局部失败可点击「重试」。密钥或额度异常时检查账户、保存修改并重新试译，再恢复原文并重新开始。Chrome 内部页面、商店、PDF 和嵌入框架内的正文不支持翻译。
 
 ## 权限与隐私
 
@@ -53,7 +53,7 @@
 
 ## English guide
 
-Use your own model in desktop Chrome to look up a word in context or read translations below the original paragraphs, including comments added later. Version 0.2.0 is for local installation.
+Use your own model in desktop Chrome to look up a word in context or read translations below the original paragraphs, including comments added later. Version 0.2.0 is for local installation. See the [post-review checks](docs/acceptance-v0.2.0.md#审查修复后复测) for the tested ZIP checksum, clean install, upgrade and remaining gaps.
 
 ### Install
 
@@ -92,7 +92,7 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 3. Closing the panel keeps translation running. Switching tabs pauses new requests until you return. A manual **Pause** lasts until you click **Resume**. After changing the model or target, click **Retranslate** to replace the running task.
 4. **Cancel** stops following the page and keeps completed translations. **Restore original** also clears translations, notices and the lookup dialog. When a task exists, the page shortcut always restores the original, even after pausing or cancelling and while waiting. Requests already sent may still incur charges. Start again after switching articles.
 
-**Troubleshooting**　Use **Retry** for a failed translation. For key or quota errors, check your account, save any changes and test the model again. Restore the original and start a new translation. Chrome internal pages, the Web Store, PDFs and content inside frames are unsupported.
+**Troubleshooting**　Transhin skips regions with complex clipping paths when it cannot verify their visibility. Some visible text in those regions may be left untranslated. Use **Retry** for a failed translation. For key or quota errors, check your account, save any changes and test the model again. Restore the original and start a new translation. Chrome internal pages, the Web Store, PDFs and content inside frames are unsupported.
 
 ### Permissions and privacy
 
