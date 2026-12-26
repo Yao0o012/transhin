@@ -388,3 +388,30 @@ test('D14 · disabling and clearing restores repeat sends and zero retention', a
   }
   expect(received).toEqual([source, source]);
 });
+
+test('D10 · a page that loses the only recipient during the request cannot populate the cache', async ({ extension }) => {
+  const article = await selectionArticle(extension, articleHtml);
+  const held = Promise.withResolvers<void>();
+  const received: string[] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    const { id, text } = singleParagraph(paragraphs);
+    received.push(text);
+    if (received.length === 1) await held.promise;
+    return [{ id, text: text === source ? '不得写入。' : '后续正文。' }];
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await expect.poll(() => received).toEqual([source]);
+  await article.locator('p').evaluate(node => node.replaceWith(Object.assign(document.createElement('p'), {
+    textContent: 'Subsequent prose.',
+  })));
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  held.resolve();
+  await expect(article.locator('p')).toHaveText('Subsequent prose.后续正文。');
+  await panel.close();
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Usage and performance' }).click();
+  await expect(settings.getByText(/1 entry ·/)).toBeVisible();
+  expect(await cacheEntries(settings)).toMatchObject([{ value: { text: '后续正文。' } }]);
+  expect(received).toEqual([source, 'Subsequent prose.']);
+});

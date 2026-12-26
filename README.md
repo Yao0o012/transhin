@@ -71,7 +71,8 @@
 
 - 调用工具栏、右键菜单或快捷键时，`activeTab` 和 `scripting` 提供当前网页临时访问，`contextMenus` 提供右键入口。无需全站授权。若 Chrome 屏蔽当前网站，扩展在检查到失去访问权后会停止整页和划词操作。解除屏蔽后需要再次主动调用。模型服务需要另行授权，核对主机后再允许。划词缺少权限时，到设置中对该模型点击「获取模型列表」，再重新划词。
 - `storage` 在当前 Chrome 个人资料中保存偏好和配置。密钥**未加密**，限受信任的扩展上下文读取，不跨设备同步。更换供应商或服务地址需重填密钥。删除配置可移除对应凭据。请在 Chrome 的扩展程序详情中管理已授权的网站。
-- 扩展直连所选服务，远程必须使用 HTTPS。会发送模型 ID、语言、指令、标识和上述待译文字，以及必要的行内格式种类与范围。不附带链接目标属性、网页 HTML、Cookie 或浏览记录。扩展跳过表单、编辑区和代码块等内容。正文仍可能敏感，网页脚本也可能读到译文和浮窗中的本地译法。请仅翻译愿意交给该服务的内容。Transhin 没有中转服务器或遥测，不持久保存翻译历史。[权限与数据详情](docs/PRIVACY.md)
+- **本地译文缓存（v0.4.0 开发版）** 在普通窗口默认开启。同源网页再次主动翻译时，符合当前规则的独立纯文本单段可直接复用。期限为 7 天，上限 100 MB。译文可能保留敏感原文。在「用量与性能」关闭可停止后续读写，清空须另行确认。恢复原文不会清空。无痕窗口不使用缓存。
+- 扩展直连所选服务，远程必须使用 HTTPS。会发送模型 ID、语言、指令、标识和上述待译文字，以及必要的行内格式种类与范围。不附带链接目标属性、网页 HTML、Cookie 或浏览记录。扩展跳过表单、编辑区和代码块等内容。正文仍可能敏感，网页脚本也可能读到译文和浮窗中的本地译法。请仅翻译愿意交给该服务的内容。Transhin 没有中转服务器或遥测。[权限与数据详情](docs/PRIVACY.md)
 
 ## English guide
 
@@ -142,7 +143,8 @@ Page translations can include emphasis, italics, strikethrough, inline commands 
 
 - Invoking the toolbar, context menu or a shortcut gives Transhin temporary page access through `activeTab` and `scripting`. The `contextMenus` permission enables the right-click entry. No all-sites grant is required. If Chrome blocks the site, Transhin stops page translation and lookups when it detects the loss of access. After unblocking the site, invoke Transhin again. Model hosts require separate access. Check the host before allowing access. If a lookup lacks permission, click **Load models** for that model in Settings, then select the text again.
 - `storage` saves preferences and profiles in this Chrome profile. API keys are **unencrypted**, restricted to trusted extension contexts and never synced. Re-enter the key after changing providers or addresses. Delete a profile to remove its credentials. Manage granted sites on the extension's Details page in Chrome.
-- Requests go directly to the chosen service over HTTPS for remote hosts. They include the model ID, language, instructions, identifiers and text described above, plus any required inline formatting types and ranges. Transhin skips forms, editors and code blocks and omits link destinations from attributes, page HTML, cookies and browsing history. Prose can still contain sensitive data and page scripts may read translations and locally restored terms in the page and selection popup. Only translate content you are comfortable sharing with that service. Transhin has no relay, telemetry or persistent translation history.
+- **Local translation cache (v0.4.0 development build)** is on by default in regular windows. Starting another translation on the same origin can reuse an independent plain paragraph under matching rules. Translations may contain sensitive text. The limit is 7 days and 100 MB. In **Usage and performance**, turn off the cache to stop reading and writing entries, or confirm **Clear cache** to remove them. Restoring the original keeps the cache. Incognito windows skip it.
+- Requests go directly to the chosen service over HTTPS for remote hosts. They include the model ID, language, instructions, identifiers and text described above, plus any required inline formatting types and ranges. Transhin skips forms, editors and code blocks and omits link destinations from attributes, page HTML, cookies and browsing history. Prose can still contain sensitive data and page scripts may read translations and locally restored terms in the page and selection popup. Only translate content you are comfortable sharing with that service. Transhin has no relay or telemetry.
 
 ## Build and test
 
