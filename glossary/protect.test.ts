@@ -1,9 +1,26 @@
 import { expect, test } from 'vitest';
-import { protectTerms } from './protect';
+import { protectParagraphs, protectTerms } from './protect';
 
 function preferred(source: string, translation: string) {
   return { source, translation, target: 'Simplified Chinese' };
 }
+
+test('C12 · wider group markers preserve command and term ranges even when the translation reorders them', () => {
+  const command = { id: 'cmd', kind: 'code' as const, start: 4, end: 14 };
+  const emphasis = { id: 'term', kind: 'strong' as const, start: 19, end: 25 };
+  const [, second] = protectParagraphs([
+    { text: 'Start worker worker worker worker worker worker worker worker worker worker.' },
+    { text: 'Run [[CODE_0]] for worker.', formats: [command, emphasis] },
+  ], [preferred('worker', '工作进程')]);
+  expect(second!.text).toBe('Run [[CODE_10]] for [[CODE_11]].');
+  expect(second!.formats).toEqual([{ ...command, end: 15 }, { ...emphasis, start: 20, end: 31 }]);
+  expect(second!.restoreParagraph('给[[CODE_11]]用[[CODE_10]]。', [
+    { ...command, start: 13, end: 24 }, { ...emphasis, start: 1, end: 12 },
+  ])).toEqual({
+    text: '给工作进程用[[CODE_0]]。',
+    formats: [{ ...command, start: 6, end: 16 }, { ...emphasis, start: 1, end: 5 }],
+  });
+});
 
 test('C09 · leftmost longest matches take precedence once per occurrence without rewriting translations', () => {
   const result = protectTerms('port number, port, port number format', [

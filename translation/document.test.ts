@@ -96,6 +96,13 @@ test('page text resembling a marker cannot capture an inline command', () => {
   expect(result?.textContent).toBe('标记 [[CODE_0]] 与 pnpm install 无关。');
 });
 
+test('C12 · literal markers split across text nodes cannot borrow a command or the document escape', () => {
+  const [unit] = read('<p>Try [[CO<em>DE_0</em>]] before <code>run --private</code> and [[CODE_<span>ESC</span>]].</p>');
+  expect(unit!.text).toBe('Try [[CODE_0]] before [[CODE_1]] and [[CODE_2]].');
+  const result = render(unit!, '用 [[CODE_1]] 前试试 [[CODE_0]] 和 [[CODE_2]]。');
+  expect(result?.textContent).toBe('用 run --private 前试试 [[CODE_0]] 和 [[CODE_ESC]]。');
+});
+
 test('isolates linked story titles from Hacker News navigation, site badges and comment controls', () => {
   const units = read(`
     <center><table id="hnmain">

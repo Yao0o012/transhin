@@ -56,6 +56,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | 场景 | 重点检查 | 主要浏览器测试 |
 | --- | --- | --- |
 | C08–C10 | [确定性术语匹配](../glossary/protect.test.ts)、冲突提示、跨强调与隐藏边界、纯术语零请求和计数、仅占位失败与重试 | [glossary](../tests/e2e/glossary.spec.ts) |
+| C11、C12 | 冲突提示词和技术风格、同组重复术语、仿冒标记、跨段借用命令与独立重试。另测[跨标签的字面标记](../translation/document.test.ts)、[编号位数变化与格式范围](../glossary/protect.test.ts)和[逐项校验](../translation/response.test.ts) | [glossary](../tests/e2e/glossary.spec.ts)、[prompts](../tests/e2e/prompts.spec.ts) |
 | C20、C21 | [逐项对齐](../translation/response.test.ts)、乱序与重复标识、整包破损与密钥回显。核对逐段归属、失败计数、重试期间的进度、拒绝移位按钮和旧请求标识、恢复原文 | [group-retry](../tests/e2e/group-retry.spec.ts)、[retry](../tests/e2e/retry.spec.ts) |
 | A01 | 首次设置、偏好、打开面板零模型请求 | [first-run](../tests/e2e/first-run.spec.ts)、[preferences](../tests/e2e/preferences.spec.ts) |
 | A02–A04 | 持久化、密钥隔离、列表失败后手填、试译、连接地址与权限 | [model-catalog](../tests/e2e/model-catalog.spec.ts)、[custom-model](../tests/e2e/custom-model.spec.ts)、[cloud-models](../tests/e2e/cloud-models.spec.ts)、[local-model](../tests/e2e/local-model.spec.ts) |
@@ -81,6 +82,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | B11、B15、B17、B20–B23 | 跨面板暂停与切页、多次改写、改选和配置失效。用原生整页快捷键恢复等待稳定、在途、暂停、空闲和取消后的任务，核对请求中止、重绘后的原文和表单 | [reading-controls](../tests/e2e/reading-controls.spec.ts) |
 | B22、B23 | 锚点、换文章、前进后退、刷新和关页。检查退避与在途请求、已显示内容、授权期间的旧命令 | [navigation](../tests/e2e/navigation.spec.ts) |
 | C26、C28 | 核对调序后的强调、删除线、命令和按键，实际复制命令。跨段借用格式时检查纯文本、进度及零补发，命令丢失时只重试该段 | [行内格式](../tests/e2e/inline-formats.spec.ts)、[边界和嵌套校验](../translation/response.test.ts) |
+| C26–C28 | 在合成页面调换同名链接顺序，验证鼠标和键盘操作、原事件、窗口隔离和实际请求去向。分别在请求在途、显示后和取消后改动地址，核对基址、协议、下载动作、嵌套与模型伪造地址的回退 | [译文链接](../tests/e2e/translated-links.spec.ts) |
 
 Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../models/failure.test.ts)、[阅读单元](../translation/document.test.ts)、[语言筛选](../translation/language.test.ts)和[按标识对齐](../translation/response.test.ts)。先给可复现的输入和独立期望，再通过公开行为验证。保留真实浏览器对布局、权限和实际请求的检查。
 

@@ -68,6 +68,26 @@ test('A07/A09 · restoring a marker alone cannot count as translating surroundin
   expect(alignTranslations(input, content)).toEqual([]);
 });
 
+test('C12/C20 · only the paragraph with missing, duplicated, forged or borrowed markers fails before format fallback', () => {
+  const input = [
+    { id: 'a', text: 'Start [[CODE_0]] with [[CODE_1]].' },
+    { id: 'b', text: 'Restart [[CODE_2]] with [[CODE_3]].' },
+  ];
+  const valid = { id: 'a', text: '通过 [[CODE_1]] 启动 [[CODE_0]]。' };
+  for (const text of [
+    '只剩 [[CODE_2]]。',
+    '重复 [[CODE_2]][[CODE_2]][[CODE_3]]。',
+    '多出 [[CODE_2]][[CODE_3]][[CODE_99]]。',
+    '借用 [[CODE_0]][[CODE_3]]。',
+    '伪造 [[CODE_2]][[CODE_3]][[CODE_ESC]]。',
+    '伪造 [[CODE_2]][[CODE_3]][[CODE_UNKNOWN]]。',
+    '[[CODE_2]]，[[CODE_3]]。',
+  ]) {
+    const content = JSON.stringify({ translations: [{ id: 'b', text, formats: [] }, valid] });
+    expect(alignTranslations(input, content), text).toEqual([valid]);
+  }
+});
+
 test('C28 · malformed format ranges cannot split characters or protected literals in a trusted result', () => {
   const source = {
     id: 'warning', text: 'Read now [[CODE_0]]',
@@ -134,5 +154,19 @@ test('C28 · translated spans can reorder siblings without crossing or inventing
     [a, { ...b, start: 3, end: 6 }],
   ]) {
     expect(align(formats)).toEqual([{ id: 'steps', text }]);
+  }
+});
+
+test('C28 · a valid link id cannot turn model-written addresses or markup into clickable labels', () => {
+  const source = {
+    id: 'guide', text: 'Read the guide.',
+    formats: [{ id: 'reference', kind: 'a' as const, start: 9, end: 14 }],
+  };
+  for (const label of ['https://wrong.test/', '[指南](https://wrong.test/)', '<a href="/wrong">指南</a>']) {
+    const text = '阅读' + label;
+    const content = JSON.stringify({ translations: [{
+      id: 'guide', text, formats: [{ id: 'reference', start: 2, end: text.length }],
+    }] });
+    expect(alignTranslations([source], content)).toEqual([{ id: 'guide', text }]);
   }
 });
