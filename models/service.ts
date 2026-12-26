@@ -120,7 +120,7 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
       const text = await withUsage('sample', incognito, messages, allocation => chat(stored, messages, {
         signal: options.signal,
         beforeSend: () => checkAvailability(stored, block.stop?.token),
-        assertCurrentDay: allocation.assertCurrentDay,
+        ...allocation,
         report: tokens => allocation.report({ ...tokens, samples: 1 }),
       }));
       if (typeof text !== 'string') return { error: 'dailyLimit' };

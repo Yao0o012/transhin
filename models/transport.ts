@@ -1,4 +1,4 @@
-import { estimateTokens, settleTokens, type UsageTotals } from '../usage/tokens';
+import { estimateTokens, reportedTokens, settleTokens, type UsageTotals } from '../usage/tokens';
 import { classifyFailure, retryAfter } from './failure';
 import { accessFor, normalizeBaseUrl, type Connection, type QueryError } from './profile';
 import { usesModelStudio } from './providers';
@@ -14,11 +14,17 @@ type Dispatch = {
   signal?: AbortSignal;
   beforeSend?: () => Promise<void>;
   assertCurrentDay?: () => void;
+  sent?: () => Promise<void>;
   report?: (tokens: UsageTotals) => Promise<void>;
 };
 
 type ChatMessage = { role: 'user' | 'system'; content: string };
 type ChatBody = { model: string; stream: false; messages: ChatMessage[] };
+
+function responseError(response: Response, data?: unknown) {
+  const code = classifyFailure(response.status, data);
+  return new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));
+}
 
 // A cancelled request must return its slot and tokens even if the browser
 // has not finished the final host check. Never let a late grant resume it.
@@ -45,36 +51,55 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
   await dispatch.beforeSend?.();
   const body = payload && JSON.stringify(payload);
   const projection = payload && dispatch.report && estimateTokens(payload.messages);
-  const timeout = AbortSignal.timeout(25_000);
   const headers = new Headers();
   if (profile.apiKey) headers.set('Authorization', 'Bearer ' + profile.apiKey);
   if (body) headers.set('Content-Type', 'application/json');
   signal?.throwIfAborted();
-  let response: Response;
-  let data;
   // No await between the final calendar check and handing off to fetch.
   dispatch.assertCurrentDay?.();
-  try {
-    response = await fetch(url, {
-      method: body ? 'POST' : 'GET', headers, body,
-      credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    }).catch(() => { throw new ModelError('network'); });
-    data = await response.json().catch(error => {
-      if (response.ok && !(error instanceof SyntaxError)) throw new ModelError('network');
+  const timeout = AbortSignal.timeout(25_000);
+  const transport = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const interrupted = Promise.withResolvers<never>();
+  let failure = new ModelError('network');
+  const abort = () => interrupted.reject(failure);
+  transport.addEventListener('abort', abort, { once: true });
+  const reading = fetch(url, {
+    method: body ? 'POST' : 'GET', headers, body,
+    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
+    signal: transport,
+  }).then(async response => {
+    if (!response.ok) failure = responseError(response);
+    const data = await response.json().catch(error => {
+      if (response.ok && !(error instanceof SyntaxError)) throw error;
       return null;
     });
+    return { response, data };
+  }).catch(() => { throw new ModelError('network'); });
+  // Count the handoff to fetch, never an earlier reservation or a permission
+  // check. A transient failure to refresh this view must not lose the reply.
+  void dispatch.sent?.().catch(() => {});
+  let reply;
+  try {
+    reply = await Promise.race([reading, interrupted.promise]);
   } finally {
+    transport.removeEventListener('abort', abort);
     // A submitted request may be billed even if reading the response failed.
     if (projection && dispatch.report) {
-      const content = Array.isArray(data?.choices) ? data.choices[0]?.message?.content : undefined;
-      await dispatch.report({ ...settleTokens(data?.usage, projection, content), calls: 1 });
+      const content = Array.isArray(reply?.data?.choices) ? reply.data.choices[0]?.message?.content : undefined;
+      const report = dispatch.report;
+      await report({ ...settleTokens(reply?.data?.usage, projection, content), calls: 1 });
+      if (!reply && transport.aborted) {
+        // A body already buffered when we cancelled may finish decoding.
+        // Only its reliable usage can amend this attempt, never its text.
+        void reading.then(({ data }) => {
+          const tokens = reportedTokens(data?.usage);
+          if (tokens) return report({ ...tokens, calls: 1 });
+        }).catch(() => {});
+      }
     }
   }
-  if (!response.ok || data?.error) {
-    const code = classifyFailure(response.status, data);
-    throw new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));
-  }
+  const { response, data } = reply;
+  if (!response.ok || data?.error) throw responseError(response, data);
   return data;
 }
 

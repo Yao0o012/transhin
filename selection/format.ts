@@ -9,7 +9,7 @@ export type Operation =
   | { id: string; mode: 'translation'; text: string; cutStart?: boolean; cutEnd?: boolean }
   | { id: string; mode: 'word'; text: string; language: InterfaceLanguage; wholeWord: boolean; sentence?: string; offset?: number };
 export type LookupSelection = Selection & { rules?: Pick<PageSelection, 'style' | 'prompt'> & { shared: boolean } };
-export type SelectionRequest = LookupSelection & { operation: Operation };
+export type SelectionRequest = LookupSelection & { operation: Operation; manual?: boolean };
 
 export function sameLookup(current: LookupSelection, next?: LookupSelection) {
   return next && sameSelection(current, next)
@@ -41,7 +41,7 @@ export function prepareDirect(input: SelectionRequest, terms: Term[], apiKey: st
     messages: selectionMessages({ ...input, operation }, prompt),
     pageTab: undefined,
     parse(value: string): TranslationReply {
-      const text = selectionResult(operation, value, apiKey);
+      const text = selectionResult(operation, value, apiKey)?.result;
       return text ? restore(text.split('\n\n')) : { error: 'invalid' };
     },
   };
@@ -84,13 +84,20 @@ export function selectionResult(operation: Operation, content: string, apiKey: s
     const chinese = operation.language === 'zh-CN';
     if (apiKey && term?.includes(apiKey)) return;
     const local = term ? [chinese ? '我的术语' : 'My term', escapeLiteral(term), ''].join('\n') : '';
-    if (!operation.sentence) return local + (chinese ? '无可用语境 · 一般释义' : 'No sentence context · General meaning') + '\n' + text;
+    if (!operation.sentence) return {
+      result: local + (chinese ? '无可用语境 · 一般释义' : 'No sentence context · General meaning') + '\n' + text,
+      cacheText: JSON.stringify({ text }),
+    };
     const main = local + (chinese ? '当前语境' : 'In this sentence') + '\n' + text;
     const other = item.alternatives ?? [];
     if (!Array.isArray(other) || other.some(value => typeof value !== 'string' || !hasVisibleProse(value)
       || (apiKey && value.includes(apiKey)))) return;
-    if (!other.length) return main;
-    return [main, chinese ? '其他常见释义' : 'Other common meanings', ...other.map(value => value.trim())].join('\n');
+    const alternatives = other.map(value => value.trim());
+    return {
+      result: alternatives.length
+        ? [main, chinese ? '其他常见释义' : 'Other common meanings', ...alternatives].join('\n') : main,
+      cacheText: JSON.stringify({ text, alternatives }),
+    };
   }
   const source = operation.text.split('\n\n');
   const result = text.split('\n\n');
@@ -99,5 +106,5 @@ export function selectionResult(operation: Operation, content: string, apiKey: s
     return !sameMarkers(paragraph, translated)
       || (prose(paragraph).trim() && !hasVisibleProse(translated));
   })) return;
-  return text;
+  return { result: text };
 }

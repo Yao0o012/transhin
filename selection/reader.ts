@@ -181,7 +181,7 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
     view.display(source.range, t('Translating…', '正在翻译…'), 'pending');
     const id = crypto.getRandomValues(new Uint32Array(3)).join('-');
     const input: SelectionRequest = {
-      ...selection,
+      ...selection, manual: !!original,
       operation: source.lookup
         ? {
           id, mode: 'word', text: source.text, language: resolved.language,
