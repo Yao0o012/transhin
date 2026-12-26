@@ -83,7 +83,7 @@ function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: strin
   return {
     messages: paragraphMessages({ ...input, paragraphs }, prompt),
     pageTab: tabId,
-    page: { input, paragraphs },
+    page: { input, paragraphs, prompt },
     parse(value: string) {
       const protectedItems = alignTranslations(paragraphs, value, apiKey);
       return { translations: protectedItems.flatMap(restore), protectedItems };
@@ -185,7 +185,7 @@ async function translate(
     if (selectionCache.current()) return deliver(selectionCache.hit, selectionCache.onHit);
   }
   const cache = canCache && 'page' in prepared && prepared.page
-    ? await openPageCache(sender.url!, prepared.page.input, prepared.page.paragraphs, parse).catch(() => undefined) : undefined;
+    ? await openPageCache(sender.url!, prepared.page, parse).catch(() => undefined) : undefined;
   if (cache?.hits.length) {
     const error = await deliveryError();
     if (error) return { error };

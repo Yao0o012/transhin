@@ -31,10 +31,15 @@ export async function handleCache(message: { type: string; enabled?: boolean }, 
 }
 
 export async function openPageCache(
-  url: string, input: TranslationRequest, paragraphs: ProtectedParagraph[], parse: (value: string) => TranslationReply,
+  url: string, page: { input: TranslationRequest; paragraphs: ProtectedParagraph[]; prompt?: string },
+  parse: (value: string) => TranslationReply,
 ) {
   const original = generation;
   if (!await enabled()) return;
+  const { input, paragraphs } = page;
+  const prompt = page.prompt?.replaceAll('\r\n', '\n');
+  const cacheable = (text: string) => !(prompt && text.replaceAll('\r\n', '\n').includes(prompt))
+    && !paragraphs.some(({ id }) => text.includes(id));
   const items = await Promise.all(paragraphs.map(async (source, index) => {
     const { id, group } = source;
     const key = await pageCacheKey(url, input, index);
@@ -45,7 +50,7 @@ export async function openPageCache(
     const record = skip ? undefined : await readTranslation(key, text => {
       try {
         const item = decodePage(source, text);
-        if (!item) return false;
+        if (!item || !cacheable(item.text)) return false;
         const reply = parse(JSON.stringify({ translations: [item] }));
         if (!('translations' in reply)) return false;
         hit = reply.translations.find(item => item.id === id);
@@ -75,7 +80,7 @@ export async function openPageCache(
         if (original !== generation) return;
         for (const { id, key, source } of entries) {
           const item = translations.find(p => p.id === id);
-          if (!item || !accepted.includes(id)) continue;
+          if (!item || !accepted.includes(id) || !cacheable(item.text)) continue;
           const text = encodePage(source, item);
           if (text) await writeTranslation(key, text);
         }

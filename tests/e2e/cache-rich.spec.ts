@@ -267,3 +267,31 @@ test('D08 · network and cache each allow three reattachments and three address 
   await keep.click();
   await expect(field).toHaveValue('Edited!');
 });
+
+test('D08/D41 · model echoes of private prompt text or request IDs cannot enter the page cache', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>Check <em>manual</em>.</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Custom prompts' }).click();
+  const prompt = 'Private request.\nPlease write briefly.';
+  await addPrompt(settings, 'Private', prompt);
+  await settings.getByRole('button', { name: 'Set as default' }).click();
+  await expect(settings.getByText('Default', { exact: true })).toBeVisible();
+  await settings.close();
+  let sent = 0;
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    expect(JSON.parse((await request.json()).messages[1].content).prompt).toBe(prompt);
+    sent++;
+    return paragraphs.map(({ id }) => ({ id, text: '阅读手册。' + (sent === 1 ? prompt : sent === 2 ? id : '') }));
+  });
+  const panel = await extension.openPopup(article);
+  for (const expected of [1, 2, 3, 3]) {
+    await panel.getByRole('button', { name: 'Translate this page' }).click();
+    await expect(article.locator('p > span[data-transhin]')).toContainText('阅读手册。');
+    await panel.getByRole('button', { name: 'Restore original' }).click();
+    expect(sent).toBe(expected);
+    if (expected < 3) expect(await cacheEntries(panel)).toEqual([]);
+  }
+  const records = await cacheEntries(panel);
+  expect(records).toHaveLength(1);
+  expect(records[0]!.value.text).toBe(JSON.stringify({ text: '阅读手册。' }));
+});
