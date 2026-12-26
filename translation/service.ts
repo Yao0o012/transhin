@@ -1,5 +1,5 @@
 import { withTranslationSlot } from '../models/concurrency';
-import { openPageCache } from '../cache/service';
+import { openPageCache, openSelectionCache } from '../cache/service';
 import { reportPageUsage, withUsage } from '../usage/service';
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
@@ -47,9 +47,9 @@ function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: strin
     return {
       messages: selectionMessages(input),
       pageTab: undefined,
-      parse(value: string): TranslationReply {
-        const result = selectionResult(operation, value, apiKey, term ? term.translation ?? operation.text : undefined);
-        return result ? { result } : { error: 'invalid' };
+      parse(value: string): TranslationReply & { cacheText?: string } {
+        return selectionResult(operation, value, apiKey, term ? term.translation ?? operation.text : undefined)
+          ?? { error: 'invalid' };
       },
     };
   }
@@ -150,10 +150,11 @@ async function translate(
     ? { id: input.operation.id, report: await reportPageUsage(address, sender.tab.incognito) }
     : undefined;
   let sentDay: number | undefined;
-  function deliver(reply: TranslationReply): Delivery {
+  function deliver(reply: TranslationReply, save?: () => Promise<void>): Delivery {
     if (!lookup || !('result' in reply)) return reply;
-    return { ...reply, async onReceipt(accepted) {
-      if (accepted.includes(lookup.id)) await lookup.report({ selections: 1 }, sentDay);
+    return { result: reply.result, async onReceipt(accepted) {
+      if (!accepted.includes(lookup.id)) return;
+      await Promise.all([lookup.report({ selections: 1 }, sentDay), save?.()]);
     } };
   }
   if ('local' in prepared && prepared.local) return deliver(prepared.local);
@@ -170,9 +171,17 @@ async function translate(
     if (!latest.profiles.some(item => sameModel(item, model))) return 'changed';
     if (!current) return 'rules';
   }
-  const cache = 'page' in prepared && prepared.page
-    && tab.incognito === false && sender.tab.incognito === false
-    && await chrome.permissions.contains(accessFor(profile.baseUrl))
+  const canCache = tab.incognito === false && sender.tab.incognito === false
+    && await chrome.permissions.contains(accessFor(profile.baseUrl));
+  const selectionCache = canCache && 'operation' in input && input.operation.mode === 'word'
+    ? await openSelectionCache(sender.url!, input, parse).catch(() => undefined) : undefined;
+  if (selectionCache?.hit) {
+    const error = await deliveryError();
+    if (error) return { error };
+    await beforeSend();
+    if (selectionCache.current()) return deliver(selectionCache.hit, selectionCache.onHit);
+  }
+  const cache = canCache && 'page' in prepared && prepared.page
     ? await openPageCache(sender.url!, prepared.page).catch(() => undefined) : undefined;
   if (cache?.hits.length) {
     const reply = parse(JSON.stringify({ translations: cache.hits }));
@@ -222,6 +231,10 @@ async function translate(
   const error = await deliveryError();
   if (error) return { error };
   const reply = parse(value);
+  if (selectionCache && 'cacheText' in reply && typeof reply.cacheText === 'string') {
+    const text = reply.cacheText;
+    return deliver(reply, () => selectionCache.write(text));
+  }
   if (!cache || !('translations' in reply) || !reply.translations.length) return deliver(reply);
   return { ...reply, onReceipt: accepted => cache.write(reply.translations, accepted) };
 }

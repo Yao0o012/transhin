@@ -56,12 +56,13 @@ function lookup(store: IDBObjectStore, key: string) {
   });
 }
 
-export function readTranslation(key: string) {
+export function readTranslation(key: string, valid?: (text: string) => boolean) {
   return transaction('readwrite', async store => {
     const record = await lookup(store, key);
     if (!record) return;
     if (record.version !== 1 || typeof record.text !== 'string'
-      || !Number.isSafeInteger(record.written) || Date.now() - record.written >= 7 * 86_400_000) {
+      || !Number.isSafeInteger(record.written) || Date.now() - record.written >= 7 * 86_400_000
+      || (valid && !valid(record.text))) {
       store.delete(key);
       return;
     }

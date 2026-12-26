@@ -1,7 +1,7 @@
 // B03–B05/B07/B25: real selected ranges, payloads at the model HTTP boundary and displayed
 // meanings. Linguistic quality and native menu delivery are outside this test.
 import { expect, test } from './extension';
-import { customModel } from './models';
+import { customModel, openSettings } from './models';
 import { completion, singleParagraph } from './reading';
 import { selectionRequest, selectionArticle, selectionButton } from './selection';
 
@@ -124,6 +124,15 @@ test('B03/B05/B17 · cropped ancestors block word context and cross-range select
     <hr><p>The <span style="display:inline-block;width:1px;height:1px;overflow:hidden"><i
       style="display:block;margin-top:42px">PRIVATE_CROPPED</i></span> client needs a <em>port</em>.</p>
     <hr><p>The <span style="display:inline-block;transform:scale(0)"><i>PRIVATE_ZERO</i></span> client needs a <em>server</em>.</p>`);
+  // Both cropped examples containing "port" must exercise the network boundary.
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Usage and performance' }).click();
+  const cache = settings.getByRole('checkbox', { name: 'Local translation cache' });
+  await cache.uncheck();
+  await expect(cache).toBeEnabled();
+  await expect(cache).not.toBeChecked();
+  await settings.close();
+  await article.bringToFront();
   const bodies: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
     const body = await request.text();
@@ -149,5 +158,10 @@ test('B03/B05/B17 · cropped ancestors block word context and cross-range select
   await extension.shortcut('Y');
   await expect(article.getByText('Translated', { exact: true })).toHaveCount(4);
   expect(bodies).toHaveLength(8);
+  expect(bodies.slice(0, 4).map(body => JSON.parse(JSON.parse(body).messages[1].content))).toEqual(
+    ['port', 'router', 'port', 'server'].map(text => ({
+      id: expect.any(String), mode: 'word', target: 'Simplified Chinese', text,
+    })),
+  );
   expect(bodies.join('')).not.toMatch(/PRIVATE/);
 });
