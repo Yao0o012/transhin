@@ -26,6 +26,7 @@ export class ReadingTask {
   private resetLayout?: () => void;
   private outputs = new Set<HTMLElement>();
   private outputOwner = crypto.getRandomValues(new Uint32Array(2)).join('-');
+  private outputSelector = `span[data-transhin][data-transhin-owner="${this.outputOwner}"]`;
   private generated = new WeakSet<Element>();
   private hints = new Map<ReadingUnit, HTMLElement>();
   private active = new Map<ReadingUnit, Version>();
@@ -253,10 +254,16 @@ export class ReadingTask {
     this.scrollY = window.scrollY;
   }
 
+  private removeCopy(node: Element) {
+    if (this.generated.has(node)) return;
+    // A site may reuse the wrapper for controls or its own text.
+    for (const original of this.outputs) if (node.isEqualNode(original)) return node.remove();
+    for (const hint of this.hints.values()) if (node.isEqualNode(hint)) return node.remove();
+  }
+
   private checkOutputs(changes: MutationRecord[]) {
     // Sites may clone a rendered subtree, including a stale translation or a
     // retry button without its listener. Only this task's originals can stay.
-    const selector = `[data-transhin-owner="${this.outputOwner}"]`;
     let checkAnchors = false;
     for (const change of changes) {
       if (change.removedNodes.length) checkAnchors = true;
@@ -264,13 +271,14 @@ export class ReadingTask {
         if (node instanceof Element && this.generated.has(node)) continue;
         checkAnchors = true;
         if (!(node instanceof Element)) continue;
-        if (node.matches(selector)) node.remove();
-        for (const clone of node.querySelectorAll(selector)) {
-          if (!this.generated.has(clone)) clone.remove();
-        }
+        if (node.matches(this.outputSelector)) this.removeCopy(node);
+        for (const clone of node.querySelectorAll(this.outputSelector)) this.removeCopy(clone);
       }
     }
-    if (!checkAnchors) return;
+    if (checkAnchors) return () => this.repairAnchors();
+  }
+
+  private repairAnchors() {
     for (const [unit, version] of this.active) {
       if (version.position.end.deref() !== unit.end || version.position.path[0]!.ref.deref() !== unit.node) {
         version.position = positionOf(unit);
@@ -334,6 +342,8 @@ export class ReadingTask {
   restore() {
     this.stop();
     for (const output of this.outputs) output.remove();
+    // A site can clone translated paragraphs after cancellation stops observation.
+    for (const clone of document.querySelectorAll(this.outputSelector)) this.removeCopy(clone);
     this.outputs.clear();
     this.resetLayout?.();
   }
