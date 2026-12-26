@@ -143,6 +143,7 @@ export class ReadingTask {
         if (!isCurrent(unit)) {
           this.queue.splice(index, 1);
           this.expire(unit);
+          this.rescan?.();
           this.publish();
           continue;
         }
@@ -254,6 +255,7 @@ export class ReadingTask {
 
   private finish(settled: ReadonlyMap<Work, Work>) {
     const remaining: ReadingUnit[] = [];
+    let missedChange = false;
     for (const unit of this.queue) {
       const version = this.active.get(unit)!;
       const work = settled.get(version.work);
@@ -262,8 +264,10 @@ export class ReadingTask {
         continue;
       }
       this.generated.removeHint(unit);
-      if (!isCurrent(unit)) this.expire(unit);
-      else if (work.filtered) {
+      if (!isCurrent(unit)) {
+        this.expire(unit);
+        missedChange = true;
+      } else if (work.filtered) {
         this.active.delete(unit);
         this.total--;
       } else {
@@ -273,6 +277,9 @@ export class ReadingTask {
       }
     }
     this.queue = remaining;
+    // A silent change must also retire the stability candidate. Otherwise
+    // revealing the same text later would leave it marked as admitted.
+    if (missedChange) this.rescan?.();
     this.publish();
   }
 

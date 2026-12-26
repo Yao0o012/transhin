@@ -178,3 +178,55 @@ test('C24 · resume retires CSS-hidden results, failures and queued text before 
   await expect(article.getByRole('link', { name: 'Visited' })).toBeVisible();
   expect(sent).toEqual([original, ['Next.', 'Last.']]);
 });
+
+test('C22 · a version hidden by a CSS rule at write-back can settle again when revealed', async ({ extension }) => {
+  const article = await openArticle(extension, '<style></style><p>First.</p><p class="middle">Second.</p><p>Last.</p>');
+  const release = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    await release.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + sent.length + ' ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const original = ['First.', 'Second.', 'Last.'];
+  await expect.poll(() => sent).toEqual([original]);
+  await article.evaluate(() => document.querySelector('style')!.sheet!.insertRule('.middle { display:none }'));
+  release.resolve();
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['First.译 1 First.', 'Second.', 'Last.译 1 Last.']);
+  await article.locator('.middle').evaluate(p => p.removeAttribute('class'));
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  await expect(panel.getByText('3 / 3')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['First.译 1 First.', 'Second.译 2 Second.', 'Last.译 1 Last.']);
+  expect(sent).toEqual([original, ['Second.']]);
+});
+
+test('C24 · a CSS change detected before dispatch leaves the queued position eligible on reveal', async ({ extension }) => {
+  const article = await openArticle(extension, '<style></style><h1>Heading.</h1><p>First.</p><p>Last.</p>');
+  const release = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    await release.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => sent).toEqual([['Heading.']]);
+  await expect(panel.getByText('3 pending')).toBeVisible();
+  await article.evaluate(() => document.querySelector('style')!.sheet!.insertRule('p { display:none }'));
+  release.resolve();
+  await expect(panel.getByText('2 skipped')).toBeVisible();
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  expect(sent).toEqual([['Heading.']]);
+  await article.locator('style').evaluate(node => node.remove());
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  await expect(panel.getByText('3 / 3')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['First.译 First.', 'Last.译 Last.']);
+  expect(sent).toEqual([['Heading.'], ['First.'], ['Last.']]);
+});
