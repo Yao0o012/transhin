@@ -12,10 +12,12 @@ async function allowIncognito(extension: Extension) {
   const details = extension.context.pages()[0]!;
   await details.goto('chrome://extensions/?id=' + extension.id);
   // Changing Incognito access reloads the unpacked extension, which requires Developer mode.
-  await details.getByRole('button', { name: /^Developer mode|^开发者模式/ }).click();
-  const permission = details.getByRole('button', { name: /^Allow in Incognito|^在无痕模式下启用/ });
+  const toggle = (name: RegExp) => details.getByRole('button', { name }).or(details.getByRole('switch', { name }));
+  await toggle(/^Developer mode|^开发者模式/).click();
+  const permission = toggle(/^Allow in Incognito|^在无痕模式下启用/);
   await permission.click();
-  await expect(permission).toHaveAttribute('aria-pressed', 'true');
+  const state = await permission.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed';
+  await expect(permission).toHaveAttribute(state, 'true');
   const browser = await extension.context.browser()!.newBrowserCDPSession();
   await expect.poll(async () => (await browser.send('Extensions.getExtensions')).extensions
     .find(item => item.id === extension.id)?.enabled).toBe(true);
@@ -413,4 +415,32 @@ test.describe('C31 · real model recipients and retained data', () => {
       calls.idle();
     });
   }
+});
+
+test('C31/C32 · a first shortcut in each fresh Incognito window verifies that window before sending', async ({ extension }) => {
+  await allowIncognito(extension);
+  const settings = await extension.context.newPage();
+  await settings.goto('chrome-extension://' + extension.id + '/options.html');
+  await saveModel(settings);
+  await allowModel(extension, settings);
+  const calls = observeModels(extension);
+  extension.mockModel('https://reader.test', () => new Response(
+    '<script>document.cookie="site=PRIVATE_COOKIE";history.replaceState({}, "", "/PRIVATE_HISTORY");'
+      + 'history.pushState({}, "", "/article?PRIVATE_ADDRESS");</script>'
+      + '<p>The ferry uses <span id="word">port</span>.</p>', { headers: { 'Content-Type': 'text/html' } }));
+  // Recreate the window and temporary grant, not just the selection.
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const article = await openPrivateArticle(extension, settings, true);
+    await article.locator('#word').selectText();
+    await expect(selectionButton(article)).toHaveCount(0);
+    calls.idle();
+    await extension.shortcut('U');
+    await expect(article.getByRole('dialog')).toContainText('In this sentence\nResultMarker word');
+    calls.received(customModel, {
+      id: expect.any(String), mode: 'word', target: 'Simplified Chinese',
+      text: 'port', sentence: 'The ferry uses port.', offset: 15,
+    });
+    await article.close();
+  }
+  calls.idle();
 });
