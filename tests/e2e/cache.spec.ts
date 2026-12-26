@@ -1,6 +1,8 @@
 import { expect, test, type Extension } from './extension';
-import { openSettings, saveModel } from './models';
+import { customModel, openSettings, saveModel } from './models';
 import { mockTranslations, singleParagraph } from './reading';
+import { addTerm } from './glossary';
+import { addPrompt } from './prompts';
 import { selectionArticle } from './selection';
 import type { Page } from '@playwright/test';
 
@@ -269,13 +271,14 @@ test('D10 · failed items are not stored and retry skips results obtained in ano
   await expect.poll(async () => await cacheEntries(settings)).toMatchObject([{ value: { text: '译文 3' } }]);
 });
 
-test('D07 · renaming a model preserves a hit, replacing its key and recreating it each isolate the account', async ({ extension }) => {
+test('D07 · renaming keeps a hit, changing credentials, model, service or profile isolates the account', async ({ extension }) => {
   test.setTimeout(45_000);
   const article = await selectionArticle(extension, articleHtml);
   const settings = await openSettings(extension, article);
-  const accounts: string[] = [];
-  mockTranslations(extension, ({ paragraphs }, request) => {
-    accounts.push(request.headers.get('authorization')!);
+  const accounts: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    const { model } = await request.json();
+    accounts.push([request.url, model, request.headers.get('authorization')!]);
     return [{ id: singleParagraph(paragraphs).id, text: '译文 ' + accounts.length }];
   });
   async function read(expected: number) {
@@ -296,12 +299,24 @@ test('D07 · renaming a model preserves a hit, replacing its key and recreating 
   await settings.getByRole('button', { name: 'Save model' }).click();
   await expect(settings.getByText('Model saved', { exact: true })).toBeVisible();
   await read(2);
+  const changed = { ...customModel, name: 'Changed', apiKey: 'synthetic-changed-key', modelId: 'other-model' };
+  await saveModel(settings, changed);
+  await read(3);
+  await saveModel(settings, { ...changed, baseUrl: 'https://model.test/v2' });
+  await read(4);
   settings.once('dialog', dialog => dialog.accept());
   await settings.getByRole('button', { name: 'Delete Changed' }).click();
   await expect(settings.getByLabel('Display name')).toHaveValue('');
   await saveModel(settings);
-  await read(3);
-  expect(accounts).toEqual(['Bearer synthetic-reading-key', 'Bearer synthetic-changed-key', 'Bearer synthetic-reading-key']);
+  await read(5);
+  const original = 'https://model.test/proxy/v1/chat/completions';
+  expect(accounts).toEqual([
+    [original, 'example-chat', 'Bearer synthetic-reading-key'],
+    [original, 'example-chat', 'Bearer synthetic-changed-key'],
+    [original, 'other-model', 'Bearer synthetic-changed-key'],
+    ['https://model.test/v2/chat/completions', 'other-model', 'Bearer synthetic-changed-key'],
+    [original, 'example-chat', 'Bearer synthetic-reading-key'],
+  ]);
 });
 
 test('D07 · credentials replaced in flight invalidate the pending result and its cache write', async ({ extension }) => {
@@ -414,4 +429,63 @@ test('D10 · a page that loses the only recipient during the request cannot popu
   await expect(settings.getByText(/1 entry ·/)).toBeVisible();
   expect(await cacheEntries(settings)).toMatchObject([{ value: { text: '后续正文。' } }]);
   expect(received).toEqual([source, 'Subsequent prose.']);
+});
+
+test('D07 · changing origin, target, style or effective rules isolates otherwise identical prose', async ({ extension }) => {
+  test.setTimeout(70_000);
+  const article = await selectionArticle(extension, articleHtml);
+  const settings = await openSettings(extension, article);
+  const sent: string[] = [];
+  mockTranslations(extension, ({ target, paragraphs }) => {
+    const { id } = singleParagraph(paragraphs);
+    sent.push(target);
+    return [{ id, text: '译文 ' + sent.length }];
+  });
+  async function translate(expected: number, change?: (panel: Page) => Promise<void>) {
+    const panel = await extension.openPopup(article);
+    const calls = sent.length;
+    await change?.(panel);
+    expect(sent).toHaveLength(calls);
+    await panel.getByRole('button', { name: 'Translate this page' }).click();
+    await expect(article.locator('p')).toHaveText(source + '译文 ' + expected);
+    await panel.getByRole('button', { name: 'Restore original' }).click();
+    await panel.close();
+    await settings.bringToFront();
+  }
+  await translate(1);
+  for (const [i, url] of ['http://reader.test/prose', 'https://book.test/prose', 'https://reader.test:8443/prose'].entries()) {
+    await article.route(url, route => route.fulfill({ contentType: 'text/html', body: articleHtml }));
+    await article.goto(url);
+    await translate(i + 2);
+  }
+  await article.goto('https://reader.test/original');
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTerm(settings, { source: 'example', translation: '例', target: 'Japanese' });
+  await settings.getByRole('link', { name: 'Custom prompts' }).click();
+  await addPrompt(settings, 'Guide', 'Prefer formal prose.');
+  await translate(1);
+  expect(sent).toHaveLength(4);
+  await settings.getByRole('button', { name: 'Set as default' }).click();
+  await expect(settings.getByText('Default', { exact: true })).toBeVisible();
+  await translate(5);
+  await settings.getByRole('button', { name: 'Edit Guide' }).click();
+  await settings.getByLabel('Prompt text').fill('Prefer direct prose.');
+  await settings.getByRole('button', { name: 'Save prompt' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Prompt saved');
+  await translate(6);
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTerm(settings, { source: 'developer', translation: '开发者' });
+  await translate(7);
+  await translate(8, async panel => {
+    await panel.getByRole('combobox', { name: 'Translation style' }).selectOption({ label: 'Technical documentation' });
+  });
+  await translate(9, async panel => {
+    await panel.getByRole('combobox', { name: 'Target language' }).selectOption('Traditional Chinese');
+  });
+  await translate(10, async panel => {
+    await panel.getByRole('combobox', { name: 'Target language' }).selectOption({ label: 'Custom…' });
+    await panel.getByRole('textbox', { name: 'Custom language' }).fill('Dutch');
+    await panel.getByRole('button', { name: 'Apply' }).click();
+  });
+  expect(sent).toEqual([...Array(8).fill('Simplified Chinese'), 'Traditional Chinese', 'Dutch']);
 });
