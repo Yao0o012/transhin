@@ -7,7 +7,7 @@ import { handleGlossary } from '../glossary/service';
 import { showCommandPanel, togglePage, translateSelection, verifyPage } from '../translation/commands';
 import { resolveSelection } from '../selection/settings';
 import { handleTranslation, hasPageAccess, isReader } from '../translation/service';
-import { handleModels } from '../models/service';
+import { handleModels, handleSample } from '../models/service';
 import { loadPreferences } from '../preferences';
 
 const menuId = 'translate-selection';
@@ -41,7 +41,10 @@ export default defineBackground(() => {
     if (command === 'toggle-page') void togglePage(tab).catch(() => showCommandPanel(tab));
     if (command === 'translate-selection') void translateSelection(tab).catch(() => showCommandPanel(tab));
   });
-  chrome.runtime.onConnect.addListener(handleTranslation);
+  chrome.runtime.onConnect.addListener(port => {
+    if (port.name === 'model.test') handleSample(port);
+    else handleTranslation(port);
+  });
   // A new grant must never revive a waiting, paused or in-flight operation.
   chrome.permissions.onRemoved.addListener(async ({ origins }) => {
     if (!origins?.length) return;

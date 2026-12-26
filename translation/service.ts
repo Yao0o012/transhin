@@ -1,3 +1,4 @@
+import { withTranslationSlot } from '../models/concurrency';
 import { openPageCache } from '../cache/service';
 import { reportPageUsage } from '../usage/service';
 import { currentRules, loadRules } from './rules';
@@ -99,7 +100,10 @@ export async function hasPageAccess(sender: Reader) {
 
 type Delivery = TranslationReply & { onReceipt?: (accepted: string[]) => Promise<void> };
 
-async function translate(input: DispatchRequest, sender: Reader, signal: AbortSignal, beforeSend: () => Promise<void>): Promise<Delivery> {
+async function translate(
+  input: DispatchRequest, sender: Reader, signal: AbortSignal,
+  beforeSend: () => Promise<void>, waiting: (queued: boolean) => void,
+): Promise<Delivery> {
   const tabId = sender.tab.id;
   const { model, target, retries } = input;
   if (!validRetryCount(retries)) return { error: 'invalid' };
@@ -121,20 +125,26 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
       throw new Error('Cannot access page');
     }
   }
-  await checkPage();
-  if ('operation' in input) {
-    // A lookup follows current choices until dispatch. Page tasks keep
-    // their original choices, including retries and newly added text.
-    const page = await send({ tabId, documentId: sender.documentId }, { type: 'status' });
-    const current = page && await resolveSelection(page.choice, input.operation.mode === 'translation');
-    if (!sameLookup(input, current?.selection)) return { error: 'changed' };
+  async function checkDispatch(): Promise<TranslationReply | { tab: chrome.tabs.Tab }> {
+    await checkPage();
+    if ('operation' in input) {
+      // A lookup follows current choices until dispatch. Page tasks keep
+      // their original choices, including retries and newly added text.
+      const page = await send({ tabId, documentId: sender.documentId }, { type: 'status' });
+      const current = page && await resolveSelection(page.choice, input.operation.mode === 'translation');
+      if (!sameLookup(input, current?.selection)) return { error: 'changed' };
+    }
+    // The document may have been busy while the user replaced credentials
+    // or the service imposed a cooldown. Never substitute fresh credentials.
+    const [tab, saved, valid] = await Promise.all([chrome.tabs.get(tabId), loadModels(), currentRules(refs)]);
+    if (!tab.active) return { inactive: true };
+    if (!saved.profiles.some(item => sameModel(item, model))) return { error: 'changed' };
+    if (!valid) return { error: 'rules' };
+    return { tab };
   }
-  // The document may have been busy while the user replaced credentials
-  // or the service imposed a cooldown. Never substitute fresh credentials.
-  const [tab, saved, valid] = await Promise.all([chrome.tabs.get(tabId), loadModels(), currentRules(refs)]);
-  if (!tab.active) return { inactive: true };
-  if (!saved.profiles.some(item => sameModel(item, model))) return { error: 'changed' };
-  if (!valid) return { error: 'rules' };
+  const checked = await checkDispatch();
+  if (!('tab' in checked)) return checked;
+  const { tab } = checked;
   if ('local' in prepared && prepared.local) return prepared.local;
   const { messages, pageTab, parse } = prepared;
   if (!messages) return { error: 'invalid' };
@@ -163,11 +173,21 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
     }
   }
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const report = 'operation' in input ? undefined : await reportPageUsage({ tabId, documentId: sender.documentId }, sender.tab.incognito);
-  const value = await chat(profile, messages, { signal, beforeSend, report }).catch(async error => {
-    await recordFailure(profile, error, { retries, pageTab });
-    throw error;
-  });
+  const value = await withTranslationSlot<string | TranslationReply>(profile, async queued => {
+    if (queued) {
+      const current = await checkDispatch();
+      if (!('tab' in current)) return current;
+      const latest = await restriction(profile);
+      if (latest.stop) return { error: latest.stop.code };
+      if (latest.waitUntil) return { waitUntil: latest.waitUntil };
+    }
+    const report = 'operation' in input ? undefined : await reportPageUsage({ tabId, documentId: sender.documentId }, sender.tab.incognito);
+    return chat(profile, messages, { signal, beforeSend, report }).catch(async error => {
+      await recordFailure(profile, error, { retries, pageTab });
+      throw error;
+    });
+  }, { signal, waiting: 'operation' in input ? waiting : undefined });
+  if (typeof value !== 'string') return value;
   const error = await deliveryError();
   if (error) return { error };
   const reply = parse(value);
@@ -212,7 +232,8 @@ export function handleTranslation(port: chrome.runtime.Port) {
   });
   const receive = (input: DispatchRequest) => {
     port.onMessage.removeListener(receive);
-    translate(input, sender, controller.signal, beforeSend)
+    const notify = (waiting: boolean) => port.postMessage({ waiting } satisfies DispatchCheck);
+    translate(input, sender, controller.signal, beforeSend, notify)
       .catch((error): Delivery => {
         if (error instanceof ModelError) return { error: error.code, retryAt: error.retryAt };
         return { error: 'invalid' };
