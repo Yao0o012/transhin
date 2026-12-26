@@ -1,7 +1,7 @@
 import { promptBody } from '../prompts/service';
 import { loadGlossary } from '../glossary/service';
 import { protectParagraphs } from '../glossary/protect';
-import { selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
+import { prepareDirect, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
 import { recordFailure, restriction } from '../models/availability';
 import { validRetryCount } from '../models/failure';
 import { sameModel } from '../models/profile';
@@ -34,6 +34,8 @@ type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: numb
 // Select the outbound format, response validation and error origin together.
 // JSON escapes may hide a credential from the transport's raw text check.
 async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: string, prompt?: string) {
+  const terms = (await loadGlossary()).filter(entry => entry.target === null || entry.target === input.target);
+  if ('operation' in input && input.operation.mode === 'translation') return prepareDirect(input, terms, apiKey, prompt);
   if ('operation' in input) return {
     messages: selectionMessages(input),
     pageTab: undefined,
@@ -42,7 +44,6 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
       return result ? { result } : { error: 'invalid' };
     },
   };
-  const terms = (await loadGlossary()).filter(entry => entry.target === null || entry.target === input.target);
   const group = protectParagraphs(input.paragraphs, terms);
   const protectedText = new Map(input.paragraphs.map(({ id }, index) => [id, group[index]!]));
   const paragraphs = input.paragraphs.map(({ id }) => {
@@ -97,7 +98,9 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   const profile = profiles.find(item => item.id === model.id);
   if (!profile || !sameModel(profile, model)) return { error: 'changed' };
   if (typeof target !== 'string' || !target.trim()) return { error: 'invalid' };
-  const ref = 'operation' in input ? undefined : input.prompt;
+  const ref = 'operation' in input
+    ? input.operation.mode === 'translation' && input.rules?.shared ? input.rules.prompt : undefined
+    : input.prompt;
   const prompt = ref && await promptBody(ref);
   if (ref !== undefined && !prompt) return { error: 'changed' };
   const prepared = await prepareTranslation(input, tabId, profile.apiKey, prompt);
@@ -109,7 +112,7 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
     }
     if (!(await chrome.tabs.get(tabId)).active) throw new InactiveTab();
   }
-  if (prepared.local) {
+  if ('local' in prepared && prepared.local) {
     await beforeSend();
     return prepared.local;
   }

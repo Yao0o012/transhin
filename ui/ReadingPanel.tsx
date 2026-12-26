@@ -216,6 +216,6 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
     </p>}
     {active && page && <TaskControls page={page} articleId={status.articleId} pending={pending} onRestore={restore}
       onArticleChange={() => send(page, { type: 'status' }).then(setStatus).catch(() => setError('page'))} />}
-    <SelectionSummary catalog={catalog} page={status?.choice ?? {}} />
+    <SelectionSummary catalog={catalog} page={status?.choice ?? {}} prompts={prompts} />
   </main>;
 }

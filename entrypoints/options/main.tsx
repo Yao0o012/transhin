@@ -8,6 +8,7 @@ import { TargetLanguage } from '../../ui/TargetLanguage';
 import { Models } from '../../ui/Models';
 import { useModels } from '../../ui/useModels';
 import { SelectionSummary } from '../../ui/SelectionSummary';
+import { usePromptChoices } from '../../ui/usePromptChoices';
 import { PreferencesProvider, usePreferences } from '../../ui/preferences';
 import '../../ui/styles.css';
 
@@ -128,6 +129,7 @@ function Preferences() {
 
 function Advanced() {
   const { t, selectionProfileId, setPreference } = usePreferences();
+  const prompts = usePromptChoices();
   const { catalog, error } = useModels({ live: true });
   if (error) return <p role="alert">{t('Unable to load models. Reopen settings.', '模型加载失败，请重新打开设置。')}</p>;
   if (!catalog) return null;
@@ -144,7 +146,7 @@ function Advanced() {
           {catalog.profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </div>
-      <SelectionSummary catalog={catalog} />
+      <SelectionSummary catalog={catalog} prompts={prompts} />
     </section>
   );
 }

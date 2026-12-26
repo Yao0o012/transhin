@@ -3,14 +3,22 @@ import { accessRemoved } from '../models/profile';
 import type { AccountStop } from '../models/availability';
 import { modelAdvice } from '../ui/modelAdvice';
 import { migrationNotice } from '../preferences';
+import { samePrompt } from '../prompts/catalog';
 import { restoreCode } from '../translation/code';
 import { request, retryDeadline, wait } from '../translation/client';
 import { sameSelection, type PageChoice, type Selection } from '../translation/protocol';
 import { focusedFrame, matches, readLookup, readRange, readSelection, type SelectedText } from './range';
-import type { SelectionRequest } from './format';
+import type { LookupSelection, SelectionRequest } from './format';
 import type { SelectionSettings } from './settings';
 import { createSelectionView } from './view';
 import { wordBlock } from './word';
+
+function sameLookup(current: LookupSelection, next?: LookupSelection) {
+  return next && sameSelection(current, next)
+    && current.rules?.shared === next.rules?.shared
+    && current.rules?.style === next.rules?.style
+    && samePrompt(current.rules?.prompt, next.rules?.prompt);
+}
 
 function waitForVisibility(signal: AbortSignal) {
   return new Promise<void>(resolve => {
@@ -87,9 +95,9 @@ export function createSelectionReader(choice: () => PageChoice) {
     });
   }
 
-  function settings(): Promise<SelectionSettings> {
+  function settings(direct = false): Promise<SelectionSettings> {
     return chrome.runtime.sendMessage({
-      type: 'selection.settings', choice: choice(),
+      type: 'selection.settings', choice: choice(), direct,
     }).catch(() => undefined);
   }
 
@@ -117,7 +125,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     return true;
   }
 
-  function start(source: SelectedText, original?: Selection) {
+  function start(source: SelectedText, original?: LookupSelection) {
     active = new AbortController();
     // Scripted CSS state (e.g. input.checked) may change without events or
     // mutations. Recheck only the active lookup, never the rest of the page.
@@ -144,19 +152,22 @@ export function createSelectionReader(choice: () => PageChoice) {
     return current === source && matches(source, view.selectingResult() ? readRange(source.range) : readSelection());
   }
 
-  async function run(source: SelectedText, signal: AbortSignal, original?: Selection) {
-    const resolved = await settings();
+  async function run(source: SelectedText, signal: AbortSignal, original?: LookupSelection) {
+    const resolved = await settings(!source.word);
     if (signal.aborted) return;
     if (!valid(source)) return close();
     if (!resolved) return view.display(source.range, migrationNotice, 'error');
     view.appearance(resolved);
     const changed = t('Settings changed. Select the text again.', '设置已更改，请重新选择文字。');
     // A retry may verify the latest preferences but can only send to the original revision.
-    if (original && (!resolved.selection || !sameSelection(original, resolved.selection))) {
+    if (original && !sameLookup(original, resolved.selection)) {
       return view.display(source.range, changed, 'error');
     }
     if (!resolved.selection) {
       return view.display(source.range, t('Choose a model in Settings.', '请在设置中选择模型。'), 'error');
+    }
+    if (!source.word && !resolved.selection.rules) {
+      return view.display(source.range, t('The prompt was deleted. Check the panel.', '提示词已删除，请在面板中重新选择。'), 'error');
     }
     const selection = original ?? resolved.selection;
     pendingModel = selection.model;
@@ -185,7 +196,10 @@ export function createSelectionReader(choice: () => PageChoice) {
       while (!signal.aborted && Date.now() < deadline) await wait(deadline - Date.now(), signal);
       while (!signal.aborted && document.hidden) await waitForVisibility(signal);
       if (signal.aborted) return;
+      const latest = await settings(!source.word);
+      if (signal.aborted) return;
       if (!valid(source)) return close();
+      if (!sameLookup(selection, latest?.selection)) return view.display(source.range, changed, 'error');
       view.display(source.range, t('Translating…', '正在翻译…'), 'pending');
       reply = await request(input, signal, retries);
     }

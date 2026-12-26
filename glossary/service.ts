@@ -15,9 +15,15 @@ function validate(term: Term): Term | undefined {
   if (target && target.length <= 80 && translation) return { source, target, translation };
 }
 
-export async function handleGlossary(message: GlossaryRequest, sender: chrome.runtime.MessageSender): Promise<GlossaryReply | undefined> {
-  if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0
-    || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('options.html')) return;
+export async function handleGlossary(message: GlossaryRequest | { type: 'glossary.count'; target: string },
+  sender: chrome.runtime.MessageSender): Promise<GlossaryReply | number | undefined> {
+  if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0) return;
+  const page = sender.url?.split(/[?#]/)[0];
+  if (message.type === 'glossary.count') {
+    if (page !== chrome.runtime.getURL('popup.html') && page !== chrome.runtime.getURL('options.html')) return;
+    return (await loadGlossary()).filter(entry => entry.target === null || entry.target === message.target).length;
+  }
+  if (page !== chrome.runtime.getURL('options.html')) return;
   if (message.type === 'glossary.read') return { entries: await loadGlossary() };
   if (message.type !== 'glossary.save' && message.type !== 'glossary.delete') return;
   return navigator.locks.request('glossary', async (): Promise<GlossaryReply | undefined> => {
