@@ -28,6 +28,7 @@ function inputKey({ text, code, formats, breaks }: ReadingUnit) {
 export class ReadingTask {
   private controller = new AbortController();
   private resetLayout?: () => void;
+  private rescan?: () => void;
   private generated = new PageOutputs();
   private active = new Map<ReadingUnit, Version>();
   private results = new Map<string, Work[]>();
@@ -78,7 +79,7 @@ export class ReadingTask {
       if (this.scrollY !== current) this.direction = current < this.scrollY ? 'up' : 'down';
       this.scrollY = current;
     }, { signal: this.controller.signal, passive: true });
-    watchReading(document, this.selection.target, this.controller.signal, (units, stabilizing, expired) => {
+    this.rescan = watchReading(document, this.selection.target, this.controller.signal, (units, stabilizing, expired) => {
       this.stabilizing = stabilizing;
       for (const unit of expired) this.expire(unit);
       if (expired.length) this.queue = this.queue.filter(unit => this.active.has(unit));
@@ -91,6 +92,8 @@ export class ReadingTask {
   }
 
   setPaused(paused: boolean) {
+    // CSS rules may change without notifying the mutation observer.
+    if (!paused) this.rescan?.();
     this.paused = paused;
     this.publish();
     if (!paused) void this.drain();
@@ -98,6 +101,7 @@ export class ReadingTask {
 
   activate() {
     this.activation++;
+    this.rescan?.();
     void this.drain();
   }
 
@@ -344,6 +348,7 @@ export class ReadingTask {
 
   private stop() {
     this.controller.abort();
+    this.rescan = undefined;
     this.stabilizing = false;
     this.queue.length = 0;
     this.active.clear();

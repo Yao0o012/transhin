@@ -123,7 +123,7 @@ function translatable(text: string) {
 }
 
 type Passage = { node: HTMLElement; start: ChildNode; end: ChildNode; text: string; code: string[]; formats?: InlineFormat[]; breaks?: number[] };
-export type ReadingUnit = Passage & { id: string };
+export type ReadingUnit = Passage & { id: string; separatedFrom?: string };
 
 // Flush before a nested block so an item's translation stays above its sublist.
 function passages(node: HTMLElement, collect: (passage: Passage) => void, descend: boolean) {
