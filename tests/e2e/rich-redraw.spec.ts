@@ -250,3 +250,35 @@ test('C30 · matching website emphasis retains its listener when inserted before
   await expect(article).toHaveTitle('Still live');
   expect(sent).toEqual([[source]]);
 });
+
+test('C30 · a failed linked comment keeps its repair limit through a blank intermediate redraw', async ({ extension }) => {
+  const html = comment('private-error');
+  const article = await openArticle(extension, html);
+  const sent: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    return [];
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const paragraph = article.locator('p');
+  const retry = article.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  for (let i = 0; i < 3; i++) {
+    await paragraph.evaluate(node => node.replaceWith(node.cloneNode(true)));
+    await expect(retry).toHaveCount(1);
+  }
+  await paragraph.evaluate(node => node.replaceChildren());
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  await paragraph.evaluate((node, html) => {
+    node.innerHTML = new DOMParser().parseFromString(html, 'text/html').querySelector('p')!.innerHTML;
+  }, html);
+  await expect(panel.getByText('1 failed')).toBeVisible();
+  await expect(panel.getByText('1 / 1')).toBeVisible();
+  await expect(paragraph).toHaveText(source);
+  await expect(retry).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(paragraph).toHaveText(source);
+  expect(sent).toEqual([[source]]);
+});

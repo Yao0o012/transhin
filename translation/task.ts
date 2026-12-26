@@ -276,12 +276,18 @@ export class ReadingTask {
     else this.total++;
     const version = { repairs: 0, ...previous, work, returning: !!previous, position: positionOf(unit) };
     this.active.set(unit, version);
-    if (previous && previous.position.path[0]!.ref.deref() !== unit.node
-      && (previous.failed || work.translation)) version.repairs++;
-    if (version.repairs > maxRepairs + 1) {
-      version.failed = true;
-      this.failed++;
-    } else if (work.failed || previous?.failed || version.repairs > maxRepairs) this.showRetry(unit);
+    // Clearing a paragraph and then refilling it replaces the anchor even
+    // when its element survives. Hiding an unchanged paragraph does not.
+    if (previous && (previous.position.path[0]!.ref.deref() !== unit.node
+      || previous.position.end.deref() !== unit.end) && (previous.failed || work.translation)) {
+      if (version.repairs >= maxRepairs) {
+        if (previous.failed) this.failed++;
+        else this.showRetry(unit);
+        return;
+      }
+      version.repairs++;
+    }
+    if (work.failed || previous?.failed) this.showRetry(unit);
     else if (work.translation) this.display(unit, work.translation);
     else this.queue.push(unit);
   }
