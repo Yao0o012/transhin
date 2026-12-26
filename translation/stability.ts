@@ -1,12 +1,8 @@
 import { readDocument, sameFormats, type ReadingUnit } from './document';
 import { filterUnits } from './language';
 
-type Candidate = { unit: ReadingUnit; position: ReturnType<typeof positionOf>; due?: number; admitted?: boolean };
-
-// Keep fractional millisecond origins from rounding a 1,000 ms delay up to
-// 1,001 ms when a neighbouring edit reschedules the same deadline.
-const microsecondsPerMs = 1000;
-const nowMicros = () => Math.round(performance.now() * microsecondsPerMs);
+type StabilityWindow = { timer: ReturnType<typeof setTimeout>; elapsed: boolean };
+type Candidate = { unit: ReadingUnit; position: ReturnType<typeof positionOf>; settling?: StabilityWindow; admitted?: boolean };
 
 // A redraw can replace a whole thread, and inserting an earlier comment changes
 // sibling indexes. Compare containers up to the first surviving ancestor instead.
@@ -56,21 +52,33 @@ export function watchReading(
   checkOutputs?: (changes: MutationRecord[]) => (() => void) | undefined,
 ) {
   let current: Candidate[] = [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let stabilizing = false;
   let checking = 0;
 
   function update(units: ReadingUnit[] = [], expired: ReadingUnit[] = []) {
-    const waiting = checking > 0 || current.some(item => item.due !== undefined);
+    const waiting = checking > 0 || current.some(item => item.settling);
     if (units.length || expired.length || waiting !== stabilizing) {
       stabilizing = waiting;
       publish(units, waiting, expired);
     }
   }
 
+  // Units first seen together share a timer. Editing a neighbour must not
+  // reschedule it from rounded performance.now() samples (which can drift).
+  function waitForStability() {
+    const settling: StabilityWindow = {
+      elapsed: false,
+      timer: setTimeout(() => {
+        settling.elapsed = true;
+        scan();
+      }, 1000),
+    };
+    return settling;
+  }
+
   function scan() {
     if (signal.aborted) return;
-    const now = nowMicros();
+    let settling: StabilityWindow | undefined;
     const previous = new Map<HTMLElement | string, Candidate[]>();
     for (const candidate of current) {
       // A detached element can be replaced by a fresh copy in the same scan.
@@ -83,7 +91,8 @@ export function watchReading(
       const index = matches?.findIndex(item => sameText(unit, item.unit)
         && (!item.admitted || sameFormats(unit, item.unit)) && samePosition(item.position, unit));
       if (!matches || index === undefined || index < 0) {
-        return { unit, position: positionOf(unit), due: now + 1000 * microsecondsPerMs };
+        settling ??= waitForStability();
+        return { unit, position: positionOf(unit), settling };
       }
       const candidate = matches.splice(index, 1)[0]!;
       // Reflow during the initial wait keeps the text clock but updates the
@@ -99,18 +108,16 @@ export function watchReading(
       return candidate;
     });
 
-    clearTimeout(timer);
-    let next = Infinity;
     const ready = new Set<ReadingUnit>();
+    const waiting = new Set<StabilityWindow>();
     for (const candidate of current) {
-      if (candidate.due === undefined) continue;
-      if (candidate.due > now) next = Math.min(next, candidate.due);
+      if (!candidate.settling) continue;
+      if (!candidate.settling.elapsed) waiting.add(candidate.settling);
       else {
-        candidate.due = undefined;
+        candidate.settling = undefined;
         ready.add(candidate.unit);
       }
     }
-    if (next < Infinity) timer = setTimeout(scan, Math.ceil((next - nowMicros()) / microsecondsPerMs));
     if (ready.size) {
       // Keep surrounding passages for language detection, even if already handled.
       checking++;
@@ -129,7 +136,10 @@ export function watchReading(
     }
     const expired: ReadingUnit[] = [];
     for (const unmatched of previous.values()) {
-      for (const item of unmatched) if (item.admitted) expired.push(item.unit);
+      for (const item of unmatched) {
+        if (item.settling && !waiting.has(item.settling)) clearTimeout(item.settling.timer);
+        if (item.admitted) expired.push(item.unit);
+      }
     }
     update([], expired);
   }
@@ -158,7 +168,7 @@ export function watchReading(
   observer.observe(doc, { subtree: true, childList: true, characterData: true, attributes: true });
   signal.addEventListener('abort', () => {
     observer.disconnect();
-    clearTimeout(timer);
+    for (const item of current) if (item.settling) clearTimeout(item.settling.timer);
     current = [];
   }, { once: true });
   scan();
