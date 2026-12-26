@@ -1,4 +1,4 @@
-import { readDocument, readable, sameFormats, type ReadingUnit } from './document';
+import { inputKey, readDocument, readableInputs, sameFormats, type ReadingUnit } from './document';
 import { filterUnits } from './language';
 import { sameLinks } from './formats';
 
@@ -26,11 +26,9 @@ export function samePosition(position: ReturnType<typeof positionOf>, unit: Read
   const before = position.siblings;
   const after = unit.siblings;
   if (before && after) {
-    const prefix = before.text.startsWith(after.text) || after.text.startsWith(before.text);
-    const suffix = before.text.endsWith(after.text) || after.text.endsWith(before.text);
-    if (prefix && suffix && before.count !== after.count) return false;
-    if (!(prefix && before.index === after.index)
-      && !(suffix && before.count - before.index === after.count - after.index)) return false;
+    const [run, container] = before.text.length < after.text.length ? [before, after] : [after, before];
+    const offset = container.text.indexOf(run.text);
+    if (offset < 0 || offset + run.offset !== container.offset || container.text.lastIndexOf(run.text) !== offset) return false;
   }
   let node: HTMLElement | null = unit.node;
   for (const { ref, tag, id } of position.path) {
@@ -67,7 +65,10 @@ export function watchReading(
   let current: Candidate[] = [];
   let stabilizing = false;
   let checking = 0;
-  const visibility = new Map<HTMLElement, boolean>();
+  const visibility = new Map<HTMLElement, string>();
+  function watchContainer(node: HTMLElement) {
+    if (!visibility.has(node)) visibility.set(node, readableInputs(node));
+  }
 
   function update(units: ReadingUnit[] = [], expired: ReadingUnit[] = []) {
     const waiting = checking > 0 || current.some(item => item.settling);
@@ -107,10 +108,12 @@ export function watchReading(
     // attributes or link targets. JSON escapes newlines in literal content.
     for (const [parent, siblings] of Map.groupBy(fresh, item => item.node.parentElement)) {
       if (!parent) continue;
-      const text = siblings.map(({ text, code, formats, breaks }) =>
-        '\n' + JSON.stringify([text, code, formats, breaks])).join('');
+      const keys = siblings.map(inputKey);
+      const text = keys.join('\n');
+      let offset = 0;
       siblings.forEach((item, index) => {
-        if (!item.node.id) item.siblings = { text, index, count: siblings.length };
+        if (!item.node.id) item.siblings = { text, offset };
+        offset += keys[index]!.length + 1;
       });
     }
     current = fresh.map(unit => {
@@ -144,7 +147,7 @@ export function watchReading(
         candidate.unit.end = unit.end;
         candidate.position = positionOf(unit);
       }
-      if (candidate.admitted) visibility.set(unit.node, true);
+      if (candidate.admitted) watchContainer(unit.node);
       if (linksChanged) refreshLinks?.(candidate.unit);
       return candidate;
     });
@@ -170,7 +173,7 @@ export function watchReading(
         for (const item of current) {
           if (!ready.has(item.unit) || !eligible.has(item.unit)) continue;
           item.admitted = true;
-          visibility.set(item.unit.node, true);
+          watchContainer(item.unit.node);
           admitted.push(item.unit);
         }
         update(admitted);
@@ -221,7 +224,7 @@ export function watchReading(
         visibility.delete(node);
         continue;
       }
-      const now = readable(node);
+      const now = readableInputs(node);
       if (now === before) continue;
       visibility.set(node, now);
       changed = true;

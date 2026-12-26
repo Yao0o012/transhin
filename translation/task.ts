@@ -2,7 +2,7 @@ import { maxAutomaticRetries } from '../models/failure';
 import { request, retryDeadline, wait } from './client';
 import { readingGroup } from './context';
 import { restoreCode } from './code';
-import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
+import { inputKey, isCurrent, prepareLayout, render, type ReadingUnit } from './document';
 import { positionOf, samePosition, watchReading } from './stability';
 import { readingRanges } from './viewport';
 import { PageOutputs } from './outputs';
@@ -27,11 +27,6 @@ type Version = {
   repairs: number;
 };
 const maxRepairs = 3;
-
-// The model, revision, target and effective quality rules are scoped to one ReadingTask.
-function inputKey({ text, code, formats, breaks }: ReadingUnit) {
-  return JSON.stringify([text, code, formats, breaks]);
-}
 
 export class ReadingTask {
   private controller = new AbortController();

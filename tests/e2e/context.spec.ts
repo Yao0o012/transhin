@@ -193,3 +193,50 @@ test('C17 · zero-size text nested at either paragraph edge breaks context', asy
   await expect(panel.getByText('3 completed')).toBeVisible();
   expect(groups).toEqual([['First.'], ['Second.'], ['Third.']]);
 });
+
+test('C17/C31 · a partly visible line must not expose its horizontally clipped suffix', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <p>Read <span style="display:inline-block;white-space:nowrap;width:30px;overflow:hidden">Public header CLIPPED_LABEL</span> now.</p>
+    <p>It matters.</p>`);
+  const sent: string[] = [];
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    sent.push(await request.text());
+    return paragraphs.map(({ id, text }) => ({ id, text: '译' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  const clipped = await article.locator('p > span').first().evaluate(element => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, element.textContent!.indexOf('CLIPPED_LABEL'));
+    range.setEnd(element.firstChild!, element.textContent!.length);
+    return element.getBoundingClientRect().right < range.getBoundingClientRect().left;
+  });
+  expect(clipped).toBe(true);
+  expect(sent.join('')).not.toContain('CLIPPED_LABEL');
+  await expect(article.locator('p').first()).toHaveText('Read Public header CLIPPED_LABEL now.译Read now.');
+});
+
+test('C17/C31 · a horizontally clipped nested suffix also stops context at the paragraph edge', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <p><span>First. <span style="display:inline-block;width:80px;white-space:nowrap;overflow:hidden">Visible beginning of the clipped line. HIDDEN_SUFFIX</span></span></p>
+    <p>Second.</p>`);
+  const geometry = await article.locator('p span span').evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    range.setStart(node.firstChild!, node.textContent!.indexOf('HIDDEN_SUFFIX'));
+    return { right: node.getBoundingClientRect().right, markerLeft: range.getBoundingClientRect().left };
+  });
+  expect(geometry.markerLeft).toBeGreaterThan(geometry.right);
+  const groups: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    groups.push(paragraphs.map(p => p.text));
+    return paragraphs;
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  expect(groups).toEqual([['First.'], ['Second.']]);
+});

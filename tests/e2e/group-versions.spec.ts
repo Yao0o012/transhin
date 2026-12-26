@@ -301,3 +301,24 @@ test('C22/C24 · idle CSSOM changes retire and reveal completed and failed parag
   await expect(article.getByRole('button', { name: 'Retry' })).toBeVisible();
   expect(sent).toEqual([['Read text.', 'Try again.']]);
 });
+
+test('C22/C24 · idle CSSOM hiding only a nested source withdraws its orphaned translation', async ({ extension }) => {
+  const article = await openArticle(extension, '<style></style><p><em>Read text.</em></p>');
+  const sent: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    return paragraphs.map(({ id }) => ({ id, text: '阅读文字。' }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await article.evaluate(() => document.querySelector('style')!.sheet!.insertRule('p > em { display: none }'));
+  await expect(panel.getByText('1 skipped')).toBeVisible({ timeout: 1800 });
+  await expect(article.locator('p')).toHaveText('Read text.');
+  await article.evaluate(() => document.querySelector('style')!.sheet!.deleteRule(0));
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await expect(panel.getByText('1 / 1')).toBeVisible();
+  await expect(article.locator('p')).toHaveText('Read text.阅读文字。');
+  expect(sent).toEqual([['Read text.']]);
+});

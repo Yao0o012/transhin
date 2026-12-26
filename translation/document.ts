@@ -90,8 +90,10 @@ export function readableText(node: Node) {
   const range = node.ownerDocument!.createRange();
   range.selectNodeContents(node);
   const lines = [...range.getClientRects()];
+  // A single nowrap line may contain a fully hidden suffix. A partial
+  // intersection does not prove that the whole text node is readable.
   return lines.length > 0 && lines.every(line =>
-    line.right > left && line.left < right && line.bottom > top && line.top < bottom);
+    line.left >= left && line.right <= right && line.top >= top && line.bottom <= bottom);
 }
 
 type Buffer = {
@@ -166,7 +168,12 @@ function translatable(text: string) {
 }
 
 type Passage = Omit<Buffer, 'commands'> & { node: HTMLElement; start: ChildNode; end: ChildNode; code: string[] };
-export type ReadingUnit = Passage & { id: string; separatedFrom?: string; siblings?: { text: string; index: number; count: number } };
+export type ReadingUnit = Passage & { id: string; separatedFrom?: string; siblings?: { text: string; offset: number } };
+
+// Reuse within a task ignores the host nodes and local link targets.
+export function inputKey({ text, code, formats, breaks }: Passage) {
+  return JSON.stringify([text, code, formats, breaks]);
+}
 
 // Flush before a nested block so an item's translation stays above its sublist.
 function passages(node: HTMLElement, collect: (passage: Passage) => void, descend: boolean) {
@@ -250,6 +257,15 @@ export function readable(node: HTMLElement) {
     if (!visible(ancestor)) return false;
   }
   return true;
+}
+
+// A CSS rule can hide only the source inside a still-visible container.
+// Probe this container without descending into other reading units.
+export function readableInputs(node: HTMLElement) {
+  if (!readable(node)) return '';
+  const inputs: string[] = [];
+  passages(node, passage => inputs.push(inputKey(passage)), false);
+  return inputs.join('\n');
 }
 
 export function sameFormats(a: Passage, b: Passage) {

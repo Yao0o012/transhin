@@ -341,3 +341,24 @@ test('C22/C23 · removing a section during same-parent redraw keeps repeated sen
   await expect(statements).toHaveText(original);
   expect(sent).toEqual([['Check port.', 'It is open.'], ['Business.'], ['Check shop.', 'It is open.']]);
 });
+
+test('C23 · new headings on both sides of a redrawn section retain every unchanged position', async ({ extension }) => {
+  const base = '<h2>Title.</h2><p>One.</p><p>Two.</p>';
+  const article = await openArticle(extension, base);
+  const sent: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(paragraphs.map(item => item.text));
+    return paragraphs.map(({ id, text }) => ({ id, text: '译' + sent.length + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  await article.locator('body').evaluate((body, html) => {
+    body.innerHTML = '<h1>New.</h1>' + html + '<h2>End.</h2>';
+  }, base);
+  await expect(panel.getByText('5 completed')).toBeVisible();
+  await expect(panel.getByText('5 / 5')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['One.译2One.', 'Two.译2Two.']);
+  expect(sent).toEqual([['Title.'], ['One.', 'Two.'], ['New.'], ['End.']]);
+});
