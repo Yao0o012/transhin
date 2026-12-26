@@ -4,7 +4,7 @@ import { readingGroup } from './context';
 import { restoreCode } from './code';
 import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
 import { positionOf, samePosition, watchReading } from './stability';
-import { readingOrder } from './viewport';
+import { readingRanges } from './viewport';
 import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
 import type { InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from './protocol';
@@ -20,7 +20,7 @@ type Version = {
 };
 const maxRepairs = 3;
 
-// The model, revision and target are fixed for the lifetime of one ReadingTask.
+// The model, revision, target and effective quality rules are scoped to one ReadingTask.
 function inputKey({ text, code, formats, breaks }: ReadingUnit) {
   return JSON.stringify([text, code, formats, breaks]);
 }
@@ -34,6 +34,7 @@ export class ReadingTask {
   private results = new Map<string, Work[]>();
   private retired = new Map<string, Version[]>();
   private queue: ReadingUnit[] = [];
+  private joinFlight?: () => void;
   private scrollY = window.scrollY;
   private direction: 'up' | 'down' = 'down';
   private nextRequest = 0;
@@ -84,6 +85,7 @@ export class ReadingTask {
       for (const unit of expired) this.expire(unit);
       if (expired.length) this.queue = this.queue.filter(unit => this.active.has(unit));
       for (const unit of units) this.admit(unit);
+      if (units.length) this.joinFlight?.();
       this.publish();
       if (units.length) void this.drain();
     }, changes => this.generated.inspect(changes) ? () => this.repairAnchors() : undefined, unit => {
@@ -115,6 +117,21 @@ export class ReadingTask {
     return !this.controller.signal.aborted && !this.paused && !document.hidden;
   }
 
+  private priorityOrder() {
+    // A list item or section may contain other independent passages.
+    const range = document.createRange();
+    const positions = this.queue.map(({ start, end, node }) => {
+      if (start.parentNode !== node || end.parentNode !== node) return node.getBoundingClientRect();
+      range.setStartBefore(start);
+      range.setEndAfter(end);
+      return range.getBoundingClientRect();
+    });
+    return readingRanges(positions, {
+      height: innerHeight, width: innerWidth, direction: this.direction,
+    }, (a, b) => !!(this.queue[a]!.end.compareDocumentPosition(this.queue[b]!.end)
+      & Node.DOCUMENT_POSITION_FOLLOWING));
+  }
+
   private async drain() {
     const { signal } = this.controller;
     if (this.running || !this.canDispatch) return;
@@ -130,18 +147,8 @@ export class ReadingTask {
           continue;
         }
         const activation = this.activation;
-        // A list item or section may contain other independent passages.
-        const range = document.createRange();
-        const positions = this.queue.map(({ start, end, node }) => {
-          if (start.parentNode !== node || end.parentNode !== node) return node.getBoundingClientRect();
-          range.setStartBefore(start);
-          range.setEndAfter(end);
-          return range.getBoundingClientRect();
-        });
-        const order = readingOrder(positions, {
-          height: innerHeight, width: innerWidth, direction: this.direction,
-        }, (a, b) => !!(this.queue[a]!.end.compareDocumentPosition(this.queue[b]!.end)
-          & Node.DOCUMENT_POSITION_FOLLOWING));
+        const ranges = this.priorityOrder();
+        const order = ranges[0]!;
         // Keep every position in the queue until the shared request settles.
         // Its original sender can disappear while another position joins it.
         const index = order[0]!;
@@ -153,10 +160,11 @@ export class ReadingTask {
           this.publish();
           continue;
         }
-        const group = readingGroup(this.queue, order, item => {
+        const available = (item: ReadingUnit) => {
           const { work, returning } = this.active.get(item)!;
           return !returning && !work.retries && !work.manual;
-        });
+        };
+        const group = readingGroup(this.queue, order, available);
         // Only now do we know the actual input, including order and context.
         // A manual retry belongs just to the position the reader selected.
         const pending = group.map(item => this.active.get(item)!.work);
@@ -166,6 +174,33 @@ export class ReadingTask {
           this.finish(new Map(pending.map((work, i) => [work, cached[i]!])));
           continue;
         }
+        // Bind equivalent queued groups before rendering can change their
+        // viewport priority. Each position keeps its own version and anchors.
+        const recipients = new Map<Work, Work>();
+        if (available(unit)) {
+          const join = (order: number[]) => {
+            const waiting = order.filter(index => {
+              const work = this.active.get(this.queue[index]!)!.work;
+              return !pending.includes(work) && !recipients.has(work);
+            });
+            if (!waiting.some(index => this.queue[index]!.text === group[0]!.text)) return;
+            for (let i = 0; i < waiting.length;) {
+              // readingGroup checks its neighbours. As at dispatch, its
+              // first candidate needs an independent readability check.
+              if (!isCurrent(this.queue[waiting[i]!]!)) {
+                i++;
+                continue;
+              }
+              const copy = readingGroup(this.queue, waiting.slice(i, i + 3), available);
+              i += copy.length;
+              if (copy.length === group.length && available(copy[0]!) && JSON.stringify(copy.map(inputKey)) === key) {
+                copy.forEach((item, index) => recipients.set(this.active.get(item)!.work, pending[index]!));
+              }
+            }
+          };
+          ranges.forEach(join);
+          this.joinFlight = () => this.priorityOrder().forEach(join);
+        }
         // A retry can reuse the same reading unit. Never accept its earlier response ID.
         const requestNumber = ++this.requestNumber;
         const paragraphs = group.map(({ id, text, formats, breaks }) => ({
@@ -173,6 +208,7 @@ export class ReadingTask {
         }));
         const { retries } = pending[0]!;
         const reply = await request({ ...this.selection, paragraphs }, signal, retries);
+        this.joinFlight = undefined;
         if (signal.aborted) return;
         if ('inactive' in reply) {
           // Don't miss a reactivation that crossed the inactive reply in transit.
@@ -188,6 +224,7 @@ export class ReadingTask {
           this.nextRequest = deadline;
           if (retries < maxAutomaticRetries) {
             for (const work of pending) work.retries++;
+            for (const work of recipients.keys()) work.retries++;
             continue;
           }
         }
@@ -215,6 +252,10 @@ export class ReadingTask {
           } else work.failed = true;
         });
         if (!localIds && !pending[0]!.manual) this.results.set(key, [...settled.values()]);
+        for (const [recipient, sender] of recipients) {
+          const result = settled.get(sender);
+          if (result) settled.set(recipient, result);
+        }
         this.finish(settled);
       }
     } finally {
@@ -248,6 +289,7 @@ export class ReadingTask {
     this.active.delete(unit);
     const key = inputKey(unit);
     const retired = this.retired.get(key) ?? [];
+    version.position.containerText = unit.containerText;
     retired.push(version);
     this.retired.set(key, retired);
     this.skipped++;
@@ -261,6 +303,7 @@ export class ReadingTask {
 
   private finish(settled: ReadonlyMap<Work, Work>) {
     const remaining: ReadingUnit[] = [];
+    const accepted = new Set<Work>();
     let missedChange = false;
     for (const unit of this.queue) {
       const version = this.active.get(unit)!;
@@ -277,10 +320,16 @@ export class ReadingTask {
         this.active.delete(unit);
         this.total--;
       } else {
+        accepted.add(work);
         version.work = work;
         if (work.translation) this.display(unit, work.translation);
         else this.showRetry(unit);
       }
+    }
+    // A hidden position can reuse its group slot on return only when
+    // another live recipient actually accepted the same verified result.
+    for (const [pending, work] of settled) {
+      if (accepted.has(work)) Object.assign(pending, work);
     }
     this.queue = remaining;
     // A silent change must also retire the stability candidate. Otherwise
@@ -364,6 +413,7 @@ export class ReadingTask {
     this.rescan = undefined;
     this.stabilizing = false;
     this.queue.length = 0;
+    this.joinFlight = undefined;
     this.active.clear();
     this.results.clear();
     this.retired.clear();

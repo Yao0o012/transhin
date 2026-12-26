@@ -76,6 +76,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | B08、B09、B12 | 划词与整页模型的共用和切换、接收方提示、重启后的自定义语言、删除与改名、已有任务隔离 | [selection-model](../tests/e2e/selection-model.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts) |
 | B13–B15、B19 | 请求在途时滚动、追加评论，核对视区和前方两屏的顺序、译文引起的换位、混排过滤、列表与表格、行内命令、明暗主题和单段重试 | [viewport](../tests/e2e/viewport.spec.ts)、[mixed-reading](../tests/e2e/mixed-reading.spec.ts) |
 | C17–C19 | 挂起首组，跳转锚点后反向滚动并改变窗口大小，检查各优先范围内的分组、顺序和隐藏边界。用浏览器可控时钟检查每 200 毫秒改写中间段时两侧先分别完成，最后改写满 1,000 毫秒才发送中间段 | [视区与预取](../tests/e2e/viewport.spec.ts)、[流式正文](../tests/e2e/follow-reading.spec.ts)、[语义边界](../tests/e2e/context.spec.ts) |
+| C22、C23 | 用端口、商店上文和重复句核对整组输入、标识与组内位置。暂停时重建副本、移除发起位置、增删前文和清空后重建，对照请求、译文链接、进度及共享重试次数 | [语境与重绘](../tests/e2e/context-reuse.spec.ts)、[单段复用](../tests/e2e/reading-redraw.spec.ts) |
 | C19、C22、C24 | 挂起同组响应后改写、隐藏和恢复正文，核对每个位置的译文、总数及实际请求。关闭面板后删除排队中间段，暂停切页后改命令和样式规则，检查继续、取消、中止连接和恢复原文 | [组内版本与控制](../tests/e2e/group-versions.spec.ts)、[任务控制](../tests/e2e/reading-controls.spec.ts)、[换文章](../tests/e2e/navigation.spec.ts) |
 | B15、B16、B21–B23 | 空讨论区、关闭面板后新评论、初始流式文字、响应式页面及停止跟进。用可控时钟核对 999 和 1,000 毫秒时哪些单元稳定 | [follow-reading](../tests/e2e/follow-reading.spec.ts)、[稳定时间单测](../translation/stability.test.ts) |
 | B17、B18、B20 | 合成讨论页重建标题和评论，核对共享请求、行内命令差异、各位置计数、重新挂接上限与失败后手动重试 | [reading-redraw](../tests/e2e/reading-redraw.spec.ts) |
