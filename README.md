@@ -63,9 +63,9 @@
 
 **上下文和版式**　同一优先范围内连续、稳定的自然段可一起发送，每组最多 3 段、合计 2,000 个 Unicode 码点。超长单段完整单发。标题、不同评论、列表项、单元格或未稳定的中间段会隔开上下文。进度按段落位置和版本计，单段重试只发失败段。遇到超时、临时网络故障或限流，每段最多自动重试两次。
 
-整页译文尽量保留强调、斜体、删除线、行内命令和链接。译文链接取自原文的可核实目标，点击时才访问。格式不可靠时显示完整纯文本。不能确认段落归属或还原命令与术语时，保留原文并提示重试。**完成只表示通过了结构检查。** 请对照原文核实重要的否定、数值和指代。
+整页译文尽量保留强调、斜体、删除线、行内命令和链接。译文链接使用可核实的原文目标，点击时才访问。网站反复更改链接目标时，译文链接会退为文字，请使用原链接。格式不可靠时显示完整纯文本。不能确认段落归属或还原命令与术语时，保留原文并提示重试。**完成只表示通过了结构检查。** 请对照原文核实重要的否定、数值和指代。
 
-**排查问题**　部分页面用复杂形状裁切文字。扩展无法确认这些区域是否可读时会跳过它们，部分可见文字也可能漏译。局部失败可点击「重试」。密钥或额度异常时检查账户、保存修改并重新试译，再恢复原文并重新开始。Chrome 内部页面、商店、PDF 和嵌入框架内的正文不支持翻译。
+**排查问题**　若一行文字只露出一部分，或缩放和裁切使可见范围难以判断，扩展可能跳过整段受影响的文字，选区也可能无法翻译。局部失败可点击「重试」。密钥或额度异常时检查账户、保存修改并重新试译，再恢复原文并重新开始。Chrome 内部页面、商店、PDF 和嵌入框架内的正文不支持翻译。
 
 ## 权限与隐私
 
@@ -134,9 +134,9 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 
 **Context and formatting**　Adjacent stable paragraphs in the same priority range may travel together, up to three paragraphs and 2,000 Unicode code points in total. A longer paragraph travels alone in full. Headings, separate comments, list items, cells and unsettled paragraphs separate groups. Progress counts individual positions and versions. **Retry** sends only the failed paragraph. Timeouts, transient network errors and rate limits allow up to two automatic retries per paragraph.
 
-Page translations can include emphasis, italics, strikethrough, inline commands and links. A translated link uses a verified original destination and opens only when activated. If formatting is unreliable, the complete translation appears as plain text. If Transhin cannot verify the paragraph or its protected terms and commands, it leaves the original and offers a retry. **Completion indicates that structural checks passed.** Compare negations, numbers and references with the original.
+Page translations can include emphasis, italics, strikethrough, inline commands and links. A translated link uses a verified original destination and opens only when activated. If a site repeatedly changes that destination, the translated link becomes plain text. Use the original link instead. If formatting is unreliable, the complete translation appears as plain text. If Transhin cannot verify the paragraph or its protected terms and commands, it leaves the original and offers a retry. **Completion indicates that structural checks passed.** Compare negations, numbers and references with the original.
 
-**Troubleshooting**　Transhin skips regions with complex clipping paths when it cannot verify their visibility. Some visible text in those regions may be left untranslated. Use **Retry** for a failed translation. For key or quota errors, check your account, save any changes and test the model again. Restore the original and start a new translation. Chrome internal pages, the Web Store, PDFs and content inside frames are unsupported.
+**Troubleshooting**　When a line is partly clipped or scaling makes its visible area uncertain, Transhin may skip the affected text, including the visible portion. A selection crossing that area may also be unavailable. Use **Retry** for a failed translation. For key or quota errors, check your account, save any changes and test the model again. Restore the original and start a new translation. Chrome internal pages, the Web Store, PDFs and content inside frames are unsupported.
 
 ### Permissions and privacy
 

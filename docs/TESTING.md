@@ -1,6 +1,6 @@
 # 测试与验收指南
 
-当前对照 [v0.3.0 规格 C01–C32](specs/v0.3.0.md)和[候选版记录](acceptance-v0.3.0.md)。同时回归 [v0.2.0 规格 B01–B25](specs/v0.2.0.md)，上次证据见[审查修复后复测](acceptance-v0.2.0.md#审查修复后复测)。回归[首版 A01–A13](specs/v0.1.0.md)时，保留 A06 空页零请求和 A09 旧响应不得错位的断言。另检查当前任务仍等待新正文，改写后稳定的可读版本另计并入队。历史结果见[首版记录](acceptance-v0.1.0.md)。
+当前对照 [v0.3.0 规格 C01–C32](specs/v0.3.0.md)和[审查修复后复测](acceptance-v0.3.0.md#审查修复后复测)。同时回归 [v0.2.0 规格 B01–B25](specs/v0.2.0.md)，上次证据见[v0.2.0 复测](acceptance-v0.2.0.md#审查修复后复测)。回归[首版 A01–A13](specs/v0.1.0.md)时，保留 A06 空页零请求和 A09 旧响应不得错位的断言。另检查当前任务仍等待新正文，改写后稳定的可读版本另计并入队。历史结果见[首版记录](acceptance-v0.1.0.md)。
 
 ## 常用命令
 
@@ -137,6 +137,25 @@ Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../model
 - 可见文本正确还要检查格式范围、链接真实目标、键盘与还原后的网页行为。完整纯文本是可接受的格式回退路径。必要命令、词条或段落标识损坏时则须拒绝写入。不能靠删除旧的零请求或原文保真断言使测试通过。
 - 用[固定短文](acceptance-v0.3.0.md#合成短文逐项对照)逐次对照单发与组合、指定译法、否定、引用、数值、语序和命令。模拟服务按收到的输入选择可区分的结果，同时安排结构合法但语义错误的反例。仅在另有授权时使用真实服务，对同一材料、模型与目标单独记录语言质量。
 
+## 审查修复后的定向复测
+
+用已核对的生产目录，运行下列命令可重查涉及新场景的整份测试文件。其中包含既有的回归用例，总数会多于[验收记录](acceptance-v0.3.0.md#审查修复后复测)中单列的新增项。整版复测仍需两条实际升级路径和完整套件。
+
+```sh
+pnpm exec vitest run selection/format.test.ts translation/viewport.test.ts glossary/protect.test.ts
+pnpm exec playwright test context.spec.ts context-reuse.spec.ts group-versions.spec.ts group-retry.spec.ts group-outages.spec.ts selection-button.spec.ts selection-word.spec.ts rich-redraw.spec.ts
+```
+
+| 场景 | 复测重点 | 文件 |
+| --- | --- | --- |
+| B03、B05、B17、C17、C31 | 先测量溢出、部分裁切、缩放、内缩路径与矩形范围，再核对整页与查词请求未带隐藏文字。段首尾的隐藏文字应隔开上下文，可滚动的屏外内容仍应翻译 | [相邻段落](../tests/e2e/context.spec.ts)、[查词](../tests/e2e/selection-word.spec.ts) |
+| C19、C22–C24、C31 | 派发前隐藏中段。只改样式表时，核对空闲任务撤下、恢复译文与失败提示。同一容器内删除一节或在两侧加标题，核对重复语句和未被页面接收的迟到响应。原位替换后改写成邻段文字、连续替换或移往其他语境，分别核对归属和重发范围 | [派发与版本](../tests/e2e/group-versions.spec.ts)、[语境复用](../tests/e2e/context-reuse.spec.ts) |
+| C24、C25 | 准备两组相同的三段文字，限流退避时暂停并切走。在一次改动中删除首组中段、替换第三段、追加新段并滚动，重开面板确认只跳过一处、六处等待。互换删除和替换的顺序也应保持同样计数。继续后核对拆开的重试、下一组重复内容和新段的实际发送次序 | [多段故障](../tests/e2e/group-outages.spec.ts) |
+| C12–C14、C20 | 截断的保护标识让本段失败，合法的原文字样仍能还原。不可见字符不能充当单词主释义、其他释义或可复制的选区译文 | [单词释义](../selection/format.test.ts)、[划词直译](../tests/e2e/selection-button.spec.ts)、[逐段重试](../tests/e2e/group-retry.spec.ts) |
+| C20、C27、C30 | 重试时往提示内移入输入框。网站观察地址并立即或延迟改写时核对自动更新上限。嵌套副本中替换同文标签，检查恢复后的节点身份、值与点击事件 | [重绘与恢复](../tests/e2e/rich-redraw.spec.ts) |
+
+[视区测试](../translation/viewport.test.ts)逐组检查当前屏、预取区和其他位置的次序。[术语测试](../glossary/protect.test.ts)也通过整页使用的分段接口检查单段保护。
+
 ## 普通与无痕窗口的数据边界
 
 运行 `pnpm build` 和 `pnpm exec playwright test tests/e2e/privacy-windows.spec.ts`。[B25 与 C31 用例](../tests/e2e/privacy-windows.spec.ts)在隔离的 Chromium 个人资料中分别启动普通窗口和显式允许扩展运行的无痕窗口。仅使用合成网页、虚构密钥与本机 HTTPS 模拟服务。新窗口可能先于 Playwright 接管开始加载，网页和两个服务的请求均从本机服务端记录。
@@ -161,7 +180,7 @@ C31 的双服务场景在每类窗口各观察到以下请求。打开面板、�
 
 ### Chrome 157 双服务重启复验
 
-以下是 v0.3.0 候选包的独立复验方法。先按上文核对 ZIP，再在仓库根目录准备测试副本。只在副本中调整启动与重启准备，不改生产包、用例主体、请求与存储断言。无需旧版扩展或日常浏览器资料。
+以下是 v0.3.0 候选包和修复包的独立复验方法。先按上文核对 ZIP，再在仓库根目录准备测试副本。只在副本中调整启动与重启准备，不改生产包、用例主体、请求与存储断言。无需旧版扩展或日常浏览器资料。
 
 ```sh
 mkdir -p .output
@@ -188,6 +207,8 @@ TRANSHIN_TEST_CHROME=1 pnpm exec playwright test --config "$copy/playwright.conf
 ### 右键菜单
 
 在独立桌面 Chrome 个人资料中加载生产构建，保存虚构配置并授权本机模拟服务。打开全新的合成网页，不打开面板。选中短语，右键点击「翻译选中文本」，核对服务只收到一次该短语，浮窗出现在当前文档。下一次选区旁应有一个按钮。分别核对独立划词和共用模型下的提示词范围。另开新文档，用单词 port 验证「我的术语」、语境义和复制内容。再对可编辑区域、跨隐藏节点的选区和菜单打开后已改变的选区复测，均应零请求。在设置中切换界面语言，核对英文菜单为 “Translate selected text”。若系统原生菜单不在 Chromium 的 UI 调试树中，单列手动结果或未测原因。
+
+若需要区分右击和真正调用扩展，可在扩展设置页用 `chrome.scripting.executeScript` 向合成页的标签发出只返回 `true` 的探测，不读取正文。分别记录首次调用前、仅右击但未选菜单项、调用工具栏后和跨站导航后的执行结果，并核对 `chrome.permissions.getAll()` 返回的持久主机授权。该检查不能代替菜单点选或在原文档单独撤销临时权限。
 
 ### 快捷键、复制与权限
 
