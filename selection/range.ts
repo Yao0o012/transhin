@@ -1,6 +1,6 @@
 import { generatedFragment } from '../translation/outputs';
 import { prose, protect, protectMarkers, restoreCode } from '../translation/code';
-import { blocks, literalElements, readable } from '../translation/document';
+import { blocks, literalElements, readable, readableText } from '../translation/document';
 import { singleWord, wordLookup } from './word';
 
 function safe(element: Element) {
@@ -66,7 +66,7 @@ export function readRange(range: Range) {
       for (const child of node.childNodes) if (!visit(child)) return false;
     } else if (node instanceof Text) {
       const parent = node.parentElement;
-      if (!parent || !safe(parent)) return false;
+      if (!parent || !safe(parent) || !readableText(node)) return false;
       const start = node === range.startContainer ? range.startOffset : 0;
       const value = node.data.slice(start, node === range.endContainer ? range.endOffset : undefined);
       if (!value) return true;
@@ -115,7 +115,7 @@ function adjacent(node: Text, offset: number, before: boolean) {
       if (!current[child]) break;
       current = current[child]!;
     }
-    if (current instanceof Text) text = current.data;
+    if (current instanceof Text) text = readableText(current) ? current.data : '';
   }
   return text;
 }

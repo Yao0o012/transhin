@@ -1,5 +1,5 @@
 import { generatedFragment } from '../translation/outputs';
-import { blocks, literalElements, readable } from '../translation/document';
+import { blocks, literalElements, readable, readableText } from '../translation/document';
 
 const barrier = '\uFFFC';
 const words = new Intl.Segmenter(undefined, { granularity: 'word' });
@@ -37,7 +37,7 @@ export function wordLookup(word: string, start: Text, startOffset: number): Word
       return;
     }
     if (node === start) position = unit.length + startOffset;
-    if (node.nodeType === node.TEXT_NODE) unit += node.textContent;
+    if (node.nodeType === node.TEXT_NODE) unit += readableText(node) ? node.textContent : barrier;
     else if (node.nodeType === node.ELEMENT_NODE) {
       const element = node as HTMLElement;
       // Keep a boundary even for an empty control. Never read its contents.

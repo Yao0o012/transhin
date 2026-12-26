@@ -121,6 +121,8 @@ test('B03/B05/B17 · cropped ancestors block word context and cross-range select
   const article = await selectionArticle(extension, `
     <p>The <span style="display:inline-block;clip-path:circle(0)"><i>PRIVATE_MASK</i></span> client opens a <em>port</em>.</p>
     <hr><p>The <span style="display:inline-block;clip-path:polygon(0 0, 0 0, 0 0)"><i>PRIVATE_POLYGON</i></span> client uses a <em>router</em>.</p>
+    <hr><p>The <span style="display:inline-block;width:1px;height:1px;overflow:hidden"><i
+      style="display:block;margin-top:42px">PRIVATE_CROPPED</i></span> client needs a <em>port</em>.</p>
     <hr><p>The <span style="display:inline-block;transform:scale(0)"><i>PRIVATE_ZERO</i></span> client needs a <em>server</em>.</p>`);
   const bodies: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
@@ -145,7 +147,7 @@ test('B03/B05/B17 · cropped ancestors block word context and cross-range select
     await article.keyboard.press('Escape');
   }
   await extension.shortcut('Y');
-  await expect(article.getByText('Translated', { exact: true })).toHaveCount(3);
-  expect(bodies).toHaveLength(6);
+  await expect(article.getByText('Translated', { exact: true })).toHaveCount(4);
+  expect(bodies).toHaveLength(8);
   expect(bodies.join('')).not.toMatch(/PRIVATE/);
 });

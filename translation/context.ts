@@ -1,5 +1,5 @@
 import { restoreCode } from './code';
-import { isCurrent, readable, type ReadingUnit } from './document';
+import { isCurrent, readable, readableText, type ReadingUnit } from './document';
 
 const proseParagraph = 'p:not([role], .comment, [data-comment-id], [itemprop~="comment"])';
 
@@ -20,7 +20,7 @@ function readableEdge(node: ChildNode, side: 'firstChild' | 'lastChild') {
   while (edge instanceof HTMLElement) {
     edge = nextSource(edge[side], side === 'firstChild' ? 'nextSibling' : 'previousSibling');
   }
-  return edge?.nodeType === Node.TEXT_NODE && !!edge.parentElement && readable(edge.parentElement);
+  return edge?.nodeType === Node.TEXT_NODE && !!edge.parentElement && readable(edge.parentElement) && readableText(edge);
 }
 
 function consecutive(before: ReadingUnit, after: ReadingUnit) {

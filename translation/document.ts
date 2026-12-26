@@ -64,6 +64,36 @@ function visible(node: Element): boolean {
     && !(style.width === '0px' && /^(hidden|clip)$/.test(style.overflowX));
 }
 
+// Overflow clips the text, even when the ancestor's own box has a positive
+// area. Intersect only clipping axes, never the viewport or scrollable areas.
+export function readableText(node: Node) {
+  const parent = node.parentElement;
+  if (!parent?.checkVisibility) return true;
+  if (getComputedStyle(parent).fontSize === '0px') return false;
+  let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
+  for (let element: Element | null = parent; element; element = element.parentElement) {
+    const style = getComputedStyle(element);
+    const cropX = /^(hidden|clip)$/.test(style.overflowX);
+    const cropY = /^(hidden|clip)$/.test(style.overflowY);
+    if ((!cropX && !cropY) || style.display === 'contents') continue;
+    const rect = element.getBoundingClientRect();
+    if (cropX) {
+      left = Math.max(left, rect.left + element.clientLeft);
+      right = Math.min(right, rect.left + element.clientLeft + element.clientWidth);
+    }
+    if (cropY) {
+      top = Math.max(top, rect.top + element.clientTop);
+      bottom = Math.min(bottom, rect.top + element.clientTop + element.clientHeight);
+    }
+  }
+  if (left === -Infinity && top === -Infinity) return true;
+  const range = node.ownerDocument!.createRange();
+  range.selectNodeContents(node);
+  const lines = [...range.getClientRects()];
+  return lines.length > 0 && lines.every(line =>
+    line.right > left && line.left < right && line.bottom > top && line.top < bottom);
+}
+
 type Buffer = {
   text: string;
   commands?: Map<number, string>;
@@ -82,8 +112,7 @@ function interrupt(buffer: Buffer) {
 function readingText(child: ChildNode, buffer: Buffer) {
   const { commands, formats } = buffer;
   if (child.nodeType === child.TEXT_NODE) {
-    const parent = child.parentElement;
-    if (parent?.checkVisibility && getComputedStyle(parent).fontSize === '0px') return interrupt(buffer);
+    if (!readableText(child)) return interrupt(buffer);
     const text = child.textContent ?? '';
     if (!commands) buffer.text += text;
     else {

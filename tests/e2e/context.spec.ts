@@ -153,3 +153,43 @@ test('C17 · section, comment and protected boundaries stay separate, with no hi
     'Chapter译 Chapter', 'Item one译 Item one', 'Item two译 Item two', 'Cell one译 Cell one', 'Cell two译 Cell two',
   ]);
 });
+
+test('C17/C31 · overflow clipping excludes hidden runs and blocks without excluding scrollable text', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <p>Check <span style="display:inline-block;width:1px;height:1px;overflow:hidden"><span
+      style="display:block;margin-top:42px">CLIPPED_LABEL</span></span> now.</p><p>It matters.</p>
+    <div style="overflow:hidden;height:20px"><p style="margin-top:80px">CLIPPED_BLOCK</p></div>
+    <div style="overflow:auto;height:20px"><p style="margin-top:80px">Scrollable.</p></div>`);
+  const groups: string[][] = [];
+  const bodies: string[] = [];
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    groups.push(paragraphs.map(item => item.text));
+    bodies.push(await request.text());
+    return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('Waiting for new text')).toBeVisible();
+  expect(groups).toEqual([['Check now.', 'It matters.'], ['Scrollable.']]);
+  expect(bodies.join('')).not.toContain('CLIPPED');
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  await expect(article.locator('p').first()).toHaveText('Check CLIPPED_LABEL now.译 Check now.');
+  await expect(article.locator('div p').first()).toHaveText('CLIPPED_BLOCK');
+});
+
+test('C17 · zero-size text nested at either paragraph edge breaks context', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <p><span>First.<span style="font-size:0">Hidden suffix</span></span></p>
+    <p>Second.</p><p><span><span style="font-size:0">Hidden prefix</span>Third.</span></p>`);
+  const groups: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    groups.push(paragraphs.map(item => item.text));
+    return paragraphs;
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('3 completed')).toBeVisible();
+  expect(groups).toEqual([['First.'], ['Second.'], ['Third.']]);
+});
