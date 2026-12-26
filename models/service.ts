@@ -1,7 +1,7 @@
 import { withTranslationSlot, type SlotOptions } from './concurrency';
 import { reserveUsage } from '../usage/service';
 import { extensionPage } from '../extension-page';
-import { clearRestriction, recordFailure, restriction } from './availability';
+import { checkAvailability, clearRestriction, recordFailure, restriction, watchSampleQueue } from './availability';
 import { chat, listModels, ModelError } from './transport';
 import { baseUrls } from './providers';
 import { sameModel, isLoopback, normalizeBaseUrl, type Catalog, type Connection, type Draft, type ListResult, type ModelRequest, type ProbeResult, type Profile } from './profile';
@@ -85,10 +85,10 @@ async function list(draft: Connection): Promise<ListResult> {
     if (block.stop) return { error: block.stop.code };
   }
   try {
-    return { ids: await listModels(connection) };
+    return { ids: await listModels(connection, saved && (() => checkAvailability(saved))) };
   } catch (error) {
     // Missing list permissions do not imply the account cannot translate.
-    if (saved && error instanceof ModelError && (error.code === 'rate' || error.code === 'network')) {
+    if (saved && error instanceof ModelError && error.code === 'rate') {
       await recordFailure(saved, error);
     }
     return { error: error instanceof ModelError ? error.code : 'network' };
@@ -102,6 +102,8 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
   // A reader-initiated sample can check whether the account has been repaired.
   const block = await restriction(stored);
   if (block.waitUntil) return { error: 'rate' };
+  const queue = watchSampleQueue(stored, block.stop?.token);
+  const signal = options.signal ? AbortSignal.any([options.signal, queue.signal]) : queue.signal;
   return withTranslationSlot<ProbeResult>(stored, async queued => {
     if (queued) {
       const current = await loadModels();
@@ -118,7 +120,9 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
     if ('limit' in settle) return { error: 'dailyLimit' };
     try {
       const text = await chat(stored, messages, {
-        signal: options.signal, report: tokens => settle({ ...tokens, samples: 1 }),
+        signal: options.signal,
+        beforeSend: () => checkAvailability(stored, block.stop?.token),
+        report: tokens => settle({ ...tokens, samples: 1 }),
       });
       if (block.stop) await clearRestriction(stored, block.stop.token);
       return { text };
@@ -128,7 +132,10 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
     } finally {
       await settle();
     }
-  }, options);
+  }, { ...options, signal }).catch(error => {
+    if (error instanceof ModelError) return { error: error.code };
+    throw error;
+  }).finally(queue.release);
 }
 
 type OptionsRequest = { type: 'model.test'; profile: Profile } | { type: 'model.list'; connection: Connection };

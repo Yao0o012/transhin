@@ -205,11 +205,13 @@ async function splitRetry(extension: Extension, cloneFirst: boolean) {
   expect(sent).toEqual([original]);
   await reopened.getByRole('button', { name: 'Resume' }).click();
   await expect(reopened.getByText('6 completed')).toBeVisible({ timeout: 8000 });
-  expect(sent).toEqual([original, ['Third.'], ['Third.'], original, ['New text.'], ['First.']]);
+  // A 503 delays only this split. The other group and the independent
+  // positions use the free slot while its second retry waits.
+  expect(sent).toEqual([original, ['Third.'], original, ['New text.'], ['First.'], ['Third.']]);
   expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(3000);
-  expect(times[2]! - times[1]!).toBeGreaterThanOrEqual(1000);
+  expect(times[5]! - times[1]!).toBeGreaterThanOrEqual(1000);
   await expect(article.locator('p')).toHaveText([
-    'First.译 6 First.', 'Third.译 3 Third.', 'First.译 4 First.', 'Second.译 4 Second.', 'Third.译 4 Third.', 'New text.译 5 New text.',
+    'First.译 5 First.', 'Third.译 6 Third.', 'First.译 3 First.', 'Second.译 3 Second.', 'Third.译 3 Third.', 'New text.译 4 New text.',
   ]);
 }
 
