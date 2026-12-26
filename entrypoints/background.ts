@@ -1,3 +1,4 @@
+import { handlePrompts } from '../prompts/service';
 import { handleGlossary } from '../glossary/service';
 import { showCommandPanel, togglePage, translateSelection } from '../translation/commands';
 import { resolveSelection } from '../selection/settings';
@@ -49,6 +50,10 @@ export default defineBackground(() => {
     void chrome.tabs.sendMessage(tabId, { type: 'activate' }, { frameId: 0 }).catch(() => {});
   });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (typeof message?.type === 'string' && message.type.startsWith('prompt.')) {
+      handlePrompts(message, sender).then(reply, () => reply(null));
+      return true;
+    }
     if (typeof message?.type === 'string' && message.type.startsWith('glossary.')) {
       handleGlossary(message, sender).then(reply, () => reply(null));
       return true;

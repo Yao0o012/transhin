@@ -62,6 +62,12 @@ flowchart LR
 
 首个模型配置成为默认。删除默认项后不自动选另一付费服务。仅改名称保留修订号，供应商、模型 ID、规范化地址或密钥变化时增加修订号。旧任务后续请求遇到引用不匹配会停止，读者可以确认重译。旧响应只能更新旧版本的限制。见[修复对照](reviews/v0.1.0.md#修复对照)。
 
+### v0.3.0 开发版的整页提示词
+
+[设置页](../ui/Prompts.tsx)通过 `prompt.read`、`prompt.save`、`prompt.default` 和 `prompt.delete` 管理本机目录。[后台](../prompts/service.ts)核对扩展 ID、页面与主框架，在 `prompts` 锁内更新受信任的 `chrome.storage.local.promptCatalog`。记录的 `version` 用于核对编辑版本，`revision` 仅在正文变化时递增。删除默认记录与清除默认引用同时写入。
+
+[面板](../ui/ReadingPanel.tsx)通过 `prompt.summary` 读取默认项的名称、标识和正文修订号。面板和整页快捷键只把启用项的标识与正文修订号交给文档。派发时后台按这两个字段查找原正文，无法核对时停止派发。启用时只将该正文作为用户消息中的 `prompt` 字段传给模型，固定系统指令限定它只用于调整表达。
+
 ## 模型接入
 
 [供应商预设](../models/providers.ts)给出 OpenAI、DeepSeek、Gemini、通义千问和自定义入口。Ollama 或 LM Studio 可通过自定义回环地址接入。具体供应商是否可用需以真实服务联调为准。
