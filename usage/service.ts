@@ -89,8 +89,30 @@ async function snapshot(incognito: boolean, pending: Reservation[], article?: Ar
   return { page, today, limits };
 }
 
+// Subscribe under the usage lock so a release cannot race the refusal.
+// Wake only for a reservation that contributed to this page or day's shortfall.
+function waitForSettlement(blockers: Reservation[], signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    if (signal.aborted) return resolve();
+    function done() {
+      chrome.storage.session.onChanged.removeListener(changed);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    function changed({ usageReservations }: Record<string, chrome.storage.StorageChange>) {
+      if (!usageReservations) return;
+      const before: Reservation[] = Array.isArray(usageReservations.oldValue) ? usageReservations.oldValue : [];
+      const after: Reservation[] = Array.isArray(usageReservations.newValue) ? usageReservations.newValue : [];
+      if (blockers.some(({ id }) => before.some(item => item.id === id) && !after.some(item => item.id === id))) done();
+    }
+    chrome.storage.session.onChanged.addListener(changed);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
 export async function reserveUsage(
   address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
+  waitSignal?: AbortSignal,
 ) {
   const article = address === 'sample' ? undefined
     : { ...address, articleId: (await send(address, { type: 'status' })).articleId };
@@ -99,7 +121,13 @@ export async function reserveUsage(
     const pending = await reservations();
     const usage = await snapshot(incognito, pending, article);
     const limit = checkTokenLimits(usage.limits, usage, input + output);
-    if (limit) return { limit };
+    if (limit) {
+      if (!limit.temporary || !waitSignal) return { limit };
+      const date = day();
+      const blockers = pending.filter(entry => entry.incognito === incognito
+        && ((limit.today && entry.day === date) || (limit.page && article && entry.page === key(article))));
+      return { limit, settlement: waitForSettlement(blockers, waitSignal) };
+    }
     const entry = { id: crypto.randomUUID(), day: day(), page: article && key(article), incognito, amount: input + output };
     const changes: Record<string, unknown> = { usageReservations: [...pending, entry] };
     if (article && entry.page) changes[entry.page] = await pageUsage(article);
@@ -130,15 +158,17 @@ export async function reserveUsage(
   });
 }
 
-export async function readUsage(sender: chrome.runtime.MessageSender, address?: DocumentAddress) {
+export async function readUsage(sender: chrome.runtime.MessageSender, address?: DocumentAddress, windowId?: number) {
   const view = extensionPage(sender);
   if (!view) return;
   if (view === 'options' || !address) {
     const incognito = sender.tab?.incognito ?? (await chrome.windows.getLastFocused()).incognito;
     return navigator.locks.request('usage', async () => snapshot(incognito, await reservations()));
   }
-  // Every browser window has an active tab. A popup is bound to the focused one.
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  // The trusted popup reads its own Chrome window. The last focused
+  // window may belong to a different article or browsing mode.
+  if (sender.tab || windowId === undefined || !Number.isSafeInteger(windowId) || windowId < 0) return;
+  const [tab] = await chrome.tabs.query({ active: true, windowId });
   if (!tab || tab.id !== address.tabId) return;
   const active = await send(address, { type: 'status' });
   const article = active && { ...address, articleId: active.articleId };

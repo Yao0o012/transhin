@@ -47,12 +47,13 @@ export function TaskControls({ page: { tabId, documentId }, articleId, onArticle
   </section>;
 }
 
-function Progress({ phase, waiting, stabilizing, issue, limit, total, completed, failed, skipped, pending }: TaskProgress) {
+function Progress({ phase, waiting, waitingForSettlement, stabilizing, issue, limit, total, completed, failed, skipped, pending }: TaskProgress) {
   const { t } = usePreferences();
   const settling = t('Waiting for text to settle', '等待正文稳定');
   const title = {
     running: !pending && stabilizing ? settling
       : !pending ? t('Waiting for new text', '等待新正文')
+      : waitingForSettlement ? t('Waiting for token settlement', '等待用量结算')
       : waiting ? t('Waiting to retry', '正在等待重试') : t('Translating', '正在翻译'),
     paused: t('Paused', '已暂停'),
     cancelled: issue ? t('Stopped', '已停止') : t('Cancelled', '已取消'),
