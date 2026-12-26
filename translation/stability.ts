@@ -1,7 +1,32 @@
 import { readDocument, type ReadingUnit } from './document';
 import { filterUnits } from './language';
 
-type Candidate = { unit: ReadingUnit; due?: number; admitted?: boolean };
+type Candidate = { unit: ReadingUnit; position: ReturnType<typeof positionOf>; due?: number; admitted?: boolean };
+
+// A redraw can replace a whole thread, and inserting an earlier comment changes
+// sibling indexes. Compare containers up to the first surviving ancestor instead.
+export function positionOf({ node, start, end }: ReadingUnit) {
+  const path = [];
+  for (let element: HTMLElement | null = node; element; element = element.parentElement) {
+    path.push({ ref: new WeakRef(element), tag: element.tagName, id: element.id });
+  }
+  return { path, start: new WeakRef(start), end: new WeakRef(end) };
+}
+
+export function samePosition(position: ReturnType<typeof positionOf>, unit: ReadingUnit) {
+  if (position.path[0]!.ref.deref() === unit.node) {
+    // Text on either side of a nested list belongs to separate passages.
+    const end = position.end.deref();
+    return position.start.deref() === unit.start || end === unit.end || !end?.isConnected;
+  }
+  let node: HTMLElement | null = unit.node;
+  for (const { ref, tag, id } of position.path) {
+    if (ref.deref()?.isConnected) return ref.deref() === node;
+    if (!node || node.tagName !== tag || node.id !== id) return false;
+    node = node.parentElement;
+  }
+  return !node;
+}
 
 export function sameText(a: ReadingUnit, b: ReadingUnit) {
   return a.text === b.text && a.code.length === b.code.length
@@ -23,6 +48,7 @@ export function watchReading(
   target: string,
   signal: AbortSignal,
   publish: (units: ReadingUnit[], stabilizing: boolean, expired: ReadingUnit[]) => void,
+  checkOutputs?: (changes: MutationRecord[]) => void,
 ) {
   let current: Candidate[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,21 +66,25 @@ export function watchReading(
   function scan() {
     if (signal.aborted) return;
     const now = performance.now();
-    const previous = new Map<HTMLElement, Candidate[]>();
+    const previous = new Map<HTMLElement | string, Candidate[]>();
     for (const candidate of current) {
-      const node = candidate.unit.node;
+      // A detached element can be replaced by a fresh copy in the same scan.
+      const node = candidate.unit.node.isConnected ? candidate.unit.node : candidate.unit.text;
       if (!previous.has(node)) previous.set(node, []);
       previous.get(node)!.push(candidate);
     }
     current = readDocument(doc).map(unit => {
-      const matches = previous.get(unit.node);
-      const index = matches?.findIndex(({ unit: old }) =>
-        (unit.start === old.start || unit.end === old.end || !old.end.isConnected) && sameText(unit, old));
-      if (!matches || index === undefined || index < 0) return { unit, due: now + 1000 };
-      // An equivalent whitespace rewrite can replace the text nodes.
+      const matches = previous.get(unit.node) ?? previous.get(unit.text);
+      const index = matches?.findIndex(item => sameText(unit, item.unit) && samePosition(item.position, unit));
+      if (!matches || index === undefined || index < 0) return { unit, position: positionOf(unit), due: now + 1000 };
       const candidate = matches.splice(index, 1)[0]!;
-      candidate.unit.start = unit.start;
-      candidate.unit.end = unit.end;
+      // Preserve the request ID while replacing every DOM reference together.
+      if (candidate.unit.node !== unit.node || candidate.unit.start !== unit.start || candidate.unit.end !== unit.end) {
+        candidate.unit.node = unit.node;
+        candidate.unit.start = unit.start;
+        candidate.unit.end = unit.end;
+        candidate.position = positionOf(unit);
+      }
       return candidate;
     });
 
@@ -98,6 +128,7 @@ export function watchReading(
   view.addEventListener('resize', scan, { signal });
   const observer = new view.MutationObserver(records => {
     if (records.some(sourceChanged)) scan();
+    checkOutputs?.(records);
   });
   observer.observe(doc, { subtree: true, childList: true, characterData: true, attributes: true });
   signal.addEventListener('abort', () => {
