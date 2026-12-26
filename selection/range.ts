@@ -1,18 +1,30 @@
-import { prose, protect, protectMarkers } from '../translation/code';
+import { prose, protect, protectMarkers, restoreCode } from '../translation/code';
 import { blocks, literalElements, readable } from '../translation/document';
 import { singleWord, wordContext } from './word';
 
 function safe(element: Element) {
   if (!(element instanceof HTMLElement) || !readable(element)) return false;
   const style = getComputedStyle(element);
-  if (style.fontSize === '0px') return false;
+  if (style.fontSize === '0px' || style.userSelect === 'none') return false;
   return !element.matches(literalElements) || style.display.startsWith('inline');
 }
 
+export function focusedFrame() {
+  return document.activeElement?.matches('iframe,frame,object,embed');
+}
+
 export function readSelection() {
+  // Chromium may keep a previous main-frame range when focus enters an iframe.
+  if (focusedFrame()) return;
   const selection = getSelection();
   if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return;
-  return readRange(selection.getRangeAt(0));
+  const source = readRange(selection.getRangeAt(0));
+  if (!source) return;
+  // Selection.toString() follows the browser's copy rules, including gaps that
+  // Range.toString() silently fills. Compare before trusting our protected text.
+  const actual = restoreCode(source.text, source.code);
+  const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
+  if (actual && normalize(actual) === normalize(selection.toString())) return source;
 }
 
 // Range.toString() can include hidden text and skips empty controls entirely.

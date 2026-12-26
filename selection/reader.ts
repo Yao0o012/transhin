@@ -5,7 +5,7 @@ import { migrationNotice } from '../preferences';
 import { restoreCode } from '../translation/code';
 import { request, retryDeadline, wait } from '../translation/client';
 import { sameSelection, type PageChoice, type Selection } from '../translation/protocol';
-import { matches, readLookup, readRange, readSelection, type SelectedText } from './range';
+import { focusedFrame, matches, readLookup, readRange, readSelection, type SelectedText } from './range';
 import type { SelectionRequest } from './format';
 import type { SelectionSettings } from './settings';
 import { createSelectionView } from './view';
@@ -198,11 +198,19 @@ export function createSelectionReader(choice: () => PageChoice) {
     });
   }
 
+  function checkFocus() {
+    // The new active element is committed after the blur event.
+    setTimeout(() => {
+      if (current && focusedFrame()) close();
+    });
+  }
   function enable() {
+    window.addEventListener('blur', checkFocus);
     document.addEventListener('selectionchange', update);
     update();
   }
   function disable() {
+    window.removeEventListener('blur', checkFocus);
     document.removeEventListener('selectionchange', update);
     close();
   }

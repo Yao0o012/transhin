@@ -30,6 +30,12 @@ function clipped(node: Element, style: CSSStyleDeclaration) {
     const [top, right, bottom, left] = style.clip.slice(5, -1).split(',').map(parseFloat);
     if (bottom! <= top! || right! <= left!) return true;
   }
+  // A zero-radius crop or scale can leave a layout box and pass checkVisibility.
+  if (/^(?:circle|ellipse)\((?:[^ ]+ )?0(?:px|%)?(?: |\))/.test(style.clipPath)) return true;
+  if (style.transform !== 'none' || style.scale !== 'none') {
+    const { width, height } = node.getBoundingClientRect();
+    if (!width || !height) return true;
+  }
   if (!style.clipPath.startsWith('inset(')) return false;
   const edges = style.clipPath.slice(6, -1).split(' ');
   const [top = '', right = top, bottom = top, left = right] = edges;

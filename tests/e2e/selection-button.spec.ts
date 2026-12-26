@@ -206,3 +206,25 @@ test('B07 · closing, hiding the source or leaving the article aborts the pendin
     await expect(article.getByText('Late result.')).toHaveCount(0);
   }
 });
+
+test('B05 · focusing an iframe retires a stale top-level selection before shortcut dispatch', async ({ extension }) => {
+  const article = await selectionArticle(extension,
+    '<p>Previous phrase.</p><iframe srcdoc="<p>Child phrase.</p>"></iframe>');
+  await article.locator('p').selectText();
+  await expect(selectionButton(article)).toBeVisible();
+  await article.frameLocator('iframe').locator('p').click({ clickCount: 3 });
+  await expect(selectionButton(article)).toHaveCount(0);
+  await extension.shortcut('U');
+  await expect(article.getByRole('alert')).toContainText('Select readable text');
+  expect(extension.requests.filter(url => url.startsWith('POST'))).toEqual([]);
+});
+
+test('B04/B05 · a range crossing unselected text cannot send the DOM gap', async ({ extension }) => {
+  const article = await selectionArticle(extension,
+    '<p>The <span style="user-select:none">OMIT</span> first phrase.</p>');
+  await article.locator('p').selectText();
+  expect(await article.evaluate(() => getSelection()?.toString())).not.toContain('OMIT');
+  await extension.shortcut('U');
+  await expect(article.getByRole('alert')).toContainText('Select readable text');
+  expect(extension.requests.filter(url => url.startsWith('POST'))).toEqual([]);
+});
