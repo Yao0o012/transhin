@@ -20,8 +20,8 @@ type Version = {
 const maxRepairs = 3;
 
 // The model, revision and target are fixed for the lifetime of one ReadingTask.
-function inputKey({ text, code }: ReadingUnit) {
-  return JSON.stringify([text, code]);
+function inputKey({ text, code, formats }: ReadingUnit) {
+  return JSON.stringify([text, code, formats]);
 }
 
 export class ReadingTask {

@@ -1,4 +1,4 @@
-import { appendFormatted, inlineKind, translatedFormats, type InlineFormat } from './formats';
+import { appendFormatted, inlineKind, sourceFormats, translatedFormats, type InlineFormat } from './formats';
 import { prose, protect, protectMarkers, restoreCode } from './code';
 
 const excluded = [
@@ -66,10 +66,10 @@ type Buffer = { text: string; code?: string[]; formats?: InlineFormat[] };
 
 function readingText(child: ChildNode, buffer: Buffer) {
   const { code, formats } = buffer;
-  if (child.nodeType === child.TEXT_NODE || child.nodeName === 'BR') {
+  if (child.nodeType === child.TEXT_NODE) {
     const parent = child.parentElement;
     if (parent?.checkVisibility && getComputedStyle(parent).fontSize === '0px') return;
-    const text = child.nodeName === 'BR' ? ' ' : child.textContent ?? '';
+    const text = child.textContent ?? '';
     if (!code) buffer.text += text;
     else {
       const part = protectMarkers(text, code).replace(/\s+/g, ' ');
@@ -80,6 +80,10 @@ function readingText(child: ChildNode, buffer: Buffer) {
   if (child.nodeType !== child.ELEMENT_NODE) return;
   const element = child as Element;
   if (element.matches(excluded) || !visible(element)) return;
+  if (element.tagName === 'BR') {
+    if (!code || (buffer.text && !buffer.text.endsWith(' '))) buffer.text += ' ';
+    return;
+  }
   const kind = formats && inlineKind(element);
   const format = kind && { id: `f${formats!.length}`, kind, start: buffer.text.length, end: 0 };
   if (format) formats!.push(format);
@@ -121,7 +125,7 @@ function passages(node: HTMLElement, collect: (passage: Passage) => void, descen
     const { code, formats } = buffer;
     const text = buffer.text.trimEnd();
     if (start && end && translatable(text)) {
-      collect({ node, start, end, text, code, formats: formats.length ? formats : undefined });
+      collect({ node, start, end, text, code, formats: sourceFormats(text, formats) });
     }
     buffer = { text: '', code: [], formats: [] };
     start = undefined;
@@ -167,12 +171,17 @@ export function readable(node: HTMLElement) {
   return true;
 }
 
+export function sameFormats(a: Passage, b: Passage) {
+  return JSON.stringify(a.formats) === JSON.stringify(b.formats);
+}
+
 export function isCurrent(unit: ReadingUnit) {
   const { node, end, text } = unit;
   if (node.ownerDocument !== document || !node.isConnected || !readable(node)) return false;
   let current = false;
   passages(node, passage => {
-    if (passage.end === end && passage.text === text && passage.code.length === unit.code.length
+    if (passage.end === end && passage.text === text && sameFormats(passage, unit)
+      && passage.code.length === unit.code.length
       && passage.code.every((literal, i) => literal === unit.code[i])) current = true;
   }, false);
   return current;

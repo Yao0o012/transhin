@@ -11,6 +11,13 @@ export function inlineKind(element: Element): Kind | undefined {
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
+export function sourceFormats(text: string, formats: InlineFormat[]) {
+  if (!formats.length) return;
+  const segments = graphemes.segment(text);
+  const boundary = (offset: number) => offset === text.length || segments.containing(offset)?.index === offset;
+  if (formats.every(({ start, end }) => boundary(start) && boundary(end))) return formats;
+}
+
 // Source order breaks ties when two nested elements cover identical text.
 function readingOrder(formats: InlineFormat[]) {
   return formats.toSorted((a, b) => a.start - b.start || b.end - a.end);

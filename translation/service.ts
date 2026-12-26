@@ -44,7 +44,12 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
   const protectedText = new Map(input.paragraphs.map(({ id, text }) => [id, protectTerms(text, terms)]));
   const paragraphs = input.paragraphs.map(({ id, text, formats }) => {
     const protectedSource = protectedText.get(id)!.text;
-    return { id, text: protectedSource, formats: protectedSource === text ? formats : undefined };
+    // Scope format IDs to this paragraph on the wire. Local IDs remain
+    // comparable across equivalent redraws. An unmapped term edit falls back.
+    const scoped = protectedSource === text ? formats?.map(format => ({
+      id: `${id}:${format.id}`, kind: format.kind, start: format.start, end: format.end,
+    })) : undefined;
+    return { id, text: protectedSource, formats: scoped };
   });
   return {
     messages: paragraphMessages({ ...input, paragraphs }),
@@ -53,7 +58,11 @@ async function prepareTranslation(input: DispatchRequest, tabId: number, apiKey:
       const translations = alignTranslations(paragraphs, value).flatMap(item => {
         if (apiKey && item.text.includes(apiKey)) return [];
         const text = protectedText.get(item.id)!.restore(item.text);
-        return text === undefined || (apiKey && text.includes(apiKey)) ? [] : [{ id: item.id, text, formats: text === item.text ? item.formats : undefined }];
+        if (text === undefined || (apiKey && text.includes(apiKey))) return [];
+        const formats = text === item.text ? item.formats?.map(format => ({
+          ...format, id: format.id.slice(item.id.length + 1),
+        })) : undefined;
+        return [{ id: item.id, text, formats }];
       });
       return { translations };
     },
