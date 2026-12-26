@@ -1,4 +1,5 @@
 import type { InlineFormat } from './formats';
+import type { TranslationStyle } from './styles';
 import { sameModel, type ModelRef, type QueryError } from '../models/profile';
 
 export type Selection = {
@@ -9,8 +10,13 @@ export function sameSelection(current: Selection, next: Selection) {
   return current.target === next.target && sameModel(current.model, next.model);
 }
 
+export type PageSelection = Selection & { style: TranslationStyle };
+export function samePageSelection(current: PageSelection, next: PageSelection) {
+  return current.style === next.style && sameSelection(current, next);
+}
+
 export type Paragraph = { id: string; text: string; formats?: InlineFormat[] };
-export type TranslationRequest = Selection & { paragraphs: Paragraph[] };
+export type TranslationRequest = PageSelection & { paragraphs: Paragraph[] };
 export type TranslationReply =
   | { translations: Paragraph[] }
   | { result: string }
@@ -24,10 +30,10 @@ export type PageChoice = { profileId?: string; target?: string };
 export type PageCommand =
   | { type: 'status' }
   | { type: 'translate-selection'; articleId: number; menuText?: string }
-  | { type: 'start' | 'retranslate'; articleId: number; selection: Selection; language: InterfaceLanguage }
+  | { type: 'start' | 'retranslate'; articleId: number; selection: PageSelection; language: InterfaceLanguage }
   | { type: 'choose'; articleId: number; choice: PageChoice }
   | { type: 'restore'; articleId: number };
-export type PageStatus = { articleId: number; active?: Selection; choice: PageChoice };
+export type PageStatus = { articleId: number; active?: PageSelection; choice: PageChoice };
 
 export function progressChannel(articleId: number) {
   return `progress:${articleId}`;

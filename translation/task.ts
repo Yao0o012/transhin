@@ -7,7 +7,7 @@ import { positionOf, samePosition, watchReading } from './stability';
 import { nextReadingIndex } from './viewport';
 import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
-import type { InterfaceLanguage, Paragraph, Selection, TaskProgress } from './protocol';
+import type { InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from './protocol';
 
 type Work = { retries: number; translation?: Paragraph; failed?: boolean; manual?: boolean };
 type Version = {
@@ -46,7 +46,7 @@ export class ReadingTask {
 
   constructor(
     private language: InterfaceLanguage,
-    readonly selection: Selection,
+    readonly selection: PageSelection,
     private publish: () => void,
   ) {}
 
