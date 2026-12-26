@@ -49,7 +49,7 @@ export async function requestCatalog(message: ModelRequest): Promise<Catalog | u
 }
 
 export type QueryError = 'permission' | 'network' | 'invalid' | 'auth' | 'quota' | 'rate';
-export type ProbeResult = { text: string } | { error: QueryError | 'changed' };
+export type ProbeResult = { text: string } | { error: QueryError | 'changed' | 'dailyLimit' };
 export type Connection = Pick<Draft, 'id' | 'provider' | 'baseUrl' | 'apiKey'>;
 export type ListResult = { ids: string[] } | { error: QueryError };
 

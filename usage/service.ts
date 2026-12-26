@@ -10,7 +10,7 @@ export type Usage = { page?: ScopeUsage; today: ScopeUsage; limits: TokenLimits 
 type Reservation = {
   id: string;
   day: number;
-  page: string;
+  page?: string;
   incognito: boolean;
   amount: number;
 };
@@ -50,7 +50,7 @@ function add(current: UsageTotals, next: UsageTotals) {
   return result;
 }
 
-export function reportDailyUsage(incognito: boolean, tokens: UsageTotals) {
+function reportDailyUsage(incognito: boolean, tokens: UsageTotals) {
   return navigator.locks.request('usage', async () => {
     const total = add(await daily(incognito), tokens);
     await store(incognito).set({ usage: { day: day(), tokens: total } });
@@ -89,22 +89,21 @@ async function snapshot(incognito: boolean, pending: Reservation[], article?: Ar
   return { page, today, limits };
 }
 
-export async function reservePageUsage(
-  address: DocumentAddress, incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
+export async function reserveUsage(
+  address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
 ) {
-  const { articleId } = await send(address, { type: 'status' });
-  const article = { ...address, articleId };
+  const article = address === 'sample' ? undefined
+    : { ...address, articleId: (await send(address, { type: 'status' })).articleId };
   const { input, output } = estimateTokens(messages);
   return navigator.locks.request('usage', async () => {
     const pending = await reservations();
-    const { limits, today, page } = await snapshot(incognito, pending, article);
-    const limit = checkTokenLimits(limits, { page: page!, today }, input + output);
+    const usage = await snapshot(incognito, pending, article);
+    const limit = checkTokenLimits(usage.limits, usage, input + output);
     if (limit) return { limit };
-    const entry = { id: crypto.randomUUID(), day: day(), page: key(article), incognito, amount: input + output };
-    await chrome.storage.session.set({
-      usageReservations: [...pending, entry],
-      [entry.page]: await pageUsage(article),
-    });
+    const entry = { id: crypto.randomUUID(), day: day(), page: article && key(article), incognito, amount: input + output };
+    const changes: Record<string, unknown> = { usageReservations: [...pending, entry] };
+    if (article && entry.page) changes[entry.page] = await pageUsage(article);
+    await chrome.storage.session.set(changes);
     let finished = false;
     return async (tokens?: UsageTotals) => {
       if (finished) return;
@@ -120,8 +119,10 @@ export async function reservePageUsage(
           }
           // Leaving the article removes its session counter. Never recreate it
           // on a late response or wait for a busy renderer while holding the lock.
-          const page = (await chrome.storage.session.get<Record<string, UsageTotals>>(entry.page))[entry.page];
-          if (page) update[entry.page] = add(page, tokens);
+          if (entry.page) {
+            const page = (await chrome.storage.session.get<Record<string, UsageTotals>>(entry.page))[entry.page];
+            if (page) update[entry.page] = add(page, tokens);
+          }
         }
         await chrome.storage.session.set(update);
       });

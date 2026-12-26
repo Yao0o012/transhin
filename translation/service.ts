@@ -1,6 +1,6 @@
 import { withTranslationSlot } from '../models/concurrency';
 import { openPageCache } from '../cache/service';
-import { reportPageUsage, reservePageUsage } from '../usage/service';
+import { reportPageUsage, reserveUsage } from '../usage/service';
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
@@ -191,14 +191,18 @@ async function translate(
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
     }
-    const settlement = lookup ? undefined : await reservePageUsage(address, sender.tab.incognito, messages);
-    if (settlement && 'limit' in settlement) return settlement;
-    const report = lookup?.report ?? settlement;
-    return chat(profile, messages, { signal, beforeSend, report }).finally(() => settlement?.()).catch(async error => {
+    const settle = await reserveUsage(address, sender.tab.incognito, messages);
+    if ('limit' in settle) return settle;
+    return chat(profile, messages, { signal, beforeSend, report: settle }).finally(() => settle()).catch(async error => {
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
     });
-  }, { signal, waiting: 'operation' in input ? waiting : undefined });
+  }, {
+    signal,
+    waiting: 'operation' in input ? waiting : undefined,
+    documentId: sender.documentId,
+    prefetch: !('operation' in input) && !input.manual,
+  });
   if (typeof value !== 'string') return value;
   const error = await deliveryError();
   if (error) return { error };

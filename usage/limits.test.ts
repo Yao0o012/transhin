@@ -23,3 +23,10 @@ test('D32 · a disabled limit leaves the other limit in force, including when us
     .toEqual({ page: false, today: true, required: 3 });
   expect(checkTokenLimits({ ...defaultTokenLimits, limitPage: false, limitDay: false }, usage, 3)).toBeUndefined();
 });
+
+test('D34/D37 · a sample has no article and checks only the remaining daily balance', () => {
+  const limits = { ...defaultTokenLimits, pageTokenLimit: 1, dailyTokenLimit: 100 };
+  const usage = { today: { unsplit: 40, reserved: 30 } };
+  expect(checkTokenLimits(limits, usage, 30)).toBeUndefined();
+  expect(checkTokenLimits(limits, usage, 31)).toEqual({ page: false, today: true, required: 31 });
+});

@@ -93,6 +93,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | 场景 | 重点检查 | 主要浏览器测试 |
 | --- | --- | --- |
 | D01、D03、D32、D33、D36 | [单组额度边界](../usage/limits.test.ts)、中英文设置、关闭重开、实际收件复算及调低上限后超额结算。挂起最后一次权限检查后取消，核对两项预留即时释放。暂停后改写，确认继续仅发最新正文 | [整页额度](../tests/e2e/quota.spec.ts) |
+| D28、D30、D32、D34、D37 | 同篇换模型、重译及追加正文。划词和试译轮流占用预留，核对真实收件、缺失用量估算及拒绝后不补发。另测服务限流、余额、鉴权及主动重试 | [划词、试译和重译额度](../tests/e2e/quota-actions.spec.ts) |
 | C05、C07、C13、C14 | 规则修改提示、暂停、等待新正文、在途连接中止和退避期间的账户限制。用隔离 Chromium 停止后台工作线程，验证恢复后的划词重试及[旧版本核对](../translation/rules.test.ts) | [规则变更](../tests/e2e/rule-changes.spec.ts) |
 | C08–C10 | [确定性术语匹配](../glossary/protect.test.ts)、冲突提示、跨强调与隐藏边界、纯术语零请求和计数、仅占位失败与重试 | [glossary](../tests/e2e/glossary.spec.ts) |
 | C11、C12 | 冲突提示词和技术风格、同组重复术语、仿冒标记、跨段借用命令与独立重试。另测[跨标签的字面标记](../translation/document.test.ts)、[编号位数变化与格式范围](../glossary/protect.test.ts)和[逐项校验](../translation/response.test.ts) | [glossary](../tests/e2e/glossary.spec.ts)、[prompts](../tests/e2e/prompts.spec.ts) |
@@ -132,6 +133,8 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | C10、C12、C26、C28、C29 | 同组倒序返回不同长度的术语、命令与链接，核对实际目标、逐字复制和纯文本回退。320 像素宽的明暗主题中核对 Flex 标题、Grid 正文、嵌套列表和单元格。另用网站样式隐藏译文链接，核对整段可读、划词和新增正文请求及恢复 | [术语与链接](../tests/e2e/glossary.spec.ts)、[技术页](../tests/e2e/technical-layout.spec.ts)、[展开后的字形边界](../translation/document.test.ts) |
 
 Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../models/failure.test.ts)、[阅读单元](../translation/document.test.ts)、[语言筛选](../translation/language.test.ts)和[按标识对齐](../translation/response.test.ts)。先给可复现的输入和独立期望，再通过公开行为验证。保留真实浏览器对布局、权限和实际请求的检查。
+
+[D03 并发设置](../tests/e2e/concurrency-settings.spec.ts)核对两种界面的键盘编辑、错误提示、重启与恢复默认。[D21、D22 跨窗口调度](../tests/e2e/concurrency.spec.ts)从本机模拟服务检查云端和回环地址的在途峰值、调低与调高后补位、主动操作与两篇文章的实发顺序，以及取消和切页。[受控时钟与文档轮换](../models/concurrency.test.ts)单独检查长时间等待和同一文档多次排队。
 
 [D16、D20、D21、D27 单页并发](../tests/e2e/page-concurrency.spec.ts)在本机模拟服务挂起多个批次，只放行其中一批，按实际连接、段落标识、富文本位置及面板进度核对补位和取消。需要严格先后顺序的旧版用例通过 [serial](../tests/e2e/reading.ts) 使用默认一路的回环服务。同源换文章后需要逐次实发的[导航测试](../tests/e2e/navigation.spec.ts)先在设置页关闭本地译文缓存。
 

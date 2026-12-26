@@ -63,13 +63,15 @@
 
 **上下文和版式**　同一优先范围内连续、稳定的自然段可一起发送，每个上下文组最多 3 段。多个组可合成一次请求，默认最多 10 段、合计 2,000 个 Unicode 码点。可在「用量与性能」调低上限或恢复默认，下一批生效。模型被要求只参考同组语境，服务可以读取同批全部内容。超长单段完整单发。标题、不同评论、列表项、单元格或未稳定的中间段会隔开上下文。进度按段落位置和版本计，单段重试只发失败段。遇到超时、临时网络故障或限流，每段最多自动重试两次。
 
-**并发上限**　同一模型配置在所有窗口共用翻译名额，默认云端 3 路、本机回环服务 1 路。整页、划词、重试和试译都计入。一篇文章也能同时翻译多批。先返回的批次核对后立即显示，重开面板可查看各段进度。划词浮窗和试译按钮会显示等待状态。获取模型列表不占名额。同一账户保存为多份配置时，并发请求可能叠加。
+**并发上限**　同一模型配置在所有窗口共用翻译名额，默认云端 3 路、本机回环服务 1 路。在「用量与性能」中可分别设为 1–8 路或恢复默认。调低上限会让已有请求自然结束。多篇文章轮流获取名额。划词、单段重试和试译优先于下一轮整页预取，两类请求都在等待时交替发送。一篇文章也能同时翻译多批。先返回的批次核对后立即显示，重开面板可查看各段进度。划词浮窗和试译按钮会显示等待状态。获取模型列表不占名额。同一账户保存为多份配置时，并发请求可能叠加。
 
 **核对用量**　在面板查看本页和今日用量，在「用量与性能」查看今日汇总。整页和划词共用本页计数，包括单独指定的划词模型。每次模型请求单独计量，包括失败和重试。浮窗成功显示一次就记一次划词，跨段选区也只算一次。固定示例试译按实际发送次数计入今日，获取模型列表不计翻译用量。
 
 服务只报告总数时列为「未拆分」。缺少可靠数字时，输入和输出分别标出已计入的本机估算量。未收到输出文本和用量时按发送前的预估计入，可能偏高。实际费用以服务账单为准。同一篇中恢复原文或更换模型，已用 Token 继续累计。换文章或刷新页面后，本页重新计数。
 
 **整页额度**　在「用量与性能」可分别修改或关闭单页和每日上限，默认 50,000 和 200,000 Token，包含输入和输出。关闭仍计量，重开按已用计算。面板分列已用和在途预留。额度不足时保留进度和译文，调整后请点「继续」重新核对剩余正文。已发请求的结算量可能超出上限。
+
+**划词和试译**　同篇文章的划词、整页翻译、重译和新增正文共用两项额度。试译只受每日额度限制。若剩余额度不足，浮窗或试译结果会提示受限范围。检查「用量与性能」后，请主动点「重试」或「测试翻译」。调整额度或恢复授权不会自动补发，也不会解除模型服务的限流或账户限制。
 
 整页译文尽量保留强调、斜体、删除线、行内命令和链接。译文链接使用可核实的原文目标，点击时才访问。网站反复更改链接目标时，译文链接会退为文字，请使用原链接。格式不可靠时显示完整纯文本。不能确认段落归属或还原命令与术语时，保留原文并提示重试。**完成只表示通过了结构检查。** 请对照原文核实重要的否定、数值和指代。
 
@@ -143,13 +145,15 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 
 **Context and formatting**　Adjacent stable paragraphs in the same priority range form context groups of up to three. One request may carry several groups, up to 10 paragraphs and 2,000 Unicode code points in total by default. Lower or reset these limits under **Usage and performance** for the next batch. The model is asked to use only the context within each group. The service can read the entire batch. A longer paragraph travels alone in full. Headings, separate comments, list items, cells and unsettled paragraphs separate groups. Progress counts individual positions and versions. **Retry** sends only the failed paragraph. Timeouts, transient network errors and rate limits allow up to two automatic retries per paragraph.
 
-**Concurrent translations**　Each model profile allows three cloud requests or one local loopback request at a time by default. All windows share the limit for pages, selections, retries and sample translations. A single page can use several slots. Each batch appears as soon as its results are verified. Reopen the popup to check paragraph progress. The selection dialog and sample button show when a request is waiting. Loading a model list uses no translation slot. Separate profiles for one account can increase the combined number of requests.
+**Concurrent translations**　Each model profile allows three cloud requests or one local loopback request at a time by default. All windows share the limit. Set each limit to 1–8 or restore defaults under **Usage and performance**. Lowering the limit lets requests in progress finish. Pages take turns. Selections, manual retries and sample translations get the first available slot ahead of page requests, then alternate with them while both are waiting. A single page can use several slots. Each batch appears as soon as its results are verified. Reopen the popup to check paragraph progress. The selection dialog and sample button show when a request is waiting. Loading a model list uses no translation slot. Separate profiles for one account can increase the combined number of requests.
 
 **Check usage**　The panel shows usage for this page and today. Open **Usage and performance** for today's summary. Page translation and selections share the page total, even when you choose a separate selection model. Each model request counts, including failures and retries. A selection counts once when its result appears, even across paragraphs. Each test translation sent counts toward today's usage only. Loading the model list uses no translation tokens.
 
 A total without a breakdown appears as **Unsplit**. Input and output counts show how many tokens were estimated locally when reliable figures were missing. If neither the output text nor its count arrives, the estimate made before sending may be high. Check your provider's bill for actual charges. Restoring the original or switching models keeps the count for this article. Opening another article or refreshing the page starts a new page count.
 
 **Page translation limits**　Under **Usage and performance**, change or turn off either limit. The defaults are 50,000 tokens per page and 200,000 per day, including input and output. Usage still counts while a limit is off. The panel shows reserved tokens separately from usage. If a limit pauses translation, your progress and translations remain. After adjusting the limits, click **Resume** to recheck the remaining text. Actual usage can exceed the reserved amount and the limit.
+
+**Selections and samples**　Selections, page translations, retranslations and new text in the same article share both limits. Samples only use the daily allowance. If a request would exceed a limit, the selection dialog or sample result tells you which one. Check **Usage and performance**, then click **Retry** or **Test translation**. Changing limits or restoring permissions won't resend a blocked request or lift provider restrictions.
 
 Page translations can include emphasis, italics, strikethrough, inline commands and links. A translated link uses a verified original destination and opens only when activated. If a site repeatedly changes that destination, the translated link becomes plain text. Use the original link instead. If formatting is unreliable, the complete translation appears as plain text. If Transhin cannot verify the paragraph or its protected terms and commands, it leaves the original and offers a retry. **Completion indicates that structural checks passed.** Compare negations, numbers and references with the original.
 
