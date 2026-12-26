@@ -1,26 +1,9 @@
+import { request } from './client';
 import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
 import { watchReading } from './stability';
 import { nextReadingIndex } from './viewport';
 import { showFailure } from './failure';
-import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply, TranslationRequest } from './protocol';
-
-function request(input: TranslationRequest, signal: AbortSignal) {
-  return new Promise<TranslationReply>(resolve => {
-    const port = chrome.runtime.connect({ name: 'translation' });
-    function finish(reply: TranslationReply) {
-      signal.removeEventListener('abort', cancel);
-      port.disconnect();
-      resolve(reply);
-    }
-    function cancel() {
-      finish({ error: 'network' });
-    }
-    port.onMessage.addListener(finish);
-    port.onDisconnect.addListener(cancel);
-    signal.addEventListener('abort', cancel);
-    port.postMessage(input);
-  });
-}
+import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply } from './protocol';
 
 function wait(delay: number, signal: AbortSignal) {
   return new Promise<void>(resolve => {

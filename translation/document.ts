@@ -12,12 +12,12 @@ const excluded = [
   ...[
     'navigation', 'menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
     'button', 'toolbar', 'tablist', 'tab', 'checkbox', 'radio', 'switch', 'slider',
-    'form', 'search', 'searchbox', 'textbox', 'combobox', 'spinbutton', 'listbox', 'math',
+    'form', 'search', 'searchbox', 'textbox', 'combobox', 'spinbutton', 'listbox', 'option', 'tree', 'treeitem', 'math',
   ].map(role => `[role~="${role}" i]`),
 ].join(',');
 
-const literalElements = 'code,kbd,samp,time,[role="code"]';
-const blocks = [
+export const literalElements = 'code,kbd,samp,time,[role="code"]';
+export const blocks = [
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', '[role="heading"]', 'p', 'blockquote',
   'li', 'dt', 'dd', 'td', 'th', 'caption', 'figcaption', 'article', 'main', 'section', 'div',
   'ol', 'ul', 'dl', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'figure', 'aside', 'header', 'footer',
@@ -131,7 +131,7 @@ export function readDocument(doc = document): ReadingUnit[] {
   return units;
 }
 
-function readable(node: HTMLElement) {
+export function readable(node: HTMLElement) {
   if (node.isContentEditable || node.closest(excluded)) return false;
   for (let ancestor: Element | null = node; ancestor; ancestor = ancestor.parentElement) {
     if (!visible(ancestor)) return false;

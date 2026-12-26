@@ -24,3 +24,9 @@ export function restoreCode(text: string, code: string[]) {
   });
   return valid && !remaining.size ? restored : undefined;
 }
+
+export function sameMarkers(source: string, result: string) {
+  const expected = source.match(markers) ?? [];
+  const given = result.match(markers) ?? [];
+  return expected.length === given.length && expected.sort().join('') === given.sort().join('');
+}
