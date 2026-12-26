@@ -22,7 +22,7 @@ async function freshArticle(extension: Extension) {
 }
 
 test('B11 · Preferences follows Chrome when a shortcut is changed or cleared', async ({ extension }) => {
-  const settings = await openSettings(extension);
+  const settings = await readyModel(extension);
   await settings.getByRole('link', { name: 'Preferences' }).click();
   await expect(settings.getByText(/Extensions → Keyboard shortcuts/)).toBeVisible();
   await expect(settings.getByText('Translate this page or restore original')).toBeVisible();
@@ -40,11 +40,24 @@ test('B11 · Preferences follows Chrome when a shortcut is changed or cleared', 
   await settings.bringToFront();
   await expect(settings.getByText(initial.replace('Y', '7'), { exact: true })).toBeVisible();
 
+  const article = await freshArticle(extension);
+  await article.bringToFront();
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id }) => ({ id, text: '早晨。' })));
+  await extension.shortcut('7');
+  await expect(article.getByText('早晨。')).toBeVisible();
+
   await shortcuts.bringToFront();
   await binding.getByRole('button', { name: /清除|Clear/ }).click();
   await expect(binding.getByRole('textbox')).toHaveValue('');
   await settings.bringToFront();
   await expect(settings.getByText('Unassigned', { exact: true })).toBeVisible();
+  await article.bringToFront();
+  await extension.shortcut('7');
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(article.locator('body')).toHaveText('Another morning.');
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(article.getByText('早晨。')).toBeVisible();
 });
 
 test('B11 · the page shortcut starts on a new document and restores after a changed target without retranslating', async ({ extension }) => {
@@ -72,13 +85,13 @@ test('B11 · the page shortcut starts on a new document and restores after a cha
   expect(sent).toEqual(['Simplified Chinese', 'Japanese']);
 });
 
-async function shortcutPanel(extension: Extension, key = 'Y') {
+async function shortcutPanel(extension: Extension) {
   const [panel] = await Promise.all([
     extension.context.waitForEvent('page', {
       predicate: page => page.url().startsWith('chrome-extension://' + extension.id + '/popup.html'),
       timeout: 3500,
     }),
-    extension.shortcut(key),
+    extension.shortcut('Y'),
   ]);
   return panel;
 }
@@ -169,4 +182,17 @@ test.describe('Page command after upgrade', () => {
     await expect(article.getByText('Halló.')).toBeVisible();
     expect(sent).toEqual([['https://model.test/proxy/v1/chat/completions', 'example-chat', 'Icelandic', 'Another morning.']]);
   });
+});
+
+test('B09/B10 · the first command distinguishes restricted pages from a missing model', async ({ extension }) => {
+  const page = extension.context.pages()[0]!;
+  await page.goto('chrome://version');
+  const restricted = await shortcutPanel(extension);
+  await expect(restricted.getByRole('alert')).toContainText('Cannot access this page');
+  await restricted.close();
+  await freshArticle(extension);
+  const setup = await shortcutPanel(extension);
+  await expect(setup.getByRole('button', { name: 'Set up a model' })).toBeVisible();
+  await expect(setup.getByRole('alert')).toHaveCount(0);
+  expect(extension.requests.filter(request => request.startsWith('POST'))).toEqual([]);
 });

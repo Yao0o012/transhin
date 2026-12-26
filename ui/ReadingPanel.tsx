@@ -91,7 +91,12 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   }
 
   if (!status && !error) return null;
-  if (!profile && !status?.active) return children;
+  const pageAdvice = t('Cannot access this page. Open a regular webpage and allow Transhin to read it.',
+    '无法访问此页面。请打开普通网页并允许 Transhin 读取当前页面。');
+  if (!profile && !status?.active) return <>
+    {error === 'page' && <p role="alert" className="px-5 py-3 text-xs">{pageAdvice}</p>}
+    {children}
+  </>;
 
   const host = profile && new URL(profile.baseUrl).host;
   const active = status?.active;
@@ -130,8 +135,7 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         '整页翻译会把当前页正文及后续新增、改写的文字发给所选模型，可能产生费用。')}
     </p>}
     {error && <p role="alert" className="mb-2 text-xs leading-4 wrap-anywhere">{error === 'page'
-      ? t('Cannot access this page. Open a regular webpage and allow Transhin to read it.',
-        '无法访问此页面。请打开普通网页并允许 Transhin 读取当前页面。')
+      ? pageAdvice
       : error === 'article' ? t('The article changed. Check your choices and try again.', '文章已切换，请确认选择后重试。')
       : t(`Allow access to ${host} to translate.`, `请允许访问 ${host} 后再翻译此页。`)
     }</p>}

@@ -4,11 +4,21 @@ import { shortcut } from './browserUI';
 import { cp, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { chromium, test as base, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, test as base, type BrowserContext, type Page, type Worker } from '@playwright/test';
 
 // A native toolbar popup is attached by Chromium as an 'other' target.
 process.env.PW_CHROMIUM_ATTACH_TO_OTHER = '1';
 const production = resolve('.output/chrome-mv3');
+
+async function waitForActivation(worker: Worker) {
+  await worker.evaluate(async () => {
+    const { serviceWorker } = self as unknown as { serviceWorker: ServiceWorker };
+    if (serviceWorker.state === 'activated') return;
+    await new Promise<void>(resolve => serviceWorker.addEventListener('statechange', () => {
+      if (serviceWorker.state === 'activated') resolve();
+    }));
+  });
+}
 
 export type Extension = {
   readonly context: BrowserContext;
@@ -51,8 +61,12 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string }>({
         });
         const browser = await context.browser()!.newBrowserCDPSession();
         const { extensions } = await browser.send('Extensions.getExtensions');
-        const { id } = extensions.find(item => item.path === path && item.enabled)
-          ?? await browser.send('Extensions.loadUnpacked', { path });
+        const existing = extensions.find(item => item.path === path && item.enabled);
+        const { id } = existing ?? await browser.send('Extensions.loadUnpacked', { path });
+        if (!existing) {
+          const matches = (worker: Worker) => worker.url() === 'chrome-extension://' + id + '/background.js';
+          await waitForActivation(context.serviceWorkers().find(matches) ?? await context.waitForEvent('serviceworker', matches));
+        }
         return { context, browser, id };
       } catch (error) {
         await context.close();
@@ -81,13 +95,7 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string }>({
               session.context.waitForEvent('serviceworker', worker => worker.url() === background),
               session.browser.send('Extensions.loadUnpacked', { path }),
             ]);
-            await worker.evaluate(async () => {
-              const { serviceWorker } = self as unknown as { serviceWorker: ServiceWorker };
-              if (serviceWorker.state === 'activated') return;
-              await new Promise<void>(resolve => serviceWorker.addEventListener('statechange', () => {
-                if (serviceWorker.state === 'activated') resolve();
-              }));
-            });
+            await waitForActivation(worker);
             upgradePending = false;
           }
           await session.context.close();
