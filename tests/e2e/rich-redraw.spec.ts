@@ -410,28 +410,33 @@ test('C27/C30 · changing a source address during output insertion cannot trigge
   expect(sent).toEqual([[source]]);
 });
 
-test('C27/C30 · an address observer cannot loop on the translated href either', async ({ extension }) => {
-  const { article, panel, sent } = await discussion(extension, comment('private-cycle'));
-  const paragraph = article.locator('p');
-  await expect(paragraph).toHaveText(source + result);
-  const rounds = await paragraph.evaluate(async node => {
-    const original = node.querySelector('a')!;
-    let count = 0;
-    const observer = new MutationObserver(() => {
-      if (++count < 15) original.href = '#reply' + count;
-    });
-    observer.observe(node.querySelector('span a')!, { attributes: true, attributeFilter: ['href'] });
-    original.href = '#start';
-    await new Promise(resolve => setTimeout(resolve, 300));
-    observer.disconnect();
-    return count;
+for (const delay of [0, 30]) {
+  test(`C27/C30 · an address observer with a ${delay}ms delay cannot loop on the translated href`, async ({ extension }) => {
+    const { article, panel, sent } = await discussion(extension, comment('private-cycle'));
+    const paragraph = article.locator('p');
+    await expect(paragraph).toHaveText(source + result);
+    const rounds = await paragraph.evaluate(async (node, delay) => {
+      const original = node.querySelector('a')!;
+      let count = 0;
+      const observer = new MutationObserver(() => {
+        if (++count >= (delay ? 10 : 15)) return;
+        const update = () => { original.href = '#reply' + count; };
+        if (delay) setTimeout(update, delay);
+        else update();
+      });
+      observer.observe(node.querySelector('span a')!, { attributes: true, attributeFilter: ['href'] });
+      original.href = '#start';
+      await new Promise(resolve => setTimeout(resolve, delay ? 900 : 300));
+      observer.disconnect();
+      return count;
+    }, delay);
+    expect(rounds).toBeLessThanOrEqual(4); // Three updates and a final downgrade to text.
+    await expect(paragraph.getByRole('link')).toHaveCount(1);
+    await expect(paragraph).toHaveText(source + result);
+    await expect(panel.getByText('1 completed')).toBeVisible();
+    expect(sent).toEqual([[source]]);
   });
-  expect(rounds).toBeLessThanOrEqual(4); // Three updates and a final downgrade to text.
-  await expect(paragraph.getByRole('link')).toHaveCount(1);
-  await expect(paragraph).toHaveText(source + result);
-  await expect(panel.getByText('1 completed')).toBeVisible();
-  expect(sent).toEqual([[source]]);
-});
+}
 
 test('C30 · replacing a translated emphasis with an identical existing site label preserves its identity', async ({ extension }) => {
   const { article, panel, sent } = await discussion(extension,

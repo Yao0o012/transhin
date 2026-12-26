@@ -1,4 +1,3 @@
-import { updateLinks } from './formats';
 import type { ReadingUnit } from './document';
 
 // Keep compact checksums for retired versions, never their translated text or
@@ -70,8 +69,6 @@ export class PageOutputs {
   private signatures = new Map<string, Shape>();
   private translations = new Set<HTMLElement>();
   private hints = new Map<ReadingUnit, HTMLElement>();
-  private linkUpdates = new Map<HTMLElement, number>();
-  private resetUpdates?: number;
 
   get completed() {
     return this.translations.size;
@@ -86,18 +83,6 @@ export class PageOutputs {
     else this.translations.add(node);
     node.dataset.transhinOwner = this.owner;
     this.rememberChildren(node);
-  }
-
-  refreshLinks(node: HTMLElement, links: ReadingUnit['links'], limit: number) {
-    // Mutation observers can also respond to href changes in the same turn.
-    // Break that feedback by demoting the link, without removing the text.
-    const updates = this.linkUpdates.get(node) ?? 0;
-    if (updates > limit) return true;
-    if (!this.linkUpdates.size) this.resetUpdates = window.setTimeout(() => this.linkUpdates.clear(), 0);
-    this.linkUpdates.set(node, updates + 1);
-    const refreshed = updateLinks(node, updates === limit ? undefined : links);
-    this.rememberChildren(node);
-    return refreshed;
   }
 
   rememberChildren(node: HTMLElement) {
@@ -163,9 +148,7 @@ export class PageOutputs {
     this.hints.delete(unit);
   }
 
-  stopWatching() {
-    clearTimeout(this.resetUpdates);
-    this.linkUpdates.clear();
+  clearHints() {
     for (const unit of this.hints.keys()) this.removeHint(unit);
   }
 

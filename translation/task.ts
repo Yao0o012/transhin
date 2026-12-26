@@ -1,5 +1,6 @@
 import { maxAutomaticRetries } from '../models/failure';
 import { request, retryDeadline, wait } from './client';
+import { updateLinks } from './formats';
 import { readingGroup } from './context';
 import { restoreCode } from './code';
 import { inputKey, isCurrent, prepareLayout, render, type ReadingUnit } from './document';
@@ -25,6 +26,7 @@ type Version = {
   output?: HTMLElement;
   failed?: boolean;
   repairs: number;
+  linkUpdates: number;
 };
 const maxRepairs = 3;
 
@@ -97,7 +99,15 @@ export class ReadingTask {
       // A redrawn paragraph also has new source links. Replacing its missing
       // output belongs to the bounded anchor repair below.
       if (!version?.output || unit.end.nextSibling !== version.output || !version.work.translation?.formats) return;
-      if (this.generated.refreshLinks(version.output, unit.links, maxRepairs) || version.repairs >= maxRepairs) return;
+      // An observer can react even in a later event loop turn. The budget
+      // belongs to this position and version, not the current DOM node.
+      if (version.linkUpdates > maxRepairs) return;
+      if (unit.links?.size) version.linkUpdates++;
+      const links = version.linkUpdates > maxRepairs ? undefined : unit.links;
+      if (updateLinks(version.output, links) || version.repairs >= maxRepairs) {
+        this.generated.rememberChildren(version.output);
+        return;
+      }
       version.repairs++;
       this.generated.remove(version.output, true);
       this.display(unit, version.work.translation);
@@ -322,7 +332,7 @@ export class ReadingTask {
       && !previous?.work.translation ? settled : previous?.work ?? { retries: 0 };
     if (previous) this.skipped--;
     else this.total++;
-    const version = { repairs: 0, ...previous, work, returning: !!previous, position: positionOf(unit) };
+    const version = { repairs: 0, linkUpdates: 0, ...previous, work, returning: !!previous, position: positionOf(unit) };
     this.active.set(unit, version);
     // Clearing a paragraph and then refilling it replaces the anchor even
     // when its element survives. Hiding an unchanged paragraph does not.
@@ -409,9 +419,10 @@ export class ReadingTask {
   }
 
   private display(unit: ReadingUnit, translation: Paragraph) {
-    const output = render(unit, translation.text, translation.formats);
-    if (!output) return this.showRetry(unit);
     const version = this.active.get(unit)!;
+    const source = version.linkUpdates > maxRepairs ? { ...unit, links: undefined } : unit;
+    const output = render(source, translation.text, translation.formats);
+    if (!output) return this.showRetry(unit);
     version.output = output;
     this.track(output);
   }
@@ -480,7 +491,7 @@ export class ReadingTask {
     this.active.clear();
     this.results.clear();
     this.retired.clear();
-    this.generated.stopWatching();
+    this.generated.clearHints();
   }
 
   cancel() {
