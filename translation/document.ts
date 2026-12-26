@@ -1,7 +1,7 @@
 import {
   appendFormatted, inlineKind, linkTarget, sourceFormats, translatedFormats, type InlineFormat, type LinkTarget,
 } from './formats';
-import { applyEdits, codeMarkers, editedPosition, marker, prose, protect, restoreCode, type TextEdit } from './code';
+import { applyEdits, codeMarkers, editedPosition, expandMarkers, marker, prose, protect, type TextEdit } from './code';
 
 const excluded = [
   '[hidden]', '[aria-hidden="true" i]', '[inert]', '[contenteditable]:not([contenteditable="false" i])', '[data-transhin]',
@@ -163,7 +163,12 @@ function passages(node: HTMLElement, collect: (passage: Passage) => void, descen
       const source = applyEdits(text, edits, buffer.formats);
       const breaks = buffer.breaks.filter(point => point < text.length)
         .flatMap(point => editedPosition(edits, point) ?? []);
-      collect({ node, start, end, text: source.text, code, formats: sourceFormats(source.text, source.formats ?? []),
+      let formats = sourceFormats(source.text, source.formats ?? []);
+      if (formats && code.length) {
+        const literal = expandMarkers(source.text, code, undefined, formats);
+        if (!literal || !sourceFormats(literal.text, literal.formats ?? [])) formats = undefined;
+      }
+      collect({ node, start, end, text: source.text, code, formats,
         links: buffer.links,
         breaks: breaks.length ? breaks : undefined });
     }
@@ -239,7 +244,17 @@ export function isCurrent(unit: ReadingUnit) {
 // Scope wrapping to rows with our direct child and leave the site's inline styles intact.
 export function prepareLayout() {
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(':has(> span[data-transhin="row"]) { flex-wrap: wrap !important }');
+  sheet.replaceSync(`
+    :has(> span[data-transhin="row"]) { flex-wrap: wrap !important }
+    span[data-transhin] :is(a, strong, b, em, i, del, s, code, samp, kbd, time) {
+      all: revert !important;
+      font-size: inherit !important;
+      line-height: inherit !important;
+      color: inherit !important;
+      white-space: pre-wrap !important;
+      overflow-wrap: anywhere !important;
+    }
+  `);
   document.adoptedStyleSheets.push(sheet);
   return () => {
     const index = document.adoptedStyleSheets.indexOf(sheet);
@@ -260,13 +275,20 @@ export function insertOutput(unit: ReadingUnit, output: HTMLElement) {
 }
 
 export function render(unit: ReadingUnit, text: string, formats?: InlineFormat[]) {
-  const restored = restoreCode(text, unit.code);
-  if (restored === undefined) return;
-  const output = unit.node.ownerDocument.createElement('span');
-  output.style.cssText = 'all:unset!important;display:block!important;opacity:0.85!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important';
   const checked = translatedFormats(unit, text, formats);
-  if (checked) appendFormatted(output, text, unit.code, checked, unit.links);
-  else output.textContent = restored;
+  const restored = expandMarkers(text, unit.code, undefined, checked);
+  if (!restored) return;
+  const output = unit.node.ownerDocument.createElement('span');
+  output.style.cssText = 'all:unset!important;display:block!important;opacity:0.85!important;'
+    + 'white-space:pre-wrap!important;overflow-wrap:anywhere!important;text-transform:none!important';
+  // A literal can join the adjacent text into a single grapheme.
+  const ranges = sourceFormats(restored.text, restored.formats ?? []);
+  if (ranges) appendFormatted(output, restored.text, ranges, unit.links);
+  else output.textContent = restored.text;
   insertOutput(unit, output);
+  // A more specific page rule can still hide a generated inline element.
+  if (ranges && [...output.querySelectorAll('*')].some(element => !visible(element))) {
+    output.textContent = restored.text;
+  }
   return output;
 }

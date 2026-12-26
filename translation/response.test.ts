@@ -170,3 +170,19 @@ test('C28 · a valid link id cannot turn model-written addresses or markup into 
     expect(alignTranslations([source], content)).toEqual([{ id: 'guide', text }]);
   }
 });
+
+test('C28 · moving a protected term to another link keeps the words but discards the untrustworthy formatting', () => {
+  const source = {
+    id: 'links', text: 'See [[CODE_0]] and [[CODE_1]].',
+    formats: [
+      { id: 'first', kind: 'a' as const, start: 4, end: 14 },
+      { id: 'second', kind: 'a' as const, start: 19, end: 29 },
+    ],
+  };
+  const text = '查看[[CODE_1]]和[[CODE_0]]。';
+  const content = JSON.stringify({ translations: [{
+    id: 'links', text,
+    formats: [{ id: 'first', start: 2, end: 12 }, { id: 'second', start: 13, end: 23 }],
+  }] });
+  expect(alignTranslations([source], content)).toEqual([{ id: 'links', text }]);
+});

@@ -20,7 +20,7 @@ export function protectMarkers(text: string, code: string[]) {
 
 // A preferred translation can itself contain marker-like text. Escape opening
 // brackets on the local hop only, after the model response is validated.
-const escapedBracket = '[[CODE_ESC]]';
+export const escapedBracket = '[[CODE_ESC]]';
 export function escapeLiteral(text: string) {
   return text.replaceAll('[', escapedBracket);
 }
