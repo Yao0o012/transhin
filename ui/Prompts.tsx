@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { duplicateName, type Prompt, type PromptCatalog, type PromptDraft, type PromptEdit, type PromptReply, type PromptRequest } from '../prompts/catalog';
+import type { Prompt, PromptCatalog, PromptDraft, PromptEdit, PromptReply, PromptRequest } from '../prompts/catalog';
 import { usePreferences } from './preferences';
 
 const field = 'block w-full mt-1 min-h-10 rounded-xl border border-line bg-surface px-3';
 const action = 'min-h-10 rounded-lg px-3 font-medium text-accent hover:bg-tint';
+
+function focusAlert(element: HTMLElement | null) {
+  element?.focus();
+}
 
 function request(message: PromptRequest): Promise<PromptReply | null> {
   return chrome.runtime.sendMessage(message).catch(() => null);
@@ -13,12 +17,25 @@ export function Prompts() {
   const { t } = usePreferences();
   const [catalog, setCatalog] = useState<PromptCatalog | null>();
   const [draft, setDraft] = useState<PromptDraft & { previous?: PromptEdit }>();
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ field?: string; message: string }>();
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!error?.field) return;
+    const input = form.current?.elements.namedItem(error.field);
+    if (input instanceof HTMLElement) input.focus();
+  }, [error]);
   const add = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    void request({ type: 'prompt.read' }).then(setCatalog);
+    // Storage events are ordered. A late read or save reply could otherwise undo a newer event.
+    function changed(changes: Record<string, chrome.storage.StorageChange>) {
+      if (changes.promptCatalog) setCatalog((changes.promptCatalog.newValue ?? { prompts: [] }) as PromptCatalog);
+    }
+    chrome.storage.local.onChanged.addListener(changed);
+    void request({ type: 'prompt.read' }).then(result => setCatalog(current => current ?? result));
+    return () => chrome.storage.local.onChanged.removeListener(changed);
   }, []);
   useEffect(() => {
     if (!draft && !busy) add.current?.focus();
@@ -28,7 +45,8 @@ export function Prompts() {
 
   function edit(prompt?: Prompt) {
     setStatus('');
-    setError('');
+    setError(undefined);
+    setStale(false);
     setDraft({
       name: prompt?.name ?? '', body: prompt?.body ?? '',
       previous: prompt && { id: prompt.id, version: prompt.version },
@@ -53,7 +71,6 @@ export function Prompts() {
       ? { type, previous, wasDefault } : { type, previous, defaultId });
     setBusy(false);
     if (!result) return setStatus(t('Unable to update. Try again.', '更新失败，请重试。'));
-    setCatalog(result);
     setStatus(result.error ? outdated
       : type === 'prompt.delete' ? t('Prompt deleted', '已删除提示词')
       : t('Default updated', '已更新默认设置'));
@@ -70,41 +87,47 @@ export function Prompts() {
       </strong></p>
       <button ref={add} className="primary" disabled={busy || !!draft} onClick={() => edit()}>{t('Add prompt', '新增提示词')}</button>
     </div>
-    {draft && <form className="panel p-5" onSubmit={async event => {
+    {draft && <form ref={form} onInput={() => setError(undefined)} key={draft.previous?.id ?? 'new'} className="panel p-5" onSubmit={async event => {
       event.preventDefault();
-      function invalid(field: string, message: string) {
-        setError(message);
-        const element = event.currentTarget.elements.namedItem(field);
-        if (element instanceof HTMLElement) element.focus();
-      }
-      const duplicate = t('This prompt name already exists.', '提示词名称已存在。');
-      if (!draft.name.trim()) return invalid('name', t('Enter a prompt name.', '请输入提示词名称。'));
-      if (!draft.body.trim()) return invalid('body', t('Enter prompt text.', '请输入提示词正文。'));
-      if (duplicateName(catalog.prompts, draft.name, draft.previous)) return invalid('name', duplicate);
-      setError('');
+      if (!draft.name.trim()) return setError({ field: 'name', message: t('Enter a prompt name.', '请输入提示词名称。') });
+      if (!draft.body.trim()) return setError({ field: 'body', message: t('Enter prompt text.', '请输入提示词正文。') });
+      setError(undefined);
       setBusy(true);
       const { previous, name, body } = draft;
       const result = await request({ type: 'prompt.save', draft: { name, body }, previous });
       setBusy(false);
-      if (!result) return setError(t('Unable to save. Try again.', '保存失败，请重试。'));
-      setCatalog(result);
-      if (result.error === 'duplicate') return setError(duplicate);
-      if (result.error === 'stale') return setError(outdated);
+      if (!result) return setError({ message: t(
+        'Unable to save locally. Check available storage and try again.',
+        '本地保存失败，请检查可用存储空间后重试。',
+      ) });
+      if (result.error === 'duplicate') {
+        return setError({ field: 'name', message: t('This prompt name already exists.', '提示词名称已存在。') });
+      }
+      if (result.error === 'stale') return setStale(true);
       setDraft(undefined);
       setStatus(t('Prompt saved', '已保存提示词'));
     }}>
       <fieldset disabled={busy} className="space-y-4">
         <label className="block">{t('Prompt name', '提示词名称')}
           <input name="name" className={field} autoFocus value={draft.name}
+            aria-invalid={error?.field === 'name'} aria-describedby={error?.field === 'name' ? 'prompt-error' : undefined}
             onChange={event => setDraft({ ...draft, name: event.target.value })} />
         </label>
         <label className="block">{t('Prompt text', '提示词正文')}
           <textarea name="body" className={field + ' py-2'} rows={5} value={draft.body}
+            aria-invalid={error?.field === 'body'} aria-describedby={error?.field === 'body' ? 'prompt-error' : undefined}
             onChange={event => setDraft({ ...draft, body: event.target.value })} />
         </label>
-        {error && <p role="alert">{error}</p>}
+        {stale ? <div role="alert" tabIndex={-1} ref={focusAlert}>
+          {catalog.prompts.some(item => item.id === draft.previous?.id)
+            ? outdated : t('This prompt was deleted.', '该提示词已删除。')}
+          <button type="button" className={action} onClick={() => {
+            setStale(false);
+            setDraft({ name: draft.name, body: draft.body });
+          }}>{t('Use draft for a new prompt', '用草稿新建提示词')}</button>
+        </div> : error && <p role="alert" id="prompt-error" tabIndex={-1} ref={error.field ? undefined : focusAlert}>{error.message}</p>}
         <div className="flex gap-2">
-          <button className="primary">{t('Save prompt', '保存提示词')}</button>
+          <button className="primary" disabled={stale}>{t('Save prompt', '保存提示词')}</button>
           <button type="button" className={action} onClick={() => setDraft(undefined)}>{t('Cancel', '取消')}</button>
         </div>
       </fieldset>
