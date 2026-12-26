@@ -2,7 +2,7 @@ import type { InlineFormat } from './formats';
 
 // Protect source literals and reject forged markers, even if the response
 // stops partway through a reserved name or its closing brackets.
-export const codeMarkers = /\[\[CODE_(?:[^\s[\]]*\]\]|[A-Za-z0-9_]*\]?)/g;
+export const codeMarkers = /\[\[CODE(?:_[^\s[\]]*\]\]|_[A-Za-z0-9_]*\]?|(?=\s|$|\]))/g;
 export const marker = (index: number) => `[[CODE_${index}]]`;
 
 export function prose(text: string) {
