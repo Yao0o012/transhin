@@ -85,5 +85,9 @@ function Progress({ phase, waiting, stabilizing, issue, total, completed, failed
         ? t(`${pending} cancelled`, `已取消 ${pending}`)
         : t(`${pending} pending`, `待处理 ${pending}`)}</span>
     </div>
+    {skipped > 0 && <p className="text-xs leading-relaxed text-muted">
+      {t('Edited, hidden or removed text is skipped. New versions count separately.',
+        '原文改写、隐藏或删除后，旧版本计为跳过。稳定后的新版本单独计数。')}
+    </p>}
   </div>;
 }

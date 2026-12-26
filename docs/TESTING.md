@@ -21,10 +21,10 @@ pnpm test:e2e
 
 ```sh
 pnpm build
-TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright test tests/e2e/upgrade-preferences.spec.ts
+TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright test tests/e2e/upgrade-preferences.spec.ts tests/e2e/page-command.spec.ts
 ```
 
-其中 `Saved preferences` 用例先在旧构建通过设置页保存模型与偏好。第一次重启前，夹具保持隔离个人资料和扩展加载路径不变，替换为当前构建。打开面板迁移后再次重启，核对两个文档的临时选择和本机模拟服务收到的请求。不要把日常使用的 Chrome 个人资料作为测试目录。
+其中 `Saved preferences` 用例先在旧构建通过设置页保存模型与偏好。第一次重启前，夹具保持隔离个人资料和扩展加载路径不变，在浏览器运行时重新加载当前构建，等新后台激活后再重启。只在浏览器关闭时替换文件，可能留下首版的后台监听。打开面板迁移后再次重启，核对两个文档的临时选择和本机模拟服务收到的请求。另一个用例从整页快捷键触发迁移，遇到服务授权失效时单独授权并再次触发。不要把日常使用的 Chrome 个人资料作为测试目录。
 
 ## 按行为定位用例
 
@@ -33,10 +33,11 @@ TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright te
 | A01 | 首次设置、偏好、打开面板零模型请求 | [first-run](../tests/e2e/first-run.spec.ts)、[preferences](../tests/e2e/preferences.spec.ts) |
 | A02–A04 | 持久化、密钥隔离、列表失败后手填、试译、连接地址与权限 | [model-catalog](../tests/e2e/model-catalog.spec.ts)、[custom-model](../tests/e2e/custom-model.spec.ts)、[cloud-models](../tests/e2e/cloud-models.spec.ts)、[local-model](../tests/e2e/local-model.spec.ts) |
 | A05–A08 | 段落切分、屏外正文、目标语言、过滤、排版和交互 | [document](../tests/e2e/document.spec.ts)、[language](../tests/e2e/language.spec.ts)、[reading](../tests/e2e/reading.spec.ts) |
-| A09 | 乱序、非法项、占位符、重试、原文被替换 | [retry](../tests/e2e/retry.spec.ts) 与下列结果对齐单测 |
+| A09、B17、B20 | 非法项、占位符与重试。改写、替换、隐藏、折叠、删除时核对请求、已处理数和译文对应关系。v0.2.0 允许稳定且可读的新版本单独发送，过期版本计为跳过 | [retry](../tests/e2e/retry.spec.ts)、[reading](../tests/e2e/reading.spec.ts)、[reading-versions](../tests/e2e/reading-versions.spec.ts) 与下列结果对齐单测 |
 | A10–A12 | 任务去重、重译、切页、暂停、超时与限流、账户停止、取消及恢复 | [controls](../tests/e2e/controls.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | A13 | 不能注入或拒绝服务授权时无正文外发 | [reading](../tests/e2e/reading.spec.ts) |
 | B01、B04、B05、B07、B10、B12、B25 | 面板启用划词，完整范围校验、行内命令保护、授权提示、危险输出和在途失效 | [selection-button](../tests/e2e/selection-button.spec.ts) |
+| B08–B11、B22 | 整页命令、改选后恢复、受限页与模型授权。通过 [Chromium 窗口](../tests/e2e/browserUI.ts)派发按键，在 Chrome 扩展快捷键管理页改键和解绑 | [page-command](../tests/e2e/page-command.spec.ts) |
 | B08、B09、B12 | 划词与整页模型的共用和切换、接收方提示、重启后的自定义语言、删除与改名、已有任务隔离 | [selection-model](../tests/e2e/selection-model.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts) |
 | B15、B16、B21–B23 | 空讨论区、关闭面板后新评论、初始流式文字、响应式页面及停止跟进。用可控时钟核对 999 和 1,000 毫秒时哪些单元稳定 | [follow-reading](../tests/e2e/follow-reading.spec.ts)、[稳定时间单测](../translation/stability.test.ts) |
 | B22、B23 | 锚点、换文章、前进后退、刷新和关页。检查退避与在途请求、已显示内容、授权期间的旧命令 | [navigation](../tests/e2e/navigation.spec.ts) |

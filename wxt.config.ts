@@ -9,6 +9,12 @@ export default defineConfig({
   vite: () => ({ plugins: [tailwindcss()], build: { modulePreload: false } }),
   manifest: {
     name: 'Transhin',
+    commands: {
+      'toggle-page': {
+        suggested_key: { default: 'Ctrl+Shift+Y', mac: 'Command+Shift+Y' },
+        description: 'Translate this page or restore original',
+      },
+    },
     permissions: ['storage', 'activeTab', 'scripting'],
     // Chrome match patterns cannot express 127.0.0.0/8. Only request HTTP for a single validated loopback host.
     optional_host_permissions: ['https://*/*', 'http://*/*'],

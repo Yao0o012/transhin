@@ -108,13 +108,14 @@ test('A09/A12 · retries cannot overwrite edits, replaced nodes or a restored pa
     const { id, text } = paragraphs[0]!;
     const retrying = sent.includes(text);
     sent.push(text);
+    if (text === 'Edited text.' || text === 'New replacement.') return [{ id, text: '译 ' + text }];
     if (!retrying) return [];
     if (text === 'Text to edit.') {
       await article.locator('#edit').evaluate(node => { node.firstChild!.textContent = 'Edited text.'; });
     } else if (text === 'Text to replace.') {
       await article.locator('#replace').evaluate(node => {
         const replacement = document.createElement('p');
-        replacement.textContent = 'Text to replace.';
+        replacement.textContent = 'New replacement.';
         node.replaceWith(replacement);
       });
     } else {
@@ -130,19 +131,23 @@ test('A09/A12 · retries cannot overwrite edits, replaced nodes or a restored pa
   await expect(retry).toHaveCount(4);
   await popup.close();
   await retry.first().click();
-  await expect(article.getByText('Edited text.', { exact: true })).toBeVisible();
+  await expect(article.getByText('译 Edited text.', { exact: true })).toBeVisible();
   await retry.first().click();
-  await expect(article.getByText('Text to replace.', { exact: true })).toBeVisible();
+  await expect(article.getByText('译 New replacement.', { exact: true })).toBeVisible();
   await retry.first().click();
-  await expect.poll(() => sent.slice(4)).toEqual(['Text to edit.', 'Text to replace.', 'Still reading.']);
+  await expect.poll(() => sent.slice(4)).toEqual([
+    'Text to edit.', 'Edited text.', 'Text to replace.', 'New replacement.', 'Still reading.',
+  ]);
   await expect(article.getByText('迟到的译文。')).toHaveCount(0);
   await expect(article.getByText('Retrying…')).toHaveCount(1);
   await expect(retry).toHaveCount(1);
   const reopened = await extension.openPopup(article);
-  await expect(reopened.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '4');
+  await expect(reopened.getByText('5 / 6')).toBeVisible();
+  await expect(reopened.getByText('2 completed')).toBeVisible();
+  await expect(reopened.getByText('1 failed')).toBeVisible();
   await expect(reopened.getByText('2 skipped')).toBeVisible();
   await reopened.getByRole('button', { name: 'Restore original' }).click();
   await stopped.promise;
   release.resolve();
-  await expect(article.locator('body')).toHaveText('Edited text.Text to replace. Still reading.Leave this alone.');
+  await expect(article.locator('body')).toHaveText('Edited text.New replacement. Still reading.Leave this alone.');
 });

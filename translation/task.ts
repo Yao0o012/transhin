@@ -1,9 +1,11 @@
 import { request } from './client';
 import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
-import { watchReading } from './stability';
+import { sameText, watchReading } from './stability';
 import { nextReadingIndex } from './viewport';
 import { showFailure } from './failure';
 import type { InterfaceLanguage, Selection, TaskProgress, TranslationReply } from './protocol';
+
+type Version = { retries: number; output?: HTMLElement; translation?: string; failed?: boolean };
 
 function wait(delay: number, signal: AbortSignal) {
   return new Promise<void>(resolve => {
@@ -22,7 +24,9 @@ export class ReadingTask {
   private resetLayout?: () => void;
   private outputs = new Set<HTMLElement>();
   private hints = new Map<ReadingUnit, HTMLElement>();
-  private queue: { unit: ReadingUnit; retries: number }[] = [];
+  private active = new Map<ReadingUnit, Version>();
+  private retired = new WeakMap<HTMLElement, { unit: ReadingUnit; version: Version }[]>();
+  private queue: ReadingUnit[] = [];
   private scrollY = window.scrollY;
   private direction: 'up' | 'down' = 'down';
   private nextRequest = 0;
@@ -67,10 +71,11 @@ export class ReadingTask {
       if (this.scrollY !== current) this.direction = current < this.scrollY ? 'up' : 'down';
       this.scrollY = current;
     }, { signal: this.controller.signal, passive: true });
-    watchReading(document, this.selection.target, this.controller.signal, (units, stabilizing) => {
+    watchReading(document, this.selection.target, this.controller.signal, (units, stabilizing, expired) => {
       this.stabilizing = stabilizing;
-      for (const unit of units) this.queue.push({ unit, retries: 0 });
-      this.total += units.length;
+      for (const unit of expired) this.expire(unit);
+      if (expired.length) this.queue = this.queue.filter(unit => this.active.has(unit));
+      for (const unit of units) this.admit(unit);
       this.publish();
       if (units.length) void this.drain();
     });
@@ -110,7 +115,7 @@ export class ReadingTask {
         const activation = this.activation;
         // A list item or section may contain other independent passages.
         const range = document.createRange();
-        const positions = this.queue.map(({ unit: { start, end, node } }) => {
+        const positions = this.queue.map(({ start, end, node }) => {
           if (start.parentNode !== node || end.parentNode !== node) return node.getBoundingClientRect();
           range.setStartBefore(start);
           range.setEndAfter(end);
@@ -118,28 +123,31 @@ export class ReadingTask {
         });
         const index = nextReadingIndex(positions, {
           height: innerHeight, width: innerWidth, direction: this.direction,
-        }, (a, b) => !!(this.queue[a]!.unit.end.compareDocumentPosition(this.queue[b]!.unit.end)
+        }, (a, b) => !!(this.queue[a]!.end.compareDocumentPosition(this.queue[b]!.end)
           & Node.DOCUMENT_POSITION_FOLLOWING));
-        const { unit, retries } = this.queue.splice(index, 1)[0]!;
+        const unit = this.queue.splice(index, 1)[0]!;
         const paragraphs = [{ id: unit.id, text: unit.text }];
         const reply = isCurrent(unit) ? await request({ ...this.selection, paragraphs }, signal) : undefined;
         if (signal.aborted) return;
+        const version = this.active.get(unit);
+        if (!version) continue;
         if (reply && 'inactive' in reply) {
-          this.queue.unshift({ unit, retries });
+          this.queue.unshift(unit);
           // Don't miss a reactivation that crossed the inactive reply in transit.
           if (activation === this.activation) return;
           continue;
         }
         if (reply && 'waitUntil' in reply) {
           this.nextRequest = reply.waitUntil;
-          this.queue.unshift({ unit, retries });
+          this.queue.unshift(unit);
           continue;
         }
         if (reply && 'error' in reply && (reply.error === 'network' || reply.error === 'rate')) {
-          const backoff = (reply.error === 'rate' ? 1000 : 500) * 2 ** retries;
+          const backoff = (reply.error === 'rate' ? 1000 : 500) * 2 ** version.retries;
           this.nextRequest = Math.max(reply.retryAt ?? 0, Date.now() + backoff);
-          if (retries < 2) {
-            this.queue.unshift({ unit, retries: retries + 1 });
+          if (version.retries < 2) {
+            version.retries++;
+            this.queue.unshift(unit);
             continue;
           }
         }
@@ -150,6 +158,39 @@ export class ReadingTask {
     } finally {
       this.running = false;
     }
+  }
+
+  private admit(unit: ReadingUnit) {
+    if (!isCurrent(unit)) return;
+    // A list item can have passages on both sides of a nested list. Prefer a live
+    // anchor; a rewrite may also have replaced all the old passage's text nodes.
+    const history = this.retired.get(unit.node);
+    const index = history?.findIndex(({ unit: old }) => sameText(old, unit)
+      && (old.start === unit.start || old.end === unit.end || !old.end.isConnected)) ?? -1;
+    const previous = index < 0 ? undefined : history!.splice(index, 1)[0]!.version;
+    if (previous) this.skipped--;
+    else this.total++;
+    this.active.set(unit, previous ?? { retries: 0 });
+    if (previous?.translation) this.display(unit, previous.translation);
+    else if (previous?.failed) this.showRetry(unit);
+    else this.queue.push(unit);
+  }
+
+  private expire(unit: ReadingUnit) {
+    const version = this.active.get(unit);
+    if (!version) return;
+    this.active.delete(unit);
+    if (!this.retired.has(unit.node)) this.retired.set(unit.node, []);
+    this.retired.get(unit.node)!.push({ unit, version });
+    this.skipped++;
+    if (version.output) {
+      version.output.remove();
+      this.outputs.delete(version.output);
+      version.output = undefined;
+    }
+    if (version.failed) this.failed--;
+    this.hints.get(unit)?.remove();
+    this.hints.delete(unit);
   }
 
   private finishUnit(unit: ReadingUnit, reply?: TranslationReply) {
@@ -163,22 +204,34 @@ export class ReadingTask {
       return;
     }
     if (!reply || !isCurrent(unit)) {
-      this.skipped++;
+      this.expire(unit);
     } else {
       const match = 'translations' in reply && reply.translations.find(item => item.id === unit.id);
-      const output = match ? render(unit, match.text) : undefined;
-      if (output) this.outputs.add(output);
+      if (match) this.display(unit, match.text);
       else this.showRetry(unit);
     }
     this.publish();
   }
 
+  private display(unit: ReadingUnit, text: string) {
+    const output = render(unit, text);
+    if (!output) return this.showRetry(unit);
+    const version = this.active.get(unit)!;
+    version.output = output;
+    version.translation = text;
+    this.outputs.add(output);
+  }
+
   private showRetry(unit: ReadingUnit) {
+    const version = this.active.get(unit)!;
+    version.failed = true;
     this.failed++;
     this.hints.set(unit, showFailure(unit, this.language, () => {
-      if (this.controller.signal.aborted) return;
+      if (this.controller.signal.aborted || !this.active.has(unit) || !isCurrent(unit)) return;
+      version.failed = false;
       this.failed--;
-      this.queue.unshift({ unit, retries: 0 });
+      version.retries = 0;
+      this.queue.unshift(unit);
       this.publish();
       void this.drain();
     }));
@@ -188,6 +241,8 @@ export class ReadingTask {
     this.controller.abort();
     this.stabilizing = false;
     this.queue.length = 0;
+    this.active.clear();
+    this.retired = new WeakMap();
     for (const hint of this.hints.values()) hint.remove();
     this.hints.clear();
   }

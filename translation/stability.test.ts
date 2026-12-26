@@ -76,3 +76,27 @@ test('B16 · reflowing equivalent text across inline elements does not restart t
   expect(ready).toEqual(['One comment.']);
   controller.abort();
 });
+
+test('B17/B20 · only accepted versions expire while an edited passage settles', async () => {
+  vi.useFakeTimers();
+  const { document } = parseHTML('<html><body><p>First.</p><p>无需翻译。</p></body></html>');
+  const controller = new AbortController();
+  const changes: string[] = [];
+  watchReading(document, 'Simplified Chinese', controller.signal, (ready, _, expired) => {
+    changes.push(...expired.map(unit => 'skip ' + unit.text), ...ready.map(unit => 'add ' + unit.text));
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(changes).toEqual(['add First.']);
+  document.querySelectorAll('p')[1]!.remove();
+  const paragraph = document.querySelector('p')!;
+  paragraph.textContent = 'Draft.';
+  await vi.advanceTimersByTimeAsync(0);
+  expect(changes).toEqual(['add First.', 'skip First.']);
+  await vi.advanceTimersByTimeAsync(200);
+  paragraph.textContent = 'Final.';
+  await vi.advanceTimersByTimeAsync(999);
+  expect(changes).toEqual(['add First.', 'skip First.']);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(changes).toEqual(['add First.', 'skip First.', 'add Final.']);
+  controller.abort();
+});
