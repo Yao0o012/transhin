@@ -1,28 +1,12 @@
 // B25/C31 · Observe real requests, displayed results, browser logs and extension stores.
 // The permission switch is confined to the disposable Chromium profile for each test.
 import type { Page } from '@playwright/test';
-import { expect, test, type Extension } from './extension';
+import { allowIncognito, expect, test, type Extension } from './extension';
 import { customModel, notes, saveModel } from './models';
 import { completion, translated, singleParagraph } from './reading';
 import { addPrompt } from './prompts';
 import { observeModels, prompt, savedData, sensitive, unsafe } from './privacy';
 import { allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
-
-async function allowIncognito(extension: Extension) {
-  const details = extension.context.pages()[0]!;
-  await details.goto('chrome://extensions/?id=' + extension.id);
-  // Changing Incognito access reloads the unpacked extension, which requires Developer mode.
-  const toggle = (name: RegExp) => details.getByRole('button', { name }).or(details.getByRole('switch', { name }));
-  await toggle(/^Developer mode|^开发者模式/).click();
-  const permission = toggle(/^Allow in Incognito|^在无痕模式下启用/);
-  await permission.click();
-  const state = await permission.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed';
-  await expect(permission).toHaveAttribute(state, 'true');
-  const browser = await extension.context.browser()!.newBrowserCDPSession();
-  await expect.poll(async () => (await browser.send('Extensions.getExtensions')).extensions
-    .find(item => item.id === extension.id)?.enabled).toBe(true);
-  await browser.detach();
-}
 
 async function checkStores(settings: Page) {
   const { local, ...other } = await settings.evaluate(async () => ({

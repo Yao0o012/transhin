@@ -1,3 +1,4 @@
+import { closeTab, leaveArticle, readUsage } from '../usage/service';
 import { currentRules, notifyRuleChange } from '../translation/rules';
 import { handlePrompts } from '../prompts/service';
 import { handleGlossary } from '../glossary/service';
@@ -47,6 +48,7 @@ export default defineBackground(() => {
       void chrome.tabs.sendMessage(tab.id, { type: 'access.removed', origins }, { frameId: 0 }).catch(() => {});
     }
   });
+  chrome.tabs.onRemoved.addListener(tabId => { void closeTab(tabId); });
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     // Wakes an inactive reader, if this tab has one. Never inject on activation.
     void chrome.tabs.sendMessage(tabId, { type: 'activate' }, { frameId: 0 }).catch(() => {});
@@ -58,6 +60,15 @@ export default defineBackground(() => {
     }
     if (typeof message?.type === 'string' && message.type.startsWith('glossary.')) {
       handleGlossary(message, sender).then(reply, () => reply(null));
+      return true;
+    }
+    if (message?.type === 'usage.leave' && isReader(sender) && Number.isSafeInteger(message.articleId)) {
+      leaveArticle({ tabId: sender.tab.id, documentId: sender.documentId, articleId: message.articleId })
+        .then(() => reply(true), () => reply(false));
+      return true;
+    }
+    if (message?.type === 'usage.read') {
+      readUsage(sender, message.address).then(reply, () => reply(null));
       return true;
     }
     if (message?.type === 'rules.check' && isReader(sender)) {

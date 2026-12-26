@@ -1,3 +1,4 @@
+import { reportPageUsage } from '../usage/service';
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
@@ -136,7 +137,8 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   const block = await restriction(profile);
   if (block.stop) return { error: block.stop.code };
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const value = await chat(profile, messages, { signal, beforeSend }).catch(async error => {
+  const report = 'operation' in input ? undefined : await reportPageUsage({ tabId, documentId: sender.documentId }, sender.tab.incognito);
+  const value = await chat(profile, messages, { signal, beforeSend, report }).catch(async error => {
     await recordFailure(profile, error, { retries, pageTab });
     throw error;
   });
