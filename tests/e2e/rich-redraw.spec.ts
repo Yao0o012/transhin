@@ -282,3 +282,74 @@ test('C30 · a failed linked comment keeps its repair limit through a blank inte
   await expect(paragraph).toHaveText(source);
   expect(sent).toEqual([[source]]);
 });
+
+for (const succeeds of [true, false]) {
+  test(`C20/C30 · retry ${succeeds ? 'success' : 'failure'} keeps the live site input inside the hint`, async ({ extension }) => {
+    const article = await openArticle(extension, '<p>Retry this.</p><input aria-label="Draft">');
+    const input = article.getByLabel('Draft');
+    await input.fill('Unsaved text');
+    const original = await input.elementHandle();
+    await input.evaluate(field => field.addEventListener('click', () => { (field as HTMLInputElement).value += '!'; }));
+    const sent: string[][] = [];
+    mockTranslations(extension, ({ paragraphs }) => {
+      sent.push(paragraphs.map(p => p.text));
+      return succeeds && sent.length === 2 ? paragraphs.map(({ id }) => ({ id, text: '重试成功' })) : [];
+    });
+    const panel = await extension.openPopup(article);
+    await panel.getByRole('button', { name: 'Translate this page' }).click();
+    await extension.answerPermission(true);
+    await expect(panel.getByText('1 failed')).toBeVisible();
+    await panel.close();
+    const retry = article.getByRole('button', { name: 'Retry' });
+    await retry.evaluate(button => button.parentElement!.append(document.querySelector('input')!));
+    await expect(input).toHaveValue('Unsaved text');
+    await retry.click();
+    await expect.poll(() => sent.length).toBe(2);
+    if (succeeds) await expect(article.locator('p')).toHaveText('Retry this.重试成功');
+    else await expect(retry).toBeEnabled();
+    expect(await original.evaluate(field => field.isConnected)).toBe(true);
+    const reopened = await extension.openPopup(article);
+    await reopened.getByRole('button', { name: 'Cancel' }).click();
+    await expect(reopened.getByRole('heading', { name: 'Cancelled' })).toBeVisible();
+    await expect(input).toHaveValue('Unsaved text');
+    if (succeeds) await reopened.getByRole('button', { name: 'Restore original' }).click();
+    await reopened.close();
+    if (!succeeds) await extension.shortcut('Y');
+    await expect(article.locator('p')).toHaveText('Retry this.');
+    await expect(article.locator('input')).toHaveCount(1);
+    expect(await original.evaluate(field => field === document.querySelector('input'))).toBe(true);
+    await input.click();
+    await expect(input).toHaveValue('Unsaved text!');
+    expect(sent).toEqual([['Retry this.'], ['Retry this.']]);
+  });
+}
+
+test('C30 · ambiguous copied labels preserve site nodes inserted on either side after cancellation', async ({ extension }) => {
+  const { article, panel, sent } = await discussion(extension,
+    `<meta charset="utf-8">${comment('private-note')}<nav><em>补丁</em><em>补丁</em></nav>`);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByRole('heading', { name: 'Cancelled' })).toBeVisible();
+  const labels = await article.locator('nav em').elementHandles();
+  await article.evaluate(() => {
+    const original = document.querySelector('p span')!;
+    document.querySelectorAll('nav em').forEach((label, index) => {
+      const copy = original.cloneNode(true) as HTMLElement;
+      label.addEventListener('click', () => { document.title += String(index); });
+      const clone = copy.querySelector('em')!;
+      if (index) clone.after(label);
+      else clone.before(label);
+      document.querySelector('p')!.append(copy);
+    });
+  });
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await panel.close();
+  await expect(article.locator('p span')).toHaveCount(0);
+  await expect(article.getByRole('link')).toHaveCount(1);
+  for (const label of labels) {
+    expect(await label.evaluate(node => node.isConnected)).toBe(true);
+    await label.click();
+  }
+  await expect(article).toHaveTitle(/01$/);
+  expect(sent).toEqual([[source]]);
+});

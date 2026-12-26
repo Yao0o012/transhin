@@ -23,18 +23,30 @@ function fingerprint(node: ChildNode) {
 function matchCopy(node: ChildNode, shape: Shape, exact = false): ChildNode[] | undefined {
   if (exact && node.childNodes.length !== shape.children.length) return;
   if (fingerprint(node) !== shape.fingerprint) return;
-  const matched = [node];
-  let index = 0;
+  const earliest: ChildNode[][] = [];
   for (const child of node.childNodes) {
-    const expected = shape.children[index];
+    const expected = shape.children[earliest.length];
     if (!expected) break;
     const nested = matchCopy(child, expected, exact);
-    if (nested) {
-      matched.push(...nested);
-      index++;
+    if (nested) earliest.push(nested);
+  }
+  if (earliest.length !== shape.children.length) return;
+  // Remove only unambiguous matches. If scanning from the opposite end
+  // gives a different answer, either label might be the site's live node.
+  const matched = [node];
+  let cursor = node.childNodes.length;
+  for (let i = earliest.length - 1; i >= 0; i--) {
+    const first = earliest[i]!;
+    while (cursor > 0) {
+      const last = node.childNodes[--cursor]!;
+      if (last === first[0]) {
+        matched.push(...first);
+        break;
+      }
+      if (matchCopy(last, shape.children[i]!, exact)) break;
     }
   }
-  if (index === shape.children.length) return matched;
+  return matched;
 }
 
 // Selection remains available after cancellation stops the DOM observer.
@@ -70,13 +82,18 @@ export class PageOutputs {
   }
 
   rememberChildren(node: HTMLElement) {
-    const remember = (child: ChildNode): Shape => {
-      fragments.set(child, this.owner);
-      return { fingerprint: fingerprint(child), children: [...child.childNodes].map(remember) };
-    };
+    // On an update (e.g. Retry), the site may have moved its own children
+    // inside the hint. Never adopt them as part of a generated signature.
+    const updating = this.originals.has(node);
+    const children = (parent: ChildNode): Shape[] => [...parent.childNodes]
+      .filter(child => !updating || fragments.get(child) === this.owner)
+      .map(child => {
+        fragments.set(child, this.owner);
+        return { fingerprint: fingerprint(child), children: children(child) };
+      });
     const id = String(this.signatures.size);
     node.dataset.transhinCopy = id;
-    const shape = { fingerprint: fingerprint(node), children: [...node.childNodes].map(remember) };
+    const shape = { fingerprint: fingerprint(node), children: children(node) };
     this.originals.set(node, shape);
     this.signatures.set(id, shape);
   }

@@ -10,6 +10,7 @@ export function showFailure(unit: ReadingUnit, language: InterfaceLanguage, retr
   button.type = 'button';
   button.style.cssText = 'all:revert!important;color:inherit!important;background:none!important;border:0!important;cursor:pointer!important;text-decoration:underline!important;font:inherit!important';
   button.textContent = chinese ? '重试' : 'Retry';
+  const message = document.createTextNode(chinese ? '翻译失败。' : 'Translation failed. ');
   let pending = false;
   button.addEventListener('click', event => {
     // A page can invoke a click or move the real control to unrelated content.
@@ -18,10 +19,11 @@ export function showFailure(unit: ReadingUnit, language: InterfaceLanguage, retr
     event.stopPropagation();
     pending = true;
     button.disabled = true;
-    hint.textContent = chinese ? '正在重试…' : 'Retrying…';
+    button.style.setProperty('display', 'none', 'important');
+    message.data = chinese ? '正在重试…' : 'Retrying…';
     retry();
   });
-  hint.append(chinese ? '翻译失败。' : 'Translation failed. ', button);
+  hint.append(message, button);
   insertOutput(unit, hint);
   return hint;
 }
