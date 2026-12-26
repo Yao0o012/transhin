@@ -182,9 +182,9 @@ test('D35 · releases settle on the sending day, retained only until the last ol
 
 // Cross midnight during the browser's final permission reply, after the
 // reservation exists. This covers a longer-than-expected dispatch check.
-async function crossDuringPermission(extension: Extension) {
+async function crossDuringPermission(extension: Extension, limit = 1) {
   await setClock(extension, '2028-12-31T23:59:58');
-  await background(extension).evaluate(() => {
+  await background(extension).evaluate(dailyTokenLimit => {
     const contains = chrome.permissions.contains.bind(chrome.permissions);
     chrome.permissions.contains = (async (permissions: chrome.permissions.Permissions) => {
       const permitted = await contains(permissions);
@@ -192,11 +192,11 @@ async function crossDuringPermission(extension: Extension) {
       if (usageReservations?.length) {
         chrome.permissions.contains = contains;
         Date.now = () => new Date('2029-01-01T00:00:02').getTime();
-        await chrome.storage.local.set({ dailyTokenLimit: 1 });
+        await chrome.storage.local.set({ dailyTokenLimit });
       }
       return permitted;
     }) as typeof chrome.permissions.contains;
-  });
+  }, limit);
 }
 
 test('D35 · a reservation made before midnight must pass the new day limit at dispatch', async ({ extension }) => {
@@ -418,3 +418,38 @@ test('D32/D35 · a past-day response cannot charge or overwrite another article'
   await expect(article.locator('p')).toHaveText('New article.');
   expect(sent).toEqual(['Old article.']);
 });
+
+for (const operation of ['sample', 'lookup'] as const) {
+  test(`D35 · the ${operation} can cross midnight during permission checks without double dispatch`, async ({ extension }) => {
+    const article = await selectionArticle(extension, '<p>Sunrise</p>');
+    const settings = await openSettings(extension, article);
+    const sent: string[] = [];
+    extension.mockModel(customModel.baseUrl, async request => {
+      if (operation === 'sample') {
+        sent.push((await request.json()).messages[1].content);
+        return billed('早上好', 18);
+      }
+      const { id, mode, text } = await selectionRequest(request);
+      sent.push(text);
+      return billed(JSON.stringify({ id, mode, text: '日出' }), 18);
+    });
+    await crossDuringPermission(extension, 10000);
+    if (operation === 'sample') {
+      await settings.getByRole('button', { name: 'Test translation' }).click();
+      await expect(settings.getByText('早上好')).toBeVisible();
+    } else {
+      await article.bringToFront();
+      await article.locator('p').selectText();
+      await selectionButton(article).click();
+      await expect(article.getByRole('dialog')).toContainText('日出');
+    }
+    const panel = await extension.openPopup(article);
+    await expect(today(panel)).toContainText('2029-01-01 · Resets');
+    await expect(today(panel)).toContainText('18 tokens');
+    await expect(today(panel)).toContainText('Model requests 1');
+    await expect(today(panel)).toContainText('Reserved 0');
+    await expect(today(panel)).toContainText(operation === 'sample' ? 'Test translations 1' : 'Successful selections 1');
+    await expect(thisPage(panel)).toContainText(operation === 'sample' ? /^This page0 tokens/ : /^This page18 tokens/);
+    expect(sent).toEqual([operation === 'sample' ? 'Good morning.' : 'Sunrise']);
+  });
+}
