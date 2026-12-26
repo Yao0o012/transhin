@@ -1,3 +1,4 @@
+import { withTranslationSlot, type SlotOptions } from './concurrency';
 import { extensionPage } from '../extension-page';
 import { clearRestriction, recordFailure, restriction } from './availability';
 import { chat, listModels, ModelError } from './transport';
@@ -93,38 +94,45 @@ async function list(draft: Connection): Promise<ListResult> {
   }
 }
 
-async function probe(profile: Profile): Promise<ProbeResult> {
+async function probe(profile: Profile, options: SlotOptions): Promise<ProbeResult> {
   const models = await loadModels();
   const stored = models.profiles.find(item => item.id === profile.id);
-  if (!stored || !sameModel(stored, profile)) {
-    return { error: 'invalid' };
-  }
+  if (!stored || !sameModel(stored, profile)) return { error: 'changed' };
   // A reader-initiated sample can check whether the account has been repaired.
   const block = await restriction(stored);
   if (block.waitUntil) return { error: 'rate' };
-  try {
-    const text = await chat(stored, [
-      { role: 'system', content: 'Translate into Simplified Chinese. Return only the translation.' },
-      { role: 'user', content: 'Good morning.' },
-    ]);
-    if (block.stop) await clearRestriction(stored, block.stop.token);
-    return { text };
-  } catch (error) {
-    await recordFailure(stored, error);
-    return { error: error instanceof ModelError ? error.code : 'network' };
-  }
+  return withTranslationSlot<ProbeResult>(stored, async queued => {
+    if (queued) {
+      const current = await loadModels();
+      if (!current.profiles.some(item => sameModel(item, stored))) return { error: 'changed' };
+      const latest = await restriction(stored);
+      if (latest.waitUntil) return { error: 'rate' };
+      if (latest.stop && latest.stop.token !== block.stop?.token) return { error: latest.stop.code };
+    }
+    try {
+      const text = await chat(stored, [
+        { role: 'system', content: 'Translate into Simplified Chinese. Return only the translation.' },
+        { role: 'user', content: 'Good morning.' },
+      ], { signal: options.signal });
+      if (block.stop) await clearRestriction(stored, block.stop.token);
+      return { text };
+    } catch (error) {
+      await recordFailure(stored, error);
+      return { error: error instanceof ModelError ? error.code : 'network' };
+    }
+  }, options);
 }
 
 type OptionsRequest = { type: 'model.test'; profile: Profile } | { type: 'model.list'; connection: Connection };
 
-export async function handleModels(message: ModelRequest | OptionsRequest, sender: chrome.runtime.MessageSender) {
+export async function handleModels(message: ModelRequest | OptionsRequest, sender: chrome.runtime.MessageSender, options: SlotOptions = {}) {
   const page = extensionPage(sender);
   if (!page) return;
   if (message.type === 'model.read') {
     return publicCatalog(await loadModels());
   }
   if (page !== 'options') return;
-  if (message.type === 'model.test') return probe(message.profile);
+  if (message.type === 'model.test') return probe(message.profile, options);
   if (message.type === 'model.list') return list(message.connection);
   if (message.type === 'model.default' || message.type === 'model.delete') {
     const { type, id } = message;
@@ -133,4 +141,22 @@ export async function handleModels(message: ModelRequest | OptionsRequest, sende
   if (message.type === 'model.save') {
     return navigator.locks.request('catalog', () => save(message.draft));
   }
+}
+
+// One connection per sample lets the options page display a queue update before the result.
+export function handleSample(port: chrome.runtime.Port) {
+  const sender = port.sender;
+  if (!sender || extensionPage(sender) !== 'options') return port.disconnect();
+  const controller = new AbortController();
+  const { signal } = controller;
+  port.onDisconnect.addListener(() => controller.abort());
+  const receive = (profile: Profile) => {
+    port.onMessage.removeListener(receive);
+    handleModels({ type: 'model.test', profile }, sender, {
+      signal, waiting: waiting => port.postMessage({ waiting }),
+    }).catch(() => ({ error: 'invalid' })).then(result => {
+      if (!signal.aborted) port.postMessage(result);
+    });
+  };
+  port.onMessage.addListener(receive);
 }

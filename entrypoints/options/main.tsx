@@ -1,4 +1,5 @@
 import { TokenLimitSettings } from '../../ui/TokenLimits';
+import { ConcurrencySettings } from '../../ui/ConcurrencySettings';
 import { UsageSummary } from '../../ui/UsageSummary';
 import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -209,6 +210,7 @@ function Settings() {
           <TokenLimitSettings />
           <CacheSettings />
           <BatchSettings />
+          <ConcurrencySettings />
         </div>}
         {current.id === 'privacy' && <Privacy />}
       </main>

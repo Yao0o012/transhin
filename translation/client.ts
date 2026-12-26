@@ -7,7 +7,7 @@ export function checkRules({ prompt, target, glossaryRevision }: RuleRefs): Prom
   return chrome.runtime.sendMessage({ type: 'rules.check', prompt, target, glossaryRevision }).catch(() => false);
 }
 
-export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, verify: () => boolean, retries = 0) {
+export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, verify: () => boolean, retries = 0, onWait?: (queued: boolean) => void) {
   return new Promise<TranslationReply & { acknowledge?: (accepted: string[]) => void }>(resolve => {
     const port = chrome.runtime.connect({ name: 'translation' });
     function finish(reply: TranslationReply) {
@@ -19,6 +19,7 @@ export function request(input: TranslationRequest | SelectionRequest, signal: Ab
       finish({ error: 'network' });
     }
     port.onMessage.addListener((message: (TranslationReply & { receiptRequired?: boolean }) | DispatchCheck) => {
+      if ('waiting' in message) return onWait?.(message.waiting);
       if ('verify' in message) {
         if (!signal.aborted && verify()) port.postMessage({ confirmed: true });
         else finish({ withdrawn: true });

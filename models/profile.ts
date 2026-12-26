@@ -49,7 +49,7 @@ export async function requestCatalog(message: ModelRequest): Promise<Catalog | u
 }
 
 export type QueryError = 'permission' | 'network' | 'invalid' | 'auth' | 'quota' | 'rate';
-export type ProbeResult = { text: string } | { error: QueryError };
+export type ProbeResult = { text: string } | { error: QueryError | 'changed' };
 export type Connection = Pick<Draft, 'id' | 'provider' | 'baseUrl' | 'apiKey'>;
 export type ListResult = { ids: string[] } | { error: QueryError };
 
@@ -69,10 +69,27 @@ export async function requestAccess(baseUrl: string) {
   return chrome.permissions.request(accessFor(baseUrl)).catch(() => false);
 }
 
-export async function testTranslation(profile: Profile): Promise<ProbeResult> {
+export async function testTranslation(profile: Profile, signal: AbortSignal, onWait: (queued: boolean) => void): Promise<ProbeResult> {
   if (!(await requestAccess(profile.baseUrl))) return { error: 'permission' };
-  return await chrome.runtime.sendMessage({ type: 'model.test', profile }).catch(() => null)
-    ?? { error: 'invalid' };
+  if (signal.aborted) return { error: 'network' };
+  return new Promise(resolve => {
+    const port = chrome.runtime.connect({ name: 'model.test' });
+    function finish(reply: ProbeResult) {
+      signal.removeEventListener('abort', cancel);
+      port.disconnect();
+      resolve(reply);
+    }
+    function cancel() {
+      finish({ error: 'network' });
+    }
+    port.onMessage.addListener((reply: ProbeResult | { waiting: boolean }) => {
+      if ('waiting' in reply) return onWait(reply.waiting);
+      finish(reply);
+    });
+    port.onDisconnect.addListener(cancel);
+    signal.addEventListener('abort', cancel);
+    port.postMessage(profile);
+  });
 }
 
 export async function requestModelList(connection: Connection): Promise<ListResult> {

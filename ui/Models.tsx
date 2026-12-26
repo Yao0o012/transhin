@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { isLoopback, normalizeBaseUrl, requestCatalog, requestModelList, testTranslation, type Catalog, type Draft, type ListResult, type ProbeResult, type Profile } from '../models/profile';
 import { baseUrls, type Provider } from '../models/providers';
 import { useModels } from './useModels';
@@ -74,11 +74,17 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
   const { t } = usePreferences();
   const [result, setResult] = useState<ProbeResult>();
   const [testing, setTesting] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
 
   async function run() {
     setTesting(true);
     setResult(undefined);
-    setResult(await testTranslation(profile));
+    active.current = new AbortController();
+    setResult(await testTranslation(profile, active.current.signal, setWaiting));
+    active.current = null;
+    setWaiting(false);
     setTesting(false);
   }
 
@@ -87,6 +93,7 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
   const { auth, rate, quota } = modelAdvice(t);
   const errors = {
     rate, quota,
+    changed: t('Model settings changed. Reopen Settings and check the model.', '模型配置已更改。请重新打开设置并核对模型。'),
     permission: t(`Allow access to ${host} to test this model.`, `请允许访问 ${host} 后再试译。`),
     auth: profile.hasKey
       ? auth
@@ -107,7 +114,8 @@ function Sample({ profile, dirty }: { profile: Profile; dirty: boolean }) {
       <p className="font-mono text-xs text-accent wrap-anywhere">{profile.baseUrl}</p>
       <button className="rounded-xl border border-line px-4 py-2.5 font-semibold text-accent hover:bg-tint disabled:opacity-60"
         type="button" onClick={run} disabled={testing || dirty}>
-        {testing ? t('Translating…', '正在试译…') : t('Test translation', '测试翻译')}
+        {waiting ? t('Waiting for a translation slot…', '正在等待翻译名额…')
+          : testing ? t('Translating…', '正在试译…') : t('Test translation', '测试翻译')}
       </button>
       {dirty && <p className="text-muted">{t('Save changes before testing.', '请先保存修改再试译。')}</p>}
       {!dirty && result && ('text' in result
