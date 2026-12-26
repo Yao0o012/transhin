@@ -1,3 +1,4 @@
+import { literalDigest } from '../cache/key';
 import { maxAutomaticRetries } from '../models/failure';
 import { accessRemoved } from '../models/profile';
 import type { AccountStop } from '../models/availability';
@@ -187,7 +188,7 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
           id, mode: 'word', text: source.text, language: resolved.language,
           wholeWord: source.lookup.wholeWord, ...source.lookup.context,
         }
-        : { id, mode: 'translation', text: source.text, ...source.edges },
+        : { id, mode: 'translation', text: source.text, literalDigest: literalDigest(source.code), ...source.edges },
     };
     const verify = () => !document.hidden && valid(source);
     const waiting = (queued: boolean) => {
