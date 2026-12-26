@@ -189,3 +189,100 @@ test('D33 · resume rechecks each one-token shortfall and sends an unchanged gro
     await next.close();
   }
 });
+
+test('D32/D36 · disabling limits preserves usage, requires confirmation and sends only the latest text', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>First.</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Usage and performance' }).click();
+  await saveLimits(settings, 1000, 1000);
+  const sent: string[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { id, text } = singleParagraph((await translationRequest(request)).paragraphs);
+    sent.push(text);
+    const content = JSON.stringify({ translations: [{ id, text: '译 ' + text }] });
+    return Response.json({ usage: { total_tokens: sent.length === 1 ? 1000 : 50 }, choices: [{ message: { content } }] });
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id="draft">Draft.</p>'));
+  await expect(panel.getByRole('alert')).toContainText('Page and daily limits');
+  await panel.close();
+  await settings.bringToFront();
+  await settings.getByLabel('Limit each page').uncheck();
+  await settings.getByLabel('Limit each day').uncheck();
+  await settings.getByRole('button', { name: 'Save token limits' }).click();
+  await expect(settings.getByText('Token limits saved')).toBeVisible();
+  await article.locator('#draft').evaluate(node => { node.textContent = 'Edited.'; });
+  const resume = await extension.openPopup(article);
+  await expect(resume.getByText('1 skipped')).toBeVisible();
+  await expect(resume.getByText('1 pending')).toBeVisible();
+  for (const scope of scopes(resume)) {
+    await expect(scope).toContainText('1000 tokens');
+    await expect(scope).toContainText('Limit off');
+  }
+  await expect(resume.getByRole('alert')).toContainText('Resume to check again');
+  expect(sent).toEqual(['First.']);
+  await resume.getByRole('button', { name: 'Resume' }).click();
+  await expect(resume.getByText('2 completed')).toBeVisible();
+  for (const scope of scopes(resume)) await expect(scope).toContainText('1050 tokens');
+  await resume.close();
+  await settings.bringToFront();
+  await settings.getByLabel('Limit each page').check();
+  await settings.getByRole('button', { name: 'Save token limits' }).click();
+  await expect(settings.getByText('Token limits saved')).toBeVisible();
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p>One more.</p>'));
+  const final = await extension.openPopup(article);
+  await expect(final.getByRole('alert')).toContainText('Page limit');
+  await expect(scopes(final)[0]!).toContainText('Over by 50');
+  await expect(scopes(final)[1]!).toContainText('Limit off');
+  await final.getByRole('button', { name: 'Cancel' }).click();
+  await expect(final.getByText('1 cancelled')).toBeVisible();
+  await expect(final.getByRole('alert')).toHaveCount(0);
+  await expect(article.locator('p')).toHaveText(['First.译 First.', 'Edited.译 Edited.', 'One more.']);
+  await final.getByRole('button', { name: 'Restore original' }).click();
+  await expect(article.locator('p')).toHaveText(['First.', 'Edited.', 'One more.']);
+  for (const scope of scopes(final)) await expect(scope).toContainText('1050 tokens');
+  expect(sent).toEqual(['First.', 'Edited.']);
+});
+
+test('D33 · cancelling during the final permission check refunds both reservations before that check returns', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Cancel before dispatch.</p>');
+  const worker = extension.context.serviceWorkers().find(worker => worker.url().includes(extension.id))!;
+  // Hold the browser permission reply after making the real Chrome check. The
+  // model and both Chrome storage areas remain fully operational.
+  await worker.evaluate(() => {
+    const contains = chrome.permissions.contains.bind(chrome.permissions);
+    const gate = Promise.withResolvers<void>();
+    Object.assign(globalThis, { releasePermission: gate.resolve });
+    chrome.permissions.contains = (async (permissions: chrome.permissions.Permissions) => {
+      const allowed = await contains(permissions);
+      const { usageReservations } = await chrome.storage.session.get<{ usageReservations?: unknown[] }>('usageReservations');
+      if (usageReservations?.length) await gate.promise;
+      return allowed;
+    }) as typeof chrome.permissions.contains;
+  });
+  const sent: string[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    sent.push(...(await translationRequest(request)).paragraphs.map(p => p.text));
+    return Response.json({ usage: { total_tokens: 9 } });
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  try {
+    for (const scope of scopes(panel)) await expect(scope).toContainText(/Reserved [1-9]/);
+    await panel.getByRole('button', { name: 'Cancel' }).click();
+    await expect(panel.getByText('1 cancelled')).toBeVisible();
+    for (const scope of scopes(panel)) {
+      await expect(scope).toContainText('Reserved 0');
+      await expect(scope).toContainText('0 tokens');
+    }
+  } finally {
+    await worker.evaluate(() => (globalThis as typeof globalThis & { releasePermission(): void }).releasePermission());
+  }
+  await panel.getByRole('button', { name: 'Restore original' }).click();
+  await expect(panel.getByRole('button', { name: 'Translate this page' })).toBeVisible();
+  expect(sent).toEqual([]);
+});

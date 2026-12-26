@@ -74,10 +74,11 @@ function Progress({ phase, waiting, stabilizing, issue, limit, total, completed,
     </div>
     {stabilizing && (pending > 0 || phase === 'paused') && <p className="text-xs text-muted">{settling}</p>}
     {phase === 'paused' && limit && <p role="alert" className="rounded-lg bg-tint px-3 py-2 text-xs leading-relaxed">
-      {limit.page && limit.today ? t('Page and daily limits prevent sending.', '单页和每日额度均不足。')
-        : limit.page ? t('Page limit prevents sending.', '单页额度不足。')
-        : t('Daily limit prevents sending.', '每日额度不足。')}
-      {' '}{t(`Next request needs ${limit.required} tokens.`, `下次请求预计需要 ${limit.required} Token。`)}
+      {limit.page && limit.today ? t('Page and daily limits paused translation.', '已因单页和每日额度不足暂停。')
+        : limit.page ? t('Page limit paused translation.', '已因单页额度不足暂停。')
+        : t('Daily limit paused translation.', '已因每日额度不足暂停。')}
+      {' '}{t(`Next request needs ${limit.required} tokens (estimate at pause). Resume to check again.`,
+        `暂停时预计下次请求需要 ${limit.required} Token。点击「继续」重新核对。`)}
       {' '}<a className="font-semibold text-accent underline" href={chrome.runtime.getURL('options.html#usage')}
         target="_blank" rel="noreferrer">{t('Adjust token limits', '调整额度')}</a>
     </p>}
