@@ -96,6 +96,7 @@ export default defineUnlistedScript(() => {
     const background = sender.url === chrome.runtime.getURL('background.js');
     if (message.type === 'access.removed') {
       if (!background) return;
+      selection.revoke(message.origins);
       if (task && accessRemoved(task.selection.model.baseUrl, message.origins)) task.stopAccount('permission');
       return;
     }

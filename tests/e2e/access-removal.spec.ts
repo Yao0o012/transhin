@@ -2,9 +2,9 @@
 // Chrome's activeTab grant is temporary and separate from each model host.
 import type { Page } from '@playwright/test';
 import { expect, test } from './extension';
-import { customModel } from './models';
+import { customModel, notes, openSettings, saveModel } from './models';
 import { mockTranslations } from './reading';
-import { selectionArticle } from './selection';
+import { allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
 
 async function revoke(panel: Page, model = customModel) {
   expect(await panel.evaluate(base => chrome.permissions.remove({
@@ -35,4 +35,56 @@ test('B10/B15 · revocation stops a waiting page before its new paragraph settle
   await start.click();
   await expect(article.getByText('Received.')).toBeVisible();
   expect(sent).toEqual(['Only after another click.']);
+});
+
+test('B10 · revoking the independent selection service aborts its request while the page keeps following', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>Read <em>this phrase</em> here.</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('button', { name: 'Add model' }).click();
+  await saveModel(settings, notes);
+  await allowModel(extension, settings, notes);
+  await settings.getByRole('link', { name: 'Advanced' }).click();
+  await settings.getByRole('combobox', { name: 'Selection model' }).selectOption({ label: notes.name });
+  const pages: string[] = [];
+  const lookups: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+    pages.push(text);
+    return { id, text: 'Page: ' + text };
+  }));
+  const release = Promise.withResolvers<void>();
+  let aborted = false;
+  extension.mockModel(notes.baseUrl, async request => {
+    const input = JSON.parse((await request.json()).messages[1].content);
+    lookups.push(input.text);
+    if (lookups.length === 1) {
+      request.signal.addEventListener('abort', () => { aborted = true; });
+      await release.promise;
+    }
+    return selectionResult(input, 'Lookup: ' + input.text);
+  });
+  await article.bringToFront();
+  await extension.shortcut('Y');
+  await expect(article.getByText('Page: Read this phrase here.')).toBeVisible();
+  await article.locator('em').selectText();
+  await selectionButton(article).click();
+  try {
+    await expect.poll(() => lookups).toEqual(['this phrase']);
+    await revoke(settings, notes);
+    await expect(article.getByRole('alert')).toContainText(/notes.test.*Settings/);
+    await expect.poll(() => aborted).toBe(true);
+  } finally {
+    release.resolve();
+  }
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p><b>Next comment.</b></p>'));
+  await expect(article.getByText('Page: Next comment.')).toBeVisible();
+  await article.keyboard.press('Escape');
+  await article.getByText('Next comment.', { exact: true }).selectText();
+  await extension.shortcut('U');
+  await expect(article.getByRole('alert')).toContainText(/notes.test.*Settings/);
+  expect(await settings.evaluate(() => chrome.permissions.request({ origins: ['https://notes.test/*'] }))).toBe(true);
+  await expect(article.getByRole('alert')).toContainText('notes.test');
+  await extension.shortcut('U');
+  await expect(article.getByRole('dialog')).toContainText('Lookup: Next comment.');
+  expect(lookups).toEqual(['this phrase', 'Next comment.']);
+  expect(pages).toEqual(['Read this phrase here.', 'Next comment.']);
 });

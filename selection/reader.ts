@@ -1,3 +1,4 @@
+import { accessRemoved } from '../models/profile';
 import type { AccountStop } from '../models/availability';
 import { modelAdvice } from '../ui/modelAdvice';
 import { migrationNotice } from '../preferences';
@@ -41,6 +42,18 @@ export function createSelectionReader(choice: () => PageChoice) {
     if (!active || !current || pendingModel?.id !== id || pendingModel.revision !== revision) return;
     active.abort();
     showAccountError(current, code);
+  }
+
+  function showPermissionError(source: SelectedText, model: Selection['model']) {
+    const host = new URL(model.baseUrl).host;
+    view.display(source.range, t(`Allow access to ${host} in Settings using “Load models”, then select the text again.`,
+      `请在设置中点击“获取模型列表”授权访问 ${host}，再重新选择文字。`), 'error');
+  }
+
+  function revoke(origins: string[]) {
+    if (!active || !current || !pendingModel || !accessRemoved(pendingModel.baseUrl, origins)) return;
+    active.abort();
+    showPermissionError(current, pendingModel);
   }
 
   const guard = new MutationObserver(() => {
@@ -173,9 +186,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     const text = 'result' in reply && restoreCode(reply.result, source.code);
     if (text) view.display(source.range, text);
     else if ('error' in reply && reply.error === 'permission') {
-      const host = new URL(selection.model.baseUrl).host;
-      view.display(source.range, t(`Allow access to ${host} in Settings using “Load models”, then select the text again.`,
-        `请在设置中点击“获取模型列表”授权访问 ${host}，再重新选择文字。`), 'error');
+      showPermissionError(source, selection.model);
     } else if ('error' in reply && reply.error === 'changed') {
       view.display(source.range, changed, 'error');
     } else if ('error' in reply && (reply.error === 'auth' || reply.error === 'quota')) {
@@ -189,5 +200,5 @@ export function createSelectionReader(choice: () => PageChoice) {
 
   document.addEventListener('selectionchange', update);
   update();
-  return { translate, close, stopAccount };
+  return { translate, close, stopAccount, revoke };
 }
