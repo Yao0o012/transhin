@@ -252,3 +252,89 @@ test('C08 · saving and deleting by keyboard returns focus and changes only the 
   await translate('fallback');
   expect(requests).toHaveLength(3);
 });
+
+test('C10 · translate pure terms and commands locally, counting changed paragraphs only after language and date filtering', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <meta charset="utf-8">
+    <article>
+      <p>port <strong>number</strong>! <code>port --private</code></p>
+      <p>cafe\u0301.</p>
+      <p>port, port.</p>
+      <p>已经翻译。</p>
+      <p>December 31, 2026</p>
+      <p><code>port number</code></p>
+    </article>`);
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTranslation(settings, 'port', 'Simplified Chinese', '端口');
+  await addTranslation(settings, 'port number', 'Simplified Chinese', 'port 编号');
+  await addTranslation(settings, '已经翻译', 'Simplified Chinese', '错误');
+  await addTranslation(settings, 'December 31, 2026', 'Simplified Chinese', '错误');
+  await settings.getByRole('button', { name: 'Add term' }).click();
+  await settings.getByLabel('Source term').fill('café');
+  await settings.getByLabel('Always keep original').check();
+  await settings.getByRole('button', { name: 'Save term' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Term saved');
+  await settings.close();
+  const sent: string[] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(...paragraphs.map(item => item.text));
+    return paragraphs.map(({ id, text }) => ({ id, text: 'Result ' + text }));
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(popup.getByText('Waiting for new text')).toBeVisible();
+  expect(sent).toEqual([]);
+  await expect(popup.getByText('2 / 2')).toBeVisible();
+  await expect(popup.getByText('2 completed')).toBeVisible();
+  const originals = ['port number! port --private', 'cafe\u0301.', 'port, port.', '已经翻译。', 'December 31, 2026', 'port number'];
+  expect(await article.locator('p').allTextContents()).toEqual([
+    originals[0] + 'port 编号! port --private', originals[1], originals[2] + '端口, 端口.', ...originals.slice(3),
+  ]);
+  await popup.getByRole('button', { name: 'Restore original' }).click();
+  expect(await article.locator('p').allTextContents()).toEqual(originals);
+  expect(sent).toEqual([]);
+});
+
+test('C09/C10 · a local term splits model context and markers alone never replace surrounding prose', async ({ extension }) => {
+  const article = await openArticle(extension, `
+    <article>
+      <p>Use port <em>number</em>, port number, port, Port, support, portal.</p>
+      <p>port!</p>
+      <p>Inspect port now.</p>
+    </article>`);
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  await addTranslation(settings, 'port', 'Simplified Chinese', '端口');
+  await addTranslation(settings, 'port number', 'Simplified Chinese', 'port 编号');
+  await settings.close();
+
+  const groups: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    groups.push(paragraphs.map(item => item.text));
+    return paragraphs.map(({ id, text }) => ({
+      id, text: text.startsWith('Inspect') && groups.length < 3
+        ? text.slice('Inspect '.length, -' now.'.length) + '。' : 'Result ' + text,
+    }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('3 / 3')).toBeVisible();
+  expect(groups).toEqual([
+    [expect.stringMatching(/^Use \[\[CODE_\d+\]\], \[\[CODE_\d+\]\], \[\[CODE_\d+\]\], Port, support, portal\.$/)],
+    [expect.stringMatching(/^Inspect \[\[CODE_\d+\]\] now\.$/)],
+  ]);
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await expect(article.locator('p').first()).toHaveText(
+    'Use port number, port number, port, Port, support, portal.Result Use port 编号, port 编号, 端口, Port, support, portal.');
+  await expect(article.locator('p').nth(1)).toHaveText('port!端口!');
+  await expect(article.locator('body')).not.toContainText('[[CODE_');
+  await expect(article.locator('body')).not.toContainText('Result Inspect');
+  await panel.close();
+  await article.getByRole('button', { name: 'Retry' }).click();
+  await expect(article.locator('p').last()).toHaveText('Inspect port now.Result Inspect 端口 now.');
+  expect(groups).toHaveLength(3);
+  expect(groups[2]).toEqual([expect.stringMatching(/^Inspect \[\[CODE_\d+\]\] now\.$/)]);
+});

@@ -1,4 +1,4 @@
-import { codeMarkers, escapeLiteral, protect, restoreCode } from '../translation/code';
+import { codeMarkers, escapeLiteral, prose, protect, restoreCode } from '../translation/code';
 import type { Term } from './entry';
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -51,8 +51,10 @@ export function protectTerms(text: string, terms: Term[]) {
     protectedText += replaceWords(text.slice(start, match.index)) + match[0];
     start = match.index + match[0].length;
   }
+  protectedText += replaceWords(text.slice(start));
   return {
-    text: protectedText + replaceWords(text.slice(start)),
+    text: protectedText,
+    local: /^[\s\p{P}]*$/u.test(prose(protectedText)),
     restore: (translated: string) => restoreCode(translated, values, 'model'),
   };
 }
