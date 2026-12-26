@@ -50,7 +50,12 @@ export type PageCommand =
   | { type: 'start' | 'retranslate'; articleId: number; selection: PageSelection; language: InterfaceLanguage }
   | { type: 'choose'; articleId: number; choice: PageChoice }
   | { type: 'restore'; articleId: number };
-export type PageStatus = { articleId: number; active?: PageSelection; choice: PageChoice };
+export type PageStatus = {
+  articleId: number;
+  active?: PageSelection;
+  choice: PageChoice;
+  refused?: 'changed' | 'page' | 'permission';
+};
 
 export function progressChannel(articleId: number) {
   return `progress:${articleId}`;

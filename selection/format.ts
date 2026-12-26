@@ -1,7 +1,8 @@
 import type { Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
 import { escapeLiteral, prose, sameMarkers } from '../translation/code';
-import type { InterfaceLanguage, PageSelection, Selection, TranslationReply } from '../translation/protocol';
+import { samePrompt } from '../prompts/catalog';
+import { sameSelection, type InterfaceLanguage, type PageSelection, type Selection, type TranslationReply } from '../translation/protocol';
 import { isStyle, writingInstructions } from '../translation/styles';
 
 export type Operation =
@@ -9,6 +10,13 @@ export type Operation =
   | { id: string; mode: 'word'; text: string; language: InterfaceLanguage; wholeWord: boolean; sentence?: string; offset?: number };
 export type LookupSelection = Selection & { rules?: Pick<PageSelection, 'style' | 'prompt'> & { shared: boolean } };
 export type SelectionRequest = LookupSelection & { operation: Operation };
+
+export function sameLookup(current: LookupSelection, next?: LookupSelection) {
+  return next && sameSelection(current, next)
+    && current.rules?.shared === next.rules?.shared
+    && current.rules?.style === next.rules?.style
+    && samePrompt(current.rules?.prompt, next.rules?.prompt);
+}
 
 export function prepareDirect(input: SelectionRequest, terms: Term[], apiKey: string, prompt?: string) {
   const source = input.operation;

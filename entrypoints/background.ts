@@ -1,7 +1,7 @@
 import { currentRules, notifyRuleChange } from '../translation/rules';
 import { handlePrompts } from '../prompts/service';
 import { handleGlossary } from '../glossary/service';
-import { showCommandPanel, togglePage, translateSelection } from '../translation/commands';
+import { showCommandPanel, togglePage, translateSelection, verifyPage } from '../translation/commands';
 import { resolveSelection } from '../selection/settings';
 import { handleTranslation, hasPageAccess, isReader } from '../translation/service';
 import { handleModels } from '../models/service';
@@ -66,6 +66,10 @@ export default defineBackground(() => {
     }
     if (message?.type === 'page.access' && isReader(sender)) {
       hasPageAccess(sender).then(reply);
+      return true;
+    }
+    if (message?.type === 'page.verify' && isReader(sender)) {
+      verifyPage(sender, message.choice, message.selection).then(reply, () => reply('page'));
       return true;
     }
     if (message?.type === 'selection.settings' && isReader(sender)) {

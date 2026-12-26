@@ -13,9 +13,10 @@ import { usePreferences } from './preferences';
 export function ReadingPanel({ catalog, children }: { catalog: Catalog; children: ReactNode }) {
   const { t, target: defaultTarget, defaultStyle, language, initialLoad } = usePreferences();
   const [pending, setPending] = useState(false);
+  const [requestedHost, setRequestedHost] = useState<string>();
   const [needsAccess, setNeedsAccess] = useState(false);
   const [editingTarget, setEditingTarget] = useState(false);
-  const [error, setError] = useState<'page' | 'permission' | 'article'>();
+  const [error, setError] = useState<PageStatus['refused'] | 'article'>();
   const [page, setPage] = useState<DocumentAddress>();
   const [status, setStatus] = useState<PageStatus>();
   const { profiles, defaultId } = catalog;
@@ -58,12 +59,17 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   async function update(command: Exclude<PageCommand, { type: 'status' }>) {
     if (!page) return;
     const result = await send(page, command);
-    if (command.articleId !== result.articleId) {
+    if (!result || result.refused === 'page') {
+      setPage(undefined);
+      setStatus(undefined);
+      setError('page');
+    } else if (command.articleId !== result.articleId) {
       setError('article');
       setStatus(result);
     } else if (command.type !== 'choose') {
       setStatus(result);
-      if (command.type !== 'restore' && !result.active) setError('page');
+      if (result.refused) setError(result.refused);
+      else if (command.type !== 'restore' && !result.active) setError('page');
     }
   }
 
@@ -76,15 +82,15 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   }
 
   async function start(grantOnly = false) {
-    if (!page || !status || !selection || editingTarget || pending || (status.active && !changed)) return;
+    if (!page || !status || !selection || editingTarget || pending || (!grantOnly && status.active && !changed)) return;
     setPending(true);
     setError(undefined);
     try {
+      setRequestedHost(new URL(selection.model.baseUrl).host);
       if (!await requestAccess(selection.model.baseUrl)) {
         setError('permission');
         return;
       }
-      setNeedsAccess(false);
       if (grantOnly) return;
       await update({ type: changed ? 'retranslate' : 'start', articleId: status.articleId, selection, language });
     } catch {
@@ -196,7 +202,11 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
     </p>}
     {error && <p role="alert" className="mb-2 text-xs leading-4 wrap-anywhere">{error === 'page'
       ? pageAdvice
+      : error === 'changed' ? t('Your translation settings changed. Review them and try again.',
+        '翻译设置已更改，请核对后重新发起。')
       : error === 'article' ? t('The article changed. Check your choices and try again.', '文章已切换，请确认选择后重试。')
+      : requestedHost !== host ? t(`Access to ${requestedHost} was denied. Review the selected service before translating.`,
+        `未获授权访问 ${requestedHost}。请核对当前选择的服务后再翻译。`)
       : t(`Allow access to ${host} to translate.`, `请允许访问 ${host} 后再翻译此页。`)
     }</p>}
     {profile && (!active || changed) && <button disabled={!selection || !status || pending || editingTarget}
@@ -205,10 +215,13 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         : 'primary w-full'} onClick={() => start()}>
       {changed ? t('Retranslate', '重新翻译') : t('Translate this page', '翻译此页')}
     </button>}
-    {page && profile && needsAccess && !active && <div className="mt-3 text-xs leading-5 text-muted">
+    {page && profile && needsAccess && <div className="mt-3 text-xs leading-5 text-muted">
       <button className="font-medium text-accent hover:underline" disabled={!selection || pending || editingTarget}
         onClick={() => start(true)}>{t(`Allow access to ${host}`, `允许访问 ${host}`)}</button>
-      <p>{t('After granting access, press the shortcut again to translate.', '授权后再次按快捷键即可翻译。')}</p>
+      <p>{active
+        ? t('Granting access will not restart a stopped task. Restore the original and start again.',
+          '单独授权不会重启已停止的任务。请恢复原文后重新发起翻译。')
+        : t('After granting access, press the shortcut again to translate.', '授权后再次按快捷键即可翻译。')}</p>
     </div>}
     {active && <p className="mt-3 mb-3 rounded-xl bg-tint px-3 py-2 text-xs leading-relaxed wrap-anywhere"
       title={`${active.model.baseUrl} · ${active.model.modelId} → ${targetLabel(active.target, t)}`}>
@@ -216,7 +229,10 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
       {' → '}{targetLabel(active.target, t)} · {styleLabel(active.style, t)} · {t('Prompt', '提示词')} · {activePrompt}
     </p>}
     {active && page && <TaskControls page={page} articleId={status.articleId} pending={pending} onRestore={restore}
-      onArticleChange={() => send(page, { type: 'status' }).then(setStatus).catch(() => setError('page'))} />}
+      onArticleChange={() => send(page, { type: 'status' }).then(result => {
+        setStatus(result);
+        if (!result) setError('page');
+      }).catch(() => setError('page'))} />}
     <SelectionSummary count={glossary?.count} catalog={catalog} page={status?.choice ?? {}} prompts={prompts} />
   </main>;
 }

@@ -67,6 +67,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 | A09、B17、B20 | 非法项、占位符与重试。改写、替换、隐藏、折叠、删除或 CSS 尺寸过渡后核对请求、已处理数和译文对应关系。v0.2.0 允许稳定且可读的新版本单独发送，过期版本计为跳过 | [retry](../tests/e2e/retry.spec.ts)、[reading](../tests/e2e/reading.spec.ts)、[reading-versions](../tests/e2e/reading-versions.spec.ts) 与下列结果对齐单测 |
 | A10–A12 | 任务去重、重译、切页、暂停、超时与限流、账户停止、取消及恢复 | [controls](../tests/e2e/controls.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | A13 | 不能注入或拒绝服务授权时无正文外发 | [reading](../tests/e2e/reading.spec.ts) |
+| C14、C24、C32 | 授权期间切换文章、标签、默认模型和提示词，屏蔽站点，在途与退避时分别撤权、单独授权及重定向。合成网页用同步请求暂时占用主线程，派发前换密钥、改选划词账户或触发账户限流，核对两个服务的实收内容及中止状态 | [授权和派发](../tests/e2e/authorization.spec.ts)、[换文章](../tests/e2e/navigation.spec.ts) |
 | B10、B15 | 模型授权与网页临时权限分离，当前文档站点屏蔽、浏览器扩展详情撤权、等待稳定和划词请求途中撤权、重新授权、两个服务分别停止 | [access-removal](../tests/e2e/access-removal.spec.ts) |
 | B25 | 在独立的临时 Chromium 个人资料中开启开发者模式和「在无痕模式下启用」，核对普通和无痕窗口的实际请求、控制台及重启前后的存储。另测拒绝重定向 | [privacy-windows](../tests/e2e/privacy-windows.spec.ts) |
 | B12、B24 | 划词超时与重试、两个标签页和试译共享限流、账户停止、试译恢复与独立配置。检查实际请求时间、浮窗、面板计数及已完成译文 | [selection-outages](../tests/e2e/selection-outages.spec.ts)、[可控时钟](../tests/e2e/selection-clock.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |

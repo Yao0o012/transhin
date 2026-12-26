@@ -3,22 +3,14 @@ import { accessRemoved } from '../models/profile';
 import type { AccountStop } from '../models/availability';
 import { modelAdvice } from '../ui/modelAdvice';
 import { migrationNotice } from '../preferences';
-import { samePrompt } from '../prompts/catalog';
 import { restoreCode } from '../translation/code';
 import { checkRules, request, retryDeadline, wait } from '../translation/client';
-import { sameSelection, type PageChoice, type Selection } from '../translation/protocol';
+import type { PageChoice, Selection } from '../translation/protocol';
 import { focusedFrame, matches, readLookup, readRange, readSelection, type SelectedText } from './range';
-import type { LookupSelection, SelectionRequest } from './format';
+import { sameLookup, type LookupSelection, type SelectionRequest } from './format';
 import type { SelectionSettings } from './settings';
 import { createSelectionView } from './view';
 import { wordBlock } from './word';
-
-function sameLookup(current: LookupSelection, next?: LookupSelection) {
-  return next && sameSelection(current, next)
-    && current.rules?.shared === next.rules?.shared
-    && current.rules?.style === next.rules?.style
-    && samePrompt(current.rules?.prompt, next.rules?.prompt);
-}
 
 function waitForVisibility(signal: AbortSignal) {
   return new Promise<void>(resolve => {
@@ -32,7 +24,7 @@ function waitForVisibility(signal: AbortSignal) {
   });
 }
 
-export function createSelectionReader(choice: () => PageChoice) {
+export function createSelectionReader(choice: () => PageChoice, watchAccess: () => void) {
   const view = createSelectionView(() => {
     if (current && matches(current, readSelection())) translate();
     else close();
@@ -185,6 +177,7 @@ export function createSelectionReader(choice: () => PageChoice) {
     }
     const selection = original ?? resolved.selection;
     pending = selection;
+    watchAccess();
     view.display(source.range, t('Translating…', '正在翻译…'), 'pending');
     const id = crypto.getRandomValues(new Uint32Array(3)).join('-');
     const input: SelectionRequest = {
@@ -253,5 +246,5 @@ export function createSelectionReader(choice: () => PageChoice) {
     document.removeEventListener('selectionchange', update);
     close();
   }
-  return { translate, close, stopAccount, revoke, enable, disable, checkRules: checkPendingRules };
+  return { translate, close, stopAccount, revoke, enable, disable, checkRules: checkPendingRules, pending: () => !!pending };
 }

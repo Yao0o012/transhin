@@ -4,7 +4,8 @@ import { accessFor, modelRef } from '../models/profile';
 import { loadModels } from '../models/service';
 import { loadPreferences } from '../preferences';
 import { connectReader, send } from './reader';
-import { pageRules } from './protocol';
+import { hasPageAccess, type Reader } from './service';
+import { pageRules, samePageSelection, type PageChoice, type PageSelection, type PageStatus } from './protocol';
 
 export async function translateSelection(tab: chrome.tabs.Tab | undefined, menuText?: string) {
   const { address, status } = await connectReader(tab);
@@ -18,18 +19,37 @@ export async function togglePage(tab: chrome.tabs.Tab | undefined) {
     await send(address, { type: 'restore', articleId: status.articleId });
     return;
   }
+  const resolved = await resolvePage(status.choice);
+  if (!resolved || !await chrome.permissions.contains(accessFor(resolved.selection.model.baseUrl))) {
+    return showCommandPanel(tab);
+  }
+  const result = await send(address, { type: 'start', articleId: status.articleId, ...resolved });
+  if (result.refused) return showCommandPanel(tab);
+}
+
+async function resolvePage(choice: PageChoice) {
   const [preferences, { profiles, defaultId }, prompts] = await Promise.all([
     loadPreferences(), loadModels(), loadPromptChoices(),
   ]);
-  const model = profiles.find(profile => profile.id === (status.choice.profileId ?? defaultId));
-  const rules = preferences && pageRules(status.choice, preferences.defaultStyle.id, prompts);
-  if (!preferences || !model || !rules || !await chrome.permissions.contains(accessFor(model.baseUrl))) {
-    return showCommandPanel(tab);
+  const model = profiles.find(profile => profile.id === (choice.profileId ?? defaultId));
+  const rules = preferences && pageRules(choice, preferences.defaultStyle.id, prompts);
+  if (!preferences || !model || !rules) {
+    return;
   }
-  const target = status.choice.target ?? preferences.target;
+  const target = choice.target ?? preferences.target;
   const { revision: glossaryRevision } = await applicableTerms(target);
   const selection = { model: modelRef(model), target, glossaryRevision, ...rules };
-  await send(address, { type: 'start', articleId: status.articleId, selection, language: preferences.language });
+  return { selection, language: preferences.language };
+}
+
+// Called by the original document after Chrome returns from service consent.
+// Recheck the effective selection before replacing an existing reading task.
+export async function verifyPage(sender: Reader, choice: PageChoice, expected: PageSelection):
+  Promise<'confirmed' | NonNullable<PageStatus['refused']>> {
+  if (!await hasPageAccess(sender)) return 'page';
+  const [current, tab] = await Promise.all([resolvePage(choice), chrome.tabs.get(sender.tab.id)]);
+  if (!tab.active || !current || !samePageSelection(expected, current.selection)) return 'changed';
+  return await chrome.permissions.contains(accessFor(expected.model.baseUrl)) ? 'confirmed' : 'permission';
 }
 
 // Only surface guidance in the originating tab. Never replay the command after repair.

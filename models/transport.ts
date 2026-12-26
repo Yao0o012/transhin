@@ -9,15 +9,14 @@ export class ModelError extends Error {
   }
 }
 
-type Dispatch = { signal?: AbortSignal; beforeSend?: () => Promise<void> };
+type Dispatch = { signal?: AbortSignal };
 
 async function request(profile: Connection, url: string, body?: string, dispatch: Dispatch = {}) {
   const base = normalizeBaseUrl(profile.baseUrl);
   if (!base || new URL(url).origin !== new URL(base).origin || !await chrome.permissions.contains(accessFor(base))) {
     throw new ModelError('permission');
   }
-  const { signal, beforeSend } = dispatch;
-  if (beforeSend) await beforeSend();
+  const { signal } = dispatch;
   const timeout = AbortSignal.timeout(25_000);
   const headers = new Headers();
   if (profile.apiKey) headers.set('Authorization', 'Bearer ' + profile.apiKey);

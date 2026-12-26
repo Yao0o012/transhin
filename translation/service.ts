@@ -1,7 +1,9 @@
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
-import { prepareDirect, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
+import { send } from './reader';
+import { resolveSelection } from '../selection/settings';
+import { prepareDirect, sameLookup, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
 import { recordFailure, restriction } from '../models/availability';
 import { validRetryCount } from '../models/failure';
 import { sameModel } from '../models/profile';
@@ -82,9 +84,6 @@ function prepareTranslation(input: DispatchRequest, tabId: number, apiKey: strin
   };
 }
 
-class InactiveTab extends Error {}
-class RulesChanged extends Error {}
-
 // A content script may survive Chrome blocking the site. Ask Chrome about
 // this exact top-level document, without reading any text or injecting a reader.
 export async function hasPageAccess(sender: Reader) {
@@ -110,33 +109,43 @@ async function translate(input: DispatchRequest, sender: Reader, signal: AbortSi
   const rules = await loadRules(refs);
   if (!rules) return { error: 'rules' };
   const prepared = prepareTranslation(input, tabId, profile.apiKey, rules.terms, rules.prompt);
-  async function beforeSend() {
+  async function checkPage() {
     // The connection's sender is a snapshot taken before storage and permission checks.
     if (!await hasPageAccess(sender)) {
       await chrome.tabs.sendMessage(tabId, { type: 'page.blocked' }, { documentId: sender.documentId }).catch(() => {});
       throw new Error('Cannot access page');
     }
-    if (!(await chrome.tabs.get(tabId)).active) throw new InactiveTab();
-    if (!await currentRules(refs)) throw new RulesChanged();
   }
-  if ('local' in prepared && prepared.local) {
-    await beforeSend();
-    return prepared.local;
+  await checkPage();
+  if ('operation' in input) {
+    // A lookup follows current choices until dispatch. Page tasks keep
+    // their original choices, including retries and newly added text.
+    const page = await send({ tabId, documentId: sender.documentId }, { type: 'status' });
+    const current = page && await resolveSelection(page.choice, input.operation.mode === 'translation');
+    if (!sameLookup(input, current?.selection)) return { error: 'changed' };
   }
+  // The document may have been busy while the user replaced credentials
+  // or the service imposed a cooldown. Never substitute fresh credentials.
+  const [tab, saved, valid] = await Promise.all([chrome.tabs.get(tabId), loadModels(), currentRules(refs)]);
+  if (!tab.active) return { inactive: true };
+  if (!saved.profiles.some(item => sameModel(item, model))) return { error: 'changed' };
+  if (!valid) return { error: 'rules' };
+  if ('local' in prepared && prepared.local) return prepared.local;
   const { messages, pageTab, parse } = prepared;
   if (!messages) return { error: 'invalid' };
   const block = await restriction(profile);
   if (block.stop) return { error: block.stop.code };
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const value = await chat(profile, messages, { signal, beforeSend }).catch(async error => {
+  const value = await chat(profile, messages, { signal }).catch(async error => {
     await recordFailure(profile, error, { retries, pageTab });
     throw error;
   });
+  await checkPage();
   if (!await currentRules(refs)) return { error: 'rules' };
   return parse(value);
 }
 
-type Reader = chrome.runtime.MessageSender & { tab: chrome.tabs.Tab & { id: number }; documentId: string };
+export type Reader = chrome.runtime.MessageSender & { tab: chrome.tabs.Tab & { id: number }; documentId: string };
 
 export function isReader(sender?: chrome.runtime.MessageSender): sender is Reader {
   return sender?.id === chrome.runtime.id && sender.frameId === 0 && !!sender.documentId
@@ -156,8 +165,6 @@ export function handleTranslation(port: chrome.runtime.Port) {
     port.onMessage.removeListener(receive);
     translate(input, sender, controller.signal)
       .catch((error): TranslationReply => {
-        if (error instanceof RulesChanged) return { error: 'rules' };
-        if (error instanceof InactiveTab) return { inactive: true };
         if (error instanceof ModelError) return { error: error.code, retryAt: error.retryAt };
         return { error: 'invalid' };
       })

@@ -63,8 +63,8 @@ function Progress({ phase, waiting, stabilizing, issue, total, completed, failed
       '翻译规则已更改。请核对选择后重新翻译，或恢复原文。'),
     changed: t('The model settings changed. Confirm your selection to retranslate.', '模型配置已更改，请确认选择后重新翻译。'),
     ...modelAdvice(t),
-    permission: t(`Allow access to ${host} in Settings using “Load models”.`,
-      `请在设置中点击“获取模型列表”授权访问 ${host}。`),
+    permission: t(`Access to ${host} was unavailable. After granting access, restore the original and start again.`,
+      `任务因缺少 ${host} 的访问权限而停止。授权后，请恢复原文并重新发起翻译。`),
   };
   const processed = total - pending;
   return <div className="space-y-2 tabular-nums">
