@@ -4,17 +4,28 @@ import type { Usage } from '../usage/service';
 import { availableTokens, defaultTokenLimits, usedTokens, type ScopeUsage } from '../usage/limits';
 import { usePreferences } from './preferences';
 
+function localDate(timestamp: number, time = false) {
+  const date = new Date(timestamp);
+  const two = (number: number) => String(number).padStart(2, '0');
+  const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  return time ? `${day} ${two(date.getHours())}:${two(date.getMinutes())}` : day;
+}
+
 export function UsageSummary({ panel = false, address }: { panel?: boolean; address?: DocumentAddress }) {
   const { t } = usePreferences();
   const [usage, setUsage] = useState<Usage | null>();
   useEffect(() => {
     let version = 0;
+    let timer: number | undefined;
     const current = panel ? chrome.windows.getCurrent().catch(() => undefined) : undefined;
     async function refresh() {
       const read = ++version;
       const windowId = (await current)?.id;
-      const value = await chrome.runtime.sendMessage({ type: 'usage.read', address, windowId }).catch(() => null);
-      if (version === read) setUsage(value ?? null);
+      const value: Usage | null = await chrome.runtime.sendMessage({ type: 'usage.read', address, windowId }).catch(() => null);
+      if (version !== read) return;
+      setUsage(value ?? null);
+      window.clearTimeout(timer);
+      if (value) timer = window.setTimeout(refresh, value.calendar.resetAt - value.calendar.now);
     }
     function changed(changes: Record<string, chrome.storage.StorageChange>) {
       if (changes.usage || changes.usageReservations || Object.keys(defaultTokenLimits).some(name => changes[name])
@@ -22,8 +33,11 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
         name.startsWith(`usage:${address.tabId}:${address.documentId}:`)))) void refresh();
     }
     chrome.storage.onChanged.addListener(changed);
+    window.addEventListener('focus', refresh);
     void refresh();
     return () => {
+      window.removeEventListener('focus', refresh);
+      window.clearTimeout(timer);
       version++;
       chrome.storage.onChanged.removeListener(changed);
     };
@@ -46,6 +60,12 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
     return <section aria-label={label} className="flex flex-wrap justify-between gap-x-2">
       <h2 className="font-semibold">{label}</h2>
       <strong className="tabular-nums">{t(`${total} tokens`, `${total} Token`)}</strong>
+      {scope === 'today' && usage && <p className="w-full text-muted tabular-nums">
+        {localDate(usage.calendar.day)} · {t(
+          `Resets ${localDate(usage.calendar.resetAt, true)} local time`,
+          `本机时间 ${localDate(usage.calendar.resetAt, true)} 重置`,
+        )}
+      </p>}
       {details.length > 0 && <p className="w-full text-muted tabular-nums">{details.join(' · ')}</p>}
       <p className="w-full text-muted tabular-nums">
         {t(`Model requests ${calls}`, `模型请求 ${calls} 次`)} · {t(`Successful selections ${selections}`, `划词成功 ${selections} 次`)}
