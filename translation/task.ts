@@ -39,7 +39,7 @@ export class ReadingTask {
   private rescan?: () => void;
   private generated = new PageOutputs();
   private active = new Map<ReadingUnit, Version>();
-  private results = new Map<string, Work[]>();
+  private results = new Map<string, Map<number, Work>>();
   private retired = new Map<string, Version[]>();
   private queue: ReadingUnit[] = [];
   private joinFlight?: () => void;
@@ -191,7 +191,11 @@ export class ReadingTask {
         const key = JSON.stringify(group.map(inputKey));
         const cached = !pending[0]!.manual && this.results.get(key);
         if (cached) {
-          this.finish(new Map(pending.map((work, i) => [work, cached[i]!])));
+          // Leave unconfirmed slots queued. Re-select them without resending
+          // neighbours that already have an accepted translation or failure.
+          const reusable = new Map<Work, Work>();
+          for (const [index, result] of cached) reusable.set(pending[index]!, result);
+          this.finish(reusable);
           continue;
         }
         // Bind equivalent queued groups before rendering can change their
@@ -291,12 +295,19 @@ export class ReadingTask {
             else work.translation = match;
           } else work.failed = true;
         });
-        if (!localIds && !pending[0]!.manual) this.results.set(key, [...settled.values()]);
         for (const [recipient, sender] of recipients) {
           const result = settled.get(sender);
           if (result) settled.set(recipient, result);
         }
         this.finish(settled, localIds ? undefined : retries);
+        if (!localIds && !pending[0]!.manual) {
+          const accepted = new Map<number, Work>();
+          pending.forEach((work, i) => {
+            const result = settled.get(work);
+            if (result?.accepted) accepted.set(i, result);
+          });
+          if (accepted.size) this.results.set(key, accepted);
+        }
       }
     } finally {
       this.running = false;
@@ -311,7 +322,7 @@ export class ReadingTask {
     // A copy may have finished the exact group while this position was
     // hidden. Its outcome belongs only to the corresponding original slot.
     const slot = previous?.work.retrySlot;
-    const settled = slot && this.results.get(slot.key)?.[slot.index];
+    const settled = slot && this.results.get(slot.key)?.get(slot.index);
     const work: Work = settled?.accepted && !previous?.work.manual && !previous?.work.failed
       && !previous?.work.translation ? settled : previous?.work ?? { retries: 0 };
     if (previous) this.skipped--;
@@ -340,7 +351,7 @@ export class ReadingTask {
     this.active.delete(unit);
     const key = inputKey(unit);
     const retired = this.retired.get(key) ?? [];
-    version.position.containerText = unit.containerText;
+    version.position.siblings = unit.siblings;
     retired.push(version);
     this.retired.set(key, retired);
     this.skipped++;

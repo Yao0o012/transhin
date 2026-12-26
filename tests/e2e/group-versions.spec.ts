@@ -269,3 +269,35 @@ test('C19/C22/C31 · withdraw a prepared group when a paragraph disappears befor
   expect(sent).toEqual([['Intro.'], ['Active.']]);
   await expect(article.locator('p')).toHaveText(['Withdraw this.', 'Active.译 Active.']);
 });
+
+test('C22/C24 · idle CSSOM changes retire and reveal completed and failed paragraphs without resending', async ({ extension }) => {
+  const article = await openArticle(extension, '<style></style><p>Read text.</p><p>Try again.</p>');
+  const sent: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(paragraphs.map(item => item.text));
+    return [{ id: paragraphs[0]!.id, text: '阅读文字。' }];
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await expect(panel.getByText('1 failed')).toBeVisible();
+  await article.evaluate(() => {
+    const sheet = document.querySelector('style')!.sheet!;
+    sheet.insertRule('p:first-of-type { display: none }');
+    sheet.insertRule('p:last-of-type { visibility: hidden }');
+  });
+  await expect(panel.getByText('2 skipped')).toBeVisible();
+  await expect(article.locator('p')).toHaveText(['Read text.', 'Try again.']);
+  await article.evaluate(() => {
+    const sheet = document.querySelector('style')!.sheet!;
+    sheet.deleteRule(0);
+    sheet.deleteRule(0);
+  });
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await expect(panel.getByText('1 failed')).toBeVisible();
+  await expect(panel.getByText('2 / 2')).toBeVisible();
+  await expect(article.locator('p').first()).toHaveText('Read text.阅读文字。');
+  await expect(article.getByRole('button', { name: 'Retry' })).toBeVisible();
+  expect(sent).toEqual([['Read text.', 'Try again.']]);
+});

@@ -258,3 +258,86 @@ test('C22/C23 · a silently hidden lead cannot supply context when a queued copy
   ]);
   expect(sent).toEqual([['Heading.'], connection, ['It is open.', 'It is open.']]);
 });
+
+test('C22/C23 · a singleton hidden before its reply arrives cannot reuse an unaccepted translation', async ({ extension }) => {
+  const article = await openArticle(extension, '<p>Photo.</p>');
+  const held = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    await held.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译' + sent.length + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect.poll(() => sent).toEqual([['Photo.']]);
+  const photo = article.locator('p');
+  await photo.evaluate(node => node.setAttribute('hidden', ''));
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  held.resolve();
+  // Completion of the next standalone request proves the late response has settled.
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<h2>Heading.</h2>'));
+  await expect(panel.getByText('1 completed')).toBeVisible();
+  await expect(photo).toHaveText('Photo.');
+  await photo.evaluate(node => node.removeAttribute('hidden'));
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await expect(panel.getByText('2 / 2')).toBeVisible();
+  expect(sent).toEqual([['Photo.'], ['Heading.'], ['Photo.']]);
+  await expect(photo).toHaveText('Photo.译3Photo.');
+});
+
+test('C22/C23 · an equivalent group reuses only accepted slots and sends its missing middle alone', async ({ extension }) => {
+  const html = '<article><p>First.</p><p>Middle.</p><p>Last.</p></article>';
+  const article = await openArticle(extension, html);
+  const held = Promise.withResolvers<void>();
+  const sent: string[][] = [];
+  mockTranslations(extension, async ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    await held.promise;
+    return paragraphs.map(({ id, text }) => ({ id, text: '译' + sent.length + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  const original = ['First.', 'Middle.', 'Last.'];
+  await expect.poll(() => sent).toEqual([original]);
+  await article.locator('p').nth(1).evaluate(node => node.setAttribute('hidden', ''));
+  await expect(panel.getByText('1 skipped')).toBeVisible();
+  held.resolve();
+  await expect(panel.getByText('2 completed')).toBeVisible();
+  await article.evaluate(html => document.body.insertAdjacentHTML('beforeend', html), html);
+  await expect(panel.getByText('5 completed')).toBeVisible();
+  expect(sent).toEqual([original, ['Middle.']]);
+  await expect(article.locator('article').last().locator('p')).toHaveText([
+    'First.译1First.', 'Middle.译2Middle.', 'Last.译1Last.',
+  ]);
+});
+
+test('C22/C23 · removing a section during same-parent redraw keeps repeated sentences with their own group', async ({ extension }) => {
+  const first = '<p>Check port.</p><p>It is open.</p>';
+  const second = '<h2>Business.</h2><p>Check shop.</p><p>It is open.</p>';
+  const article = await openArticle(extension, first + second);
+  const sent: string[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(paragraphs.map(p => p.text));
+    const meaning = paragraphs[0]!.text === 'Check port.' ? '端口已开放' : '商店在营业';
+    return paragraphs.map(({ id, text }) => ({ id, text: text === 'It is open.' ? meaning : '译' + text }));
+  });
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(panel.getByText('5 completed')).toBeVisible();
+  const statements = article.locator('p').filter({ hasText: 'It is open.' });
+  const original = ['It is open.端口已开放', 'It is open.商店在营业'];
+  await expect(statements).toHaveText(original);
+  const redraw = (html: string) => article.locator('body').evaluate((body, html) => { body.innerHTML = html; }, html);
+  await redraw(second);
+  await expect(panel.getByText('2 skipped')).toBeVisible();
+  await expect(statements).toHaveText([original[1]!]);
+  await redraw(first + second);
+  await expect(panel.getByText('5 completed')).toBeVisible();
+  await expect(panel.getByText('5 / 5')).toBeVisible();
+  await expect(statements).toHaveText(original);
+  expect(sent).toEqual([['Check port.', 'It is open.'], ['Business.'], ['Check shop.', 'It is open.']]);
+});

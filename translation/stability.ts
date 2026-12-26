@@ -1,4 +1,4 @@
-import { readDocument, sameFormats, type ReadingUnit } from './document';
+import { readDocument, readable, sameFormats, type ReadingUnit } from './document';
 import { filterUnits } from './language';
 import { sameLinks } from './formats';
 
@@ -7,12 +7,12 @@ type Candidate = { unit: ReadingUnit; position: ReturnType<typeof positionOf>; s
 
 // A redraw can replace a whole thread, and inserting an earlier comment changes
 // sibling indexes. Compare containers up to the first surviving ancestor instead.
-export function positionOf({ node, start, end, containerText }: ReadingUnit) {
+export function positionOf({ node, start, end, siblings }: ReadingUnit) {
   const path = [];
   for (let element: HTMLElement | null = node; element; element = element.parentElement) {
     path.push({ ref: new WeakRef(element), tag: element.tagName, id: element.id });
   }
-  return { path, start: new WeakRef(start), end: new WeakRef(end), containerText };
+  return { path, start: new WeakRef(start), end: new WeakRef(end), siblings };
 }
 
 export function samePosition(position: ReturnType<typeof positionOf>, unit: ReadingUnit) {
@@ -21,12 +21,17 @@ export function samePosition(position: ReturnType<typeof positionOf>, unit: Read
     const end = position.end.deref();
     return position.start.deref() === unit.start || end === unit.end || !end?.isConnected;
   }
-  // A detached anonymous article has no surviving anchor. Confirm its
-  // readable siblings even after a blank redraw. Adding a prefix is safe.
-  const before = position.containerText;
-  const after = unit.containerText;
-  if (before && after && !position.path[1]?.ref.deref()?.isConnected
-    && !before.endsWith(after) && !after.endsWith(before)) return false;
+  // A surviving parent alone cannot identify a detached anonymous paragraph.
+  // Align unchanged runs by their original position, even through blank redraws.
+  const before = position.siblings;
+  const after = unit.siblings;
+  if (before && after) {
+    const prefix = before.text.startsWith(after.text) || after.text.startsWith(before.text);
+    const suffix = before.text.endsWith(after.text) || after.text.endsWith(before.text);
+    if (prefix && suffix && before.count !== after.count) return false;
+    if (!(prefix && before.index === after.index)
+      && !(suffix && before.count - before.index === after.count - after.index)) return false;
+  }
   let node: HTMLElement | null = unit.node;
   for (const { ref, tag, id } of position.path) {
     if (ref.deref()?.isConnected) return ref.deref() === node;
@@ -62,6 +67,7 @@ export function watchReading(
   let current: Candidate[] = [];
   let stabilizing = false;
   let checking = 0;
+  const visibility = new Map<HTMLElement, boolean>();
 
   function update(units: ReadingUnit[] = [], expired: ReadingUnit[] = []) {
     const waiting = checking > 0 || current.some(item => item.settling);
@@ -91,6 +97,7 @@ export function watchReading(
     const previous = new Map<HTMLElement | string, Candidate[]>();
     for (const candidate of current) {
       // A detached element can be replaced by a fresh copy in the same scan.
+      if (!candidate.unit.node.isConnected) visibility.delete(candidate.unit.node);
       const node = candidate.unit.node.isConnected ? candidate.unit.node : candidate.unit.text;
       if (!previous.has(node)) previous.set(node, []);
       previous.get(node)!.push(candidate);
@@ -99,10 +106,12 @@ export function watchReading(
     // Use only the filtered reading units, never raw container text,
     // attributes or link targets. JSON escapes newlines in literal content.
     for (const [parent, siblings] of Map.groupBy(fresh, item => item.node.parentElement)) {
-      if (!parent || parent.id || parent === doc.body) continue;
+      if (!parent) continue;
       const text = siblings.map(({ text, code, formats, breaks }) =>
         '\n' + JSON.stringify([text, code, formats, breaks])).join('');
-      for (const item of siblings) if (!item.node.id) item.containerText = text;
+      siblings.forEach((item, index) => {
+        if (!item.node.id) item.siblings = { text, index, count: siblings.length };
+      });
     }
     current = fresh.map(unit => {
       const matches = previous.get(unit.node) ?? previous.get(unit.text);
@@ -120,7 +129,7 @@ export function watchReading(
       const candidate = matches.splice(index, 1)[0]!;
       // Reflow during the initial wait keeps the text clock but updates the pending semantics.
       candidate.unit.formats = unit.formats;
-      candidate.position.containerText = candidate.unit.containerText = unit.containerText;
+      candidate.position.siblings = candidate.unit.siblings = unit.siblings;
       const linksChanged = !sameLinks(candidate.unit.links, unit.links);
       if (linksChanged) candidate.unit.links = unit.links;
       else {
@@ -135,6 +144,7 @@ export function watchReading(
         candidate.unit.end = unit.end;
         candidate.position = positionOf(unit);
       }
+      if (candidate.admitted) visibility.set(unit.node, true);
       if (linksChanged) refreshLinks?.(candidate.unit);
       return candidate;
     });
@@ -160,6 +170,7 @@ export function watchReading(
         for (const item of current) {
           if (!ready.has(item.unit) || !eligible.has(item.unit)) continue;
           item.admitted = true;
+          visibility.set(item.unit.node, true);
           admitted.push(item.unit);
         }
         update(admitted);
@@ -192,6 +203,31 @@ export function watchReading(
   }
 
   const view = doc.defaultView!;
+  // CSSOM insertRule/deleteRule can hide or reveal a paragraph without a
+  // mutation or even a resize. Probe a bounded slice of admitted containers,
+  // including hidden ones, and only rescan the document on a transition.
+  let cursor = visibility.entries();
+  const visibilityTimer = view.setInterval(() => {
+    if (doc.hidden) return;
+    let changed = false;
+    for (let i = 0; i < 64; i++) {
+      const next = cursor.next();
+      if (next.done) {
+        cursor = visibility.entries();
+        break;
+      }
+      const [node, before] = next.value;
+      if (!node.isConnected) {
+        visibility.delete(node);
+        continue;
+      }
+      const now = readable(node);
+      if (now === before) continue;
+      visibility.set(node, now);
+      changed = true;
+    }
+    if (changed) scan();
+  }, 250);
   // Media queries, :target, :checked and the end of a reveal effect need not
   // mutate any attributes. Reconcile the same candidates without reading controls.
   view.addEventListener('resize', scan, { signal });
@@ -215,6 +251,8 @@ export function watchReading(
   observer.observe(doc, { subtree: true, childList: true, characterData: true, attributes: true });
   signal.addEventListener('abort', () => {
     observer.disconnect();
+    view.clearInterval(visibilityTimer);
+    visibility.clear();
     for (const item of current) if (item.settling) clearTimeout(item.settling.timer);
     current = [];
   }, { once: true });

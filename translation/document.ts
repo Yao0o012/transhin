@@ -166,7 +166,7 @@ function translatable(text: string) {
 }
 
 type Passage = Omit<Buffer, 'commands'> & { node: HTMLElement; start: ChildNode; end: ChildNode; code: string[] };
-export type ReadingUnit = Passage & { id: string; separatedFrom?: string; containerText?: string };
+export type ReadingUnit = Passage & { id: string; separatedFrom?: string; siblings?: { text: string; index: number; count: number } };
 
 // Flush before a nested block so an item's translation stays above its sublist.
 function passages(node: HTMLElement, collect: (passage: Passage) => void, descend: boolean) {
