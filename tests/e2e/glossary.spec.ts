@@ -481,3 +481,92 @@ test('C09 · the glossary explains word boundaries, case and precedence before e
   await expect(settings.getByText(/区分大小写.*拉丁.*最长/)).toBeVisible();
   expect(extension.requests).toEqual([]);
 });
+
+test('C10/C12/C26 · reordered glossary links keep their destinations and exact text alongside a plain fallback', async ({ extension }) => {
+  const article = await openArticle(extension, `<meta charset="utf-8">
+    <style>p { text-transform: uppercase }</style>
+    <p>See <a href="#first"><strong>port number</strong></a> before <a href="#last">port number</a> via <code>open  --port</code>.</p>
+    <p>Check port <em>number</em> via <a href="#other">guide</a>.</p>
+    <p>Open <a href="#final">guide</a> after <code>stop --now</code>.</p>
+    <div id="first"></div><div id="last"></div><div id="other"></div><div id="final"></div>`);
+  const original = await article.locator('body').innerHTML();
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('link', { name: 'Glossary' }).click();
+  const preferred = '端口  [No.]';
+  await addTranslation(settings, 'port number', 'Simplified Chinese', preferred);
+  await settings.close();
+
+  type Formatted = { id: string; text: string; formats?: { id: string; start: number; end: number; kind: string }[] };
+  const sent: Formatted[][] = [];
+  mockTranslations(extension, ({ paragraphs }) => {
+    sent.push(paragraphs);
+    return paragraphs.map(({ id, text, formats = [] }: Formatted) => {
+      if (text.startsWith('Check')) return { id, text: '查阅指南核对[[CODE_3]]。' };
+      if (text.startsWith('Open')) return {
+        id, text: '先运行[[CODE_4]]，再看e\u0301指南。',
+        formats: formats.map(({ id, kind }) => kind === 'a' ? { id, start: 16, end: 20 } : { id, start: 3, end: 13 }),
+      };
+      return {
+        id, text: '🚀先按[[CODE_2]]，再查[[CODE_1]]、[[CODE_0]] e\u0301。',
+        formats: formats.map(({ id, start }) => {
+          if (start === 4) return { id, start: 28, end: 38 };
+          if (start === 22) return { id, start: 17, end: 27 };
+          return { id, start: 4, end: 14 };
+        }).reverse(),
+      };
+    }).reverse();
+  });
+  const popup = await extension.openPopup(article);
+  await popup.getByRole('button', { name: 'Translate this page' }).click();
+  await extension.answerPermission(true);
+  await expect(popup.getByText('3 completed')).toBeVisible();
+  expect(sent.map(group => group.map(p => p.text))).toEqual([[
+    'See [[CODE_0]] before [[CODE_1]] via [[CODE_2]].',
+    'Check [[CODE_3]] via guide.',
+    'Open guide after [[CODE_4]].',
+  ]]);
+  const [first, second, third] = sent[0]!;
+  expect(first!.formats?.map(({ kind, start, end }) => [kind, start, end])).toEqual([
+    ['a', 4, 14], ['strong', 4, 14], ['a', 22, 32], ['code', 37, 47],
+  ]);
+  expect(second!.formats).toBeUndefined();
+  expect(third!.formats?.map(({ kind, start, end }) => [kind, start, end])).toEqual([
+    ['a', 5, 10], ['code', 17, 27],
+  ]);
+  expect(JSON.stringify(sent)).not.toMatch(/#first|#last|#other|#final|--port|--now|端口/);
+  const paragraphs = article.locator('p');
+  const translated = paragraphs.first().getByText(/^🚀先按/);
+  expect(await translated.textContent()).toBe(`🚀先按open  --port，再查${preferred}、${preferred} e\u0301。`);
+  expect(await translated.innerText()).toBe(`🚀先按open  --port，再查${preferred}、${preferred} e\u0301。`);
+  const links = translated.getByRole('link');
+  expect(await links.allTextContents()).toEqual([preferred, preferred]);
+  await expect(links.last().locator('strong')).toHaveText(preferred);
+  const plain = paragraphs.nth(1).getByText('查阅指南核对端口  [No.]。', { exact: true });
+  await expect(plain).toBeVisible();
+  await expect(plain.locator('*')).toHaveCount(0);
+  const last = paragraphs.last().getByText('先运行stop --now，再看e\u0301指南。', { exact: true });
+  await expect(last.locator('code')).toHaveText('stop --now');
+  await expect(last.getByRole('link')).toHaveText('e\u0301指南');
+  await popup.close();
+
+  await extension.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://reader.test' });
+  for (const [item, expected] of [[links.last(), preferred], [translated.locator('code'), 'open  --port']] as const) {
+    await item.evaluate(node => {
+      getSelection()!.selectAllChildren(node);
+      document.execCommand('copy');
+      getSelection()!.removeAllRanges();
+    });
+    expect(await article.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+  }
+  await links.first().click();
+  await expect(article).toHaveURL(/#last$/);
+  await links.last().press('Enter');
+  await expect(article).toHaveURL(/#first$/);
+  await last.getByRole('link').click();
+  await expect(article).toHaveURL(/#final$/);
+  await article.waitForTimeout(1200);
+  expect(sent).toHaveLength(1);
+  const reopened = await extension.openPopup(article);
+  await reopened.getByRole('button', { name: 'Restore original' }).click();
+  await expect.poll(() => article.locator('body').innerHTML()).toBe(original);
+});
