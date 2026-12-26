@@ -1,5 +1,6 @@
 import { mockModels, type ModelHandler } from './mockModel';
 import { answerPermission } from './permission';
+import { shortcut } from './browserUI';
 import { cp, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,6 +12,7 @@ const production = resolve('.output/chrome-mv3');
 
 export type Extension = {
   readonly context: BrowserContext;
+  shortcut(key: string): Promise<void>;
   readonly id: string;
   mockModel(baseUrl: string, handler: ModelHandler): void;
   answerPermission(allow: boolean): Promise<void>;
@@ -62,6 +64,7 @@ export const test = base.extend<{ extension: Extension; upgradeFrom: string }>({
     let upgradePending = !!upgradeFrom;
     try {
       await use({
+        shortcut: key => shortcut(profile, key),
         get context() { return session.context; },
         get id() { return session.id; },
         requests,

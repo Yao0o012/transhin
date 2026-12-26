@@ -1,13 +1,10 @@
+import { connectReader, send } from '../translation/reader';
 import { useEffect, useState, type ReactNode } from 'react';
 import { modelRef, requestAccess, type Catalog } from '../models/profile';
 import { sameSelection, type DocumentAddress, type PageChoice, type PageCommand, type PageStatus } from '../translation/protocol';
 import { TargetLanguage, targetLabel } from './TargetLanguage';
 import { TaskControls } from './TaskControls';
 import { usePreferences } from './preferences';
-
-function send({ tabId, documentId }: DocumentAddress, command: PageCommand): Promise<PageStatus> {
-  return chrome.tabs.sendMessage(tabId, command, { documentId });
-}
 
 export function ReadingPanel({ catalog, children }: { catalog: Catalog; children: ReactNode }) {
   const { t, target: defaultTarget, language } = usePreferences();
@@ -25,18 +22,8 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
 
   useEffect(() => {
     chrome.tabs.query({ active: true, currentWindow: true }).then(async ([current]) => {
-      const url = current?.url;
-      if (current?.id == null || !url || !/^https?:\/\//.test(url)
-        || new URL(url).hostname === 'chromewebstore.google.com') {
-        setError('page');
-        return;
-      }
-      // Only install the listener. Reading begins on an explicit start command.
-      const tabId = current.id;
-      const [frame] = await chrome.scripting.executeScript({ target: { tabId }, files: ['reader.js'] });
-      if (!frame?.documentId) throw new Error();
-      const address = { tabId, documentId: frame.documentId };
-      setStatus(await send(address, { type: 'status' }));
+      const { address, status } = await connectReader(current);
+      setStatus(status);
       setPage(address);
     }).catch(() => setError('page'));
   }, []);

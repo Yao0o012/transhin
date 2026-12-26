@@ -32,6 +32,33 @@ function Privacy() {
   );
 }
 
+function KeyboardShortcuts() {
+  const { t } = usePreferences();
+  const [commands, setCommands] = useState<chrome.commands.Command[]>([]);
+  useEffect(() => {
+    const refresh = () => { void chrome.commands.getAll().then(setCommands); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    chrome.tabs.onActivated.addListener(refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      chrome.tabs.onActivated.removeListener(refresh);
+    };
+  }, []);
+  const shortcut = commands.find(command => command.name === 'toggle-page')?.shortcut;
+  return <section className="space-y-3 border-t border-line py-6">
+    <h2 className="font-semibold">{t('Keyboard shortcuts', '键盘快捷键')}</h2>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {t('Translate this page or restore original', '翻译此页或恢复原文')}
+      <kbd className="rounded-lg border border-line bg-canvas px-2 py-1">
+        {shortcut || t('Unassigned', '未分配')}
+      </kbd>
+    </div>
+    <p className="text-muted">{t('Change shortcuts in Chrome under Extensions → Keyboard shortcuts.',
+      '在 Chrome 的「扩展程序 → 键盘快捷键」中更改快捷键。')}</p>
+  </section>;
+}
+
 function Preferences() {
   const { t, target, interfaceLanguage, theme, setPreference } = usePreferences();
   const themes = [
@@ -85,6 +112,7 @@ function Preferences() {
           </div>
         </fieldset>
       </div>
+      <KeyboardShortcuts />
     </div>
   );
 }

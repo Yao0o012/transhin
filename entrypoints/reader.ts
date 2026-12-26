@@ -88,7 +88,8 @@ export default defineUnlistedScript(() => {
       task?.activate();
       return;
     }
-    if (sender.url !== chrome.runtime.getURL('popup.html')) return;
+    const background = sender.url === chrome.runtime.getURL('background.js');
+    if (!background && sender.url !== chrome.runtime.getURL('popup.html')) return;
     // A permission prompt can outlive the article even when documentId is unchanged.
     if (message.type === 'status' || message.articleId !== articleId) {
       reply(status());
