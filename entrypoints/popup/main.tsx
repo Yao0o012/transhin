@@ -8,7 +8,7 @@ import '../../ui/styles.css';
 
 function Popup() {
   const { t } = usePreferences();
-  const { catalog, error } = useModels();
+  const { catalog, error } = useModels({ live: true });
   const hasModels = !!catalog?.profiles.length;
   return (
     <div className="w-[352px] bg-surface">
@@ -26,12 +26,7 @@ function Popup() {
       </header>
       {error && <p role="alert" className="p-5">{t('Unable to load models.', '模型加载失败。')}</p>}
       {catalog && <ReadingPanel catalog={catalog}>
-        {hasModels ? <main className="p-5">
-          <h1 className="text-lg font-semibold">{t('Choose a default model', '请选择默认模型')}</h1>
-          <p className="mt-2 leading-relaxed text-muted">
-            {t('Select a saved model in Settings to start translating.', '请先在设置中将一项已保存的模型设为默认模型。')}
-          </p>
-        </main> : <main className="bg-linear-to-b from-tint/60 to-surface px-6 pt-4 pb-6 text-center">
+        <main className="bg-linear-to-b from-tint/60 to-surface px-6 pt-4 pb-6 text-center">
           <img className="mx-auto" src={languages} width="224" height="108" alt="" />
           <h1 className="mt-2 text-xl font-bold tracking-tight">{t('Read in two languages', '双语对照阅读')}</h1>
           <p className="mt-2 leading-relaxed text-muted">
@@ -47,7 +42,7 @@ function Popup() {
               <path d="M4 12h15m-6-6 6 6-6 6" />
             </svg>
           </button>
-        </main>}
+        </main>
       </ReadingPanel>}
       <p className="px-5 pb-4 pt-2 text-xs leading-relaxed text-muted">
         {t(
