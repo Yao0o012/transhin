@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DocumentAddress } from '../translation/protocol';
 import type { Usage } from '../usage/service';
-import type { Tokens } from '../usage/tokens';
+import { availableTokens, defaultTokenLimits, usedTokens, type ScopeUsage } from '../usage/limits';
 import { usePreferences } from './preferences';
 
 export function UsageSummary({ panel = false, address }: { panel?: boolean; address?: DocumentAddress }) {
@@ -15,7 +15,8 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
       if (version === read) setUsage(value ?? null);
     }
     function changed(changes: Record<string, chrome.storage.StorageChange>) {
-      if (changes.usage || (address && Object.keys(changes).some(name =>
+      if (changes.usage || changes.usageReservations || Object.keys(defaultTokenLimits).some(name => changes[name])
+        || (address && Object.keys(changes).some(name =>
         name.startsWith(`usage:${address.tabId}:${address.documentId}:`)))) void refresh();
     }
     chrome.storage.onChanged.addListener(changed);
@@ -29,8 +30,9 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
   function source(count?: number) {
     return count ? t(` (${count} estimated)`, `（含估算 ${count}）`) : '';
   }
-  function counter(label: string, { input, output, unsplit, estimatedInput, estimatedOutput }: Tokens) {
-    const total = (input ?? 0) + (output ?? 0) + (unsplit ?? 0);
+  function counter(label: string, tokens: ScopeUsage, limit: number | false) {
+    const { input, output, unsplit, estimatedInput, estimatedOutput, reserved } = tokens;
+    const total = usedTokens(tokens);
     const details = [];
     if (input !== undefined && output !== undefined) {
       details.push(t(`Input ${input}`, `输入 ${input}`) + source(estimatedInput));
@@ -41,6 +43,14 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
       <h2 className="font-semibold">{label}</h2>
       <strong className="tabular-nums">{t(`${total} tokens`, `${total} Token`)}</strong>
       {details.length > 0 && <p className="w-full text-muted tabular-nums">{details.join(' · ')}</p>}
+      <p className="w-full text-muted tabular-nums">
+        {t(`Reserved ${reserved}`, `预留 ${reserved}`)} · {limit === false ? t('Limit off', '上限已关闭')
+          : t(`Limit ${limit} · Available ${availableTokens(limit, tokens)}`,
+            `上限 ${limit} · 可用 ${availableTokens(limit, tokens)}`)}
+      </p>
+      {limit !== false && total > limit && <p className="w-full font-semibold tabular-nums">
+        {t(`Over by ${total - limit} tokens`, `超出 ${total - limit} Token`)}
+      </p>}
     </section>;
   }
   if (usage === undefined) return null;
@@ -49,8 +59,8 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
     ? 'mt-3 space-y-2 border-t border-line pt-3 text-xs'
     : 'panel p-6'}>
     {usage === null && <p>{t('Usage unavailable.', '暂时无法读取用量。')}</p>}
-    {usage?.page && counter(t('This page', '本页'), usage.page)}
-    {usage && counter(t('Today', '今日'), usage.today)}
+    {usage?.page && counter(t('This page', '本页'), usage.page, usage.limits.limitPage && usage.limits.pageTokenLimit)}
+    {usage && counter(t('Today', '今日'), usage.today, usage.limits.limitDay && usage.limits.dailyTokenLimit)}
     <p className="text-muted">{estimated ? t(
       'Missing counts are estimated locally. Actual charges may differ.',
       '服务未报告的用量由本机估算，实际费用以服务账单为准。',

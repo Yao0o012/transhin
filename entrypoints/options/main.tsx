@@ -1,3 +1,4 @@
+import { TokenLimitSettings } from '../../ui/TokenLimits';
 import { UsageSummary } from '../../ui/UsageSummary';
 import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -205,6 +206,7 @@ function Settings() {
         {current.id === 'glossary' && <Glossary />}
         {current.id === 'usage' && <div className="space-y-5">
           <UsageSummary />
+          <TokenLimitSettings />
           <CacheSettings />
           <BatchSettings />
         </div>}
