@@ -82,7 +82,7 @@ test('B13/B14/B19 · new comments, lists and table cells join the current screen
   expect(sent).toEqual([
     ['Started here.'], ['First steps'], ['Read the guide, then run [[CODE_0]].'],
     ['First step'], ['Open a window'], ['Resources'], ['Examples'], ['Moved below.'],
-    ['Half a screen ahead.'], ['One and a half ahead.'], ['Just above.'], ['Further down.'],
+    ['Half a screen ahead.', 'One and a half ahead.'], ['Just above.'], ['Further down.'],
   ]);
   await expect(article.locator('main > p').last()).not.toBeInViewport();
   await expect(article.getByRole('heading')).toHaveText('First steps译 First steps');
@@ -92,7 +92,10 @@ test('B13/B14/B19 · new comments, lists and table cells join the current screen
   await expect(article.locator('ul > li')).toHaveText('Open a window译 Open a window');
   await expect(article.locator('th')).toHaveText('Resources译 Resources');
   await expect(article.getByRole('cell')).toHaveText('Examples译 Examples');
-  await expect(article.locator('body > p').last()).toHaveText('Further down.译 Further down.');
+  await expect(article.locator('body > p')).toHaveText([
+    'Started here.译 Started here.', 'Just above.译 Just above.', 'Half a screen ahead.译 Half a screen ahead.',
+    'One and a half ahead.译 One and a half ahead.', 'Further down.译 Further down.',
+  ]);
   await popup.getByRole('button', { name: 'Restore original' }).click();
   await expect.poll(() => article.locator('body').innerHTML()).toBe(original);
 });

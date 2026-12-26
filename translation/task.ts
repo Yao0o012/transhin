@@ -4,7 +4,7 @@ import { readingGroup } from './context';
 import { restoreCode } from './code';
 import { isCurrent, prepareLayout, render, type ReadingUnit } from './document';
 import { positionOf, samePosition, watchReading } from './stability';
-import { nextReadingIndex } from './viewport';
+import { readingOrder } from './viewport';
 import { PageOutputs } from './outputs';
 import { showFailure } from './failure';
 import type { InterfaceLanguage, PageSelection, Paragraph, TaskProgress } from './protocol';
@@ -127,12 +127,13 @@ export class ReadingTask {
           range.setEndAfter(end);
           return range.getBoundingClientRect();
         });
-        const index = nextReadingIndex(positions, {
+        const order = readingOrder(positions, {
           height: innerHeight, width: innerWidth, direction: this.direction,
         }, (a, b) => !!(this.queue[a]!.end.compareDocumentPosition(this.queue[b]!.end)
           & Node.DOCUMENT_POSITION_FOLLOWING));
         // Keep every position in the queue until the shared request settles.
         // Its original sender can disappear while another position joins it.
+        const index = order[0]!;
         const unit = this.queue[index]!;
         if (!isCurrent(unit)) {
           this.queue.splice(index, 1);
@@ -140,7 +141,7 @@ export class ReadingTask {
           this.publish();
           continue;
         }
-        const group = readingGroup(this.queue, positions, index, item => {
+        const group = readingGroup(this.queue, order, item => {
           const { work } = this.active.get(item)!;
           return !work.retries && !work.manual;
         });
