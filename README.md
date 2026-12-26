@@ -63,7 +63,7 @@
 
 **上下文和版式**　同一优先范围内连续、稳定的自然段可一起发送，每个上下文组最多 3 段。多个组可合成一次请求，默认最多 10 段、合计 2,000 个 Unicode 码点。可在「用量与性能」调低上限或恢复默认，下一批生效。模型被要求只参考同组语境，服务可以读取同批全部内容。超长单段完整单发。标题、不同评论、列表项、单元格或未稳定的中间段会隔开上下文。进度按段落位置和版本计，单段重试只发失败段。遇到超时、临时网络故障或限流，每段最多自动重试两次。
 
-**并发上限**　同一模型配置在所有窗口共用翻译名额，默认云端 3 路、本机回环服务 1 路。整页、划词、重试和试译都计入。划词浮窗和试译按钮会显示等待状态。获取模型列表不占名额。同一账户保存为多份配置时，并发请求可能叠加。
+**并发上限**　同一模型配置在所有窗口共用翻译名额，默认云端 3 路、本机回环服务 1 路。整页、划词、重试和试译都计入。一篇文章也能同时翻译多批。先返回的批次核对后立即显示，重开面板可查看各段进度。划词浮窗和试译按钮会显示等待状态。获取模型列表不占名额。同一账户保存为多份配置时，并发请求可能叠加。
 
 **核对用量**　在面板查看本页和今日整页翻译用量，在「用量与性能」查看今日汇总。服务只报告总数时列为「未拆分」。缺少可靠数字时，输入和输出分别标出已计入的本机估算量。未收到输出文本和用量时按发送前的预估计入，可能偏高。实际费用以服务账单为准。同一篇中恢复原文或更换模型，已用 Token 继续累计。换文章或刷新页面后，本页重新计数。
 
@@ -139,7 +139,7 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 
 **Context and formatting**　Adjacent stable paragraphs in the same priority range form context groups of up to three. One request may carry several groups, up to 10 paragraphs and 2,000 Unicode code points in total by default. Lower or reset these limits under **Usage and performance** for the next batch. The model is asked to use only the context within each group. The service can read the entire batch. A longer paragraph travels alone in full. Headings, separate comments, list items, cells and unsettled paragraphs separate groups. Progress counts individual positions and versions. **Retry** sends only the failed paragraph. Timeouts, transient network errors and rate limits allow up to two automatic retries per paragraph.
 
-**Concurrent translations**　Each model profile allows three cloud requests or one local loopback request at a time by default. All windows share the limit for pages, selections, retries and sample translations. The selection dialog and sample button show when a request is waiting. Loading a model list uses no translation slot. Separate profiles for one account can increase the combined number of requests.
+**Concurrent translations**　Each model profile allows three cloud requests or one local loopback request at a time by default. All windows share the limit for pages, selections, retries and sample translations. A single page can use several slots. Each batch appears as soon as its results are verified. Reopen the popup to check paragraph progress. The selection dialog and sample button show when a request is waiting. Loading a model list uses no translation slot. Separate profiles for one account can increase the combined number of requests.
 
 **Check usage**　The panel shows token counts for page translation on this page and today. Open **Usage and performance** for today's summary. A total without a breakdown appears as **Unsplit**. Input and output counts show how many tokens were estimated locally when reliable figures were missing. If neither the output text nor its count arrives, the estimate made before sending may be high. Check your provider's bill for actual charges. Restoring the original or switching models keeps the count for this article. Opening another article or refreshing the page starts a new page count.
 

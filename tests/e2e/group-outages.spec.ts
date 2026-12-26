@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
 import { customModel, openSettings } from './models';
-import { completion, openArticle, translated, translationRequest } from './reading';
+import { serial, completion, openArticle, translated, translationRequest } from './reading';
 import { readingRequest, selectionArticle, selectionButton } from './selection';
 
 // Freeze the renderer only. Extension messaging and the local HTTP server stay live.
@@ -87,13 +87,13 @@ test('C25 · hiding a position on the last failed attempt cannot buy another att
 });
 
 test('C25 · account stops count live recipients, survive a style change and require a new action after repair', async ({ extension }) => {
-  const article = await openArticle(extension, `<style></style><h1>Opening.</h1>
+  const article = await serial.openArticle(extension, `<style></style><h1>Opening.</h1>
     <article id="sender">${source}</article><article id="copy">${source}</article><p>Later.</p>`);
   const sent: string[][] = [];
   const held = Promise.withResolvers<void>();
   const privateError = 'Private service message';
   let repaired = false;
-  extension.mockModel(customModel.baseUrl, async request => {
+  extension.mockModel(serial.model.baseUrl, async request => {
     const { messages } = await request.clone().json();
     if (messages[1].content === 'Good morning.') {
       sent.push(['sample']);
@@ -169,10 +169,10 @@ test('C24/C25 · a replacement before its neighbour is removed also preserves th
 });
 
 async function splitRetry(extension: Extension, cloneFirst: boolean) {
-  const article = await openArticle(extension, source + source);
+  const article = await serial.openArticle(extension, source + source);
   const sent: string[][] = [];
   const times: number[] = [];
-  extension.mockModel(customModel.baseUrl, async request => {
+  extension.mockModel(serial.model.baseUrl, async request => {
     const { paragraphs } = await translationRequest(request);
     sent.push(paragraphs.map(item => item.text));
     times.push(Date.now());

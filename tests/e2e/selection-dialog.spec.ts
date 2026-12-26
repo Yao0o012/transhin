@@ -1,9 +1,9 @@
 // B06/B07/B12: real selection, dialog, clipboard and toolbar against a local model.
 // Observe what readers see and what the service receives, not internal reader state.
 import { expect, test } from './extension';
-import { completion, translated, singleParagraph } from './reading';
+import { serial, completion, translated, singleParagraph } from './reading';
 import { customModel, openSettings, saveModel } from './models';
-import { readingRequest, selectionRequest, selectionArticle, selectionButton, selectionResult } from './selection';
+import { allowModel, readingRequest, selectionRequest, selectionArticle, selectionButton, selectionResult } from './selection';
 
 test('B07 · only the open dialog consumes Escape and an outside click closes it without stealing the click', async ({ extension }) => {
   const article = await selectionArticle(extension, `
@@ -96,20 +96,32 @@ test('B06 · denied clipboard access keeps the result available for manual selec
 
 test('B12 · retry only the malformed selection while the page is running, then look up again paused and cancelled', async ({ extension }) => {
   const phrases = ['First phrase.', 'Second phrase.', 'Third phrase.'];
-  const article = await selectionArticle(extension, phrases.map(phrase => '<p>' + phrase + '</p>').join('<hr>'));
+  // Keep the page on a single slot and give lookups their own model so
+  // they can run while the only page connection is intentionally held.
+  const article = await selectionArticle(extension, phrases.map(phrase => '<p>' + phrase + '</p>').join('<hr>'), serial.model);
+  const settings = await openSettings(extension, article);
+  const lookup = { ...customModel, name: 'Lookup' };
+  await settings.getByRole('button', { name: 'Add model' }).click();
+  await saveModel(settings, lookup);
+  await allowModel(extension, settings, lookup);
+  await settings.getByRole('link', { name: 'Advanced' }).click();
+  await settings.getByRole('combobox', { name: 'Selection model' }).selectOption({ label: lookup.name });
+  await settings.close();
   const sent: string[] = [];
   const pages: string[] = [];
   let pageRequest: Request | undefined;
   const release = Promise.withResolvers<void>();
   const markup = '<script>document.body.remove()</script>译文。';
-  extension.mockModel(customModel.baseUrl, async request => {
+  extension.mockModel(serial.model.baseUrl, async request => {
     const input = await readingRequest(request);
-    if ('paragraphs' in input) {
-      pages.push(singleParagraph(input.paragraphs).text);
-      pageRequest = request;
-      await release.promise;
-      return translated([]);
-    }
+    if (!('paragraphs' in input)) throw new Error('Unexpected lookup at the page model');
+    pages.push(singleParagraph(input.paragraphs).text);
+    pageRequest = request;
+    await release.promise;
+    return translated([]);
+  });
+  extension.mockModel(lookup.baseUrl, async request => {
+    const input = await selectionRequest(request);
     sent.push(input.text);
     if (sent.length === 1) {
       const echo = JSON.stringify({ id: input.id, mode: input.mode, text: customModel.apiKey });

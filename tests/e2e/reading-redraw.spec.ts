@@ -1,6 +1,6 @@
 import { expect, test } from './extension';
 import { customModel } from './models';
-import { mockTranslations, openArticle, translated, translationRequest, singleParagraph } from './reading';
+import { serial, mockTranslations, openArticle, translated, translationRequest, singleParagraph } from './reading';
 
 test('B18 · identical queued and later comments share a result but keep independent positions and commands', async ({ extension }) => {
   const article = await openArticle(extension, `
@@ -73,10 +73,10 @@ test('B17/B18 · an in-flight response still belongs to its original request whe
 test('B18/B20 · rebuilding an issue header and queued comment during a request preserves each position across scrolling', async ({ extension }) => {
   const header = '<header id="issue"><h1>Fix toolbar focus</h1></header>';
   const comment = '<article id="comment"><p>Review the changes.</p></article>';
-  const article = await openArticle(extension, header + '<main style="margin-top:300vh">' + comment + '</main>');
+  const article = await serial.openArticle(extension, header + '<main style="margin-top:300vh">' + comment + '</main>');
   const held = Promise.withResolvers<void>();
   const sent: string[] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     await held.promise;

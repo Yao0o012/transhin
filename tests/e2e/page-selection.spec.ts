@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
 import { customModel, notes, openSettings, saveModel } from './models';
-import { mockTranslations, openArticle, translated, singleParagraph } from './reading';
+import { serial, mockTranslations, openArticle, translated, singleParagraph } from './reading';
 
 async function addModel(extension: Extension, page: Page) {
   const settings = await openSettings(extension, page);
@@ -156,10 +156,10 @@ test('A12 · a page can still be restored after its only model is deleted', asyn
 });
 
 test('A10 · a key change stops the old task before another account can be charged', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>First.</p><hr><p>Second.</p>');
+  const article = await serial.openArticle(extension, '<p>First.</p><hr><p>Second.</p>');
   const keys: (string | null)[] = [];
   const gate = Promise.withResolvers<void>();
-  mockTranslations(extension, async ({ paragraphs }, request) => {
+  serial.mockTranslations(extension, async ({ paragraphs }, request) => {
     keys.push(request.headers.get('authorization'));
     if (keys.length === 1) await gate.promise;
     return paragraphs.map(({ id, text }) => ({ id, text: 'Result ' + text }));
@@ -170,7 +170,7 @@ test('A10 · a key change stops the old task before another account can be charg
   await expect.poll(() => keys.length).toBe(1);
   await popup.close();
   const settings = await openSettings(extension, article);
-  await saveModel(settings, { ...customModel, apiKey: 'synthetic-new-key' });
+  await saveModel(settings, { ...serial.model, apiKey: 'synthetic-new-key' });
   gate.resolve();
   await settings.close();
 

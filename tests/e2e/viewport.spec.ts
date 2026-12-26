@@ -1,5 +1,5 @@
 import { expect, test } from './extension';
-import { mockTranslations, openArticle, singleParagraph } from './reading';
+import { serial, mockTranslations, openArticle, singleParagraph } from './reading';
 
 test('B13/C18 · group within the current screen, two screens ahead, then the remaining text without scrolling', async ({ extension }) => {
   const article = await openArticle(extension, `
@@ -81,7 +81,7 @@ test('C17/C18 · offscreen grouping stops at the next ranked passage and at hidd
 });
 
 test('C18 · after an anchor jump, reverse scroll and resize, prefetch upwards in document order', async ({ extension }) => {
-  const article = await openArticle(extension, `
+  const article = await serial.openArticle(extension, `
     <style>
       body { height: 6000px; margin: 0; overflow-anchor: none }
       article { position: absolute; top: 1000px }
@@ -102,7 +102,7 @@ test('C18 · after an anchor jump, reverse scroll and resize, prefetch upwards i
   const requests: string[][] = [];
   const first = Promise.withResolvers<void>();
   const second = Promise.withResolvers<void>();
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     requests.push(paragraphs.map(p => p.text));
     if (requests.length === 1) await first.promise;
     if (requests.length === 2) await second.promise;
@@ -143,7 +143,7 @@ test('C18 · after an anchor jump, reverse scroll and resize, prefetch upwards i
 
 test('B14 · jump, scroll back and resize during a request, then prefetch upwards from the new screen', async ({ extension }) => {
   const lines = Array.from({ length: 40 }, (_, index) => 'Long passage line ' + index + '.');
-  const article = await openArticle(extension, `
+  const article = await serial.openArticle(extension, `
     <style>
       body { display: flow-root; margin: 0; height: 5000px }
       p { margin: 0; line-height: 20px }
@@ -158,7 +158,7 @@ test('B14 · jump, scroll back and resize during a request, then prefetch upward
   const first = Promise.withResolvers<void>();
   const second = Promise.withResolvers<void>();
   const sent: string[] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     if (sent.length === 1) await first.promise;
@@ -198,7 +198,7 @@ test('B14 · jump, scroll back and resize during a request, then prefetch upward
 });
 
 test('B14 · remeasure each passage when a translation moves later text below the screen', async ({ extension }) => {
-  const article = await openArticle(extension, `
+  const article = await serial.openArticle(extension, `
     <style>
       body { margin: 0; height: 3000px; line-height: 40px; overflow-anchor: none }
       p { margin: 0 }
@@ -213,7 +213,7 @@ test('B14 · remeasure each passage when a translation moves later text below th
   const moving = article.locator('p').nth(1);
   await expect(moving).toBeInViewport();
   const sent: string[] = [];
-  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+  serial.mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
     sent.push(text);
     return { id, text: '译 ' + text };
   }));

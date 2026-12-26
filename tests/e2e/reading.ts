@@ -4,12 +4,12 @@ import { customModel, openSettings, saveModel } from './models';
 export type Paragraph = { id: string; text: string; group?: number };
 export type TranslationRequest = { target: string; paragraphs: Paragraph[] };
 
-export async function openArticle(extension: Extension, html: string) {
+export async function openArticle(extension: Extension, html: string, model = customModel) {
   const page = extension.context.pages()[0]!;
   await page.route('https://reader.test/**', route => route.fulfill({ contentType: 'text/html', body: html }));
   await page.goto('https://reader.test/article?private-token');
   const settings = await openSettings(extension, page);
-  await saveModel(settings);
+  await saveModel(settings, model);
   await settings.close();
   return page;
 }
@@ -58,8 +58,19 @@ export function translated(paragraphs: Paragraph[]) {
   return completion(JSON.stringify({ translations: paragraphs }));
 }
 
-export function mockTranslations(extension: Extension, translate: (input: TranslationRequest, request: Request) => Paragraph[] | Promise<Paragraph[]>) {
-  extension.mockModel(customModel.baseUrl, async request => {
+type Translate = (input: TranslationRequest, request: Request) => Paragraph[] | Promise<Paragraph[]>;
+
+export function mockTranslations(extension: Extension, translate: Translate, model = customModel) {
+  extension.mockModel(model.baseUrl, async request => {
     return translated(await translate(await translationRequest(request), request));
   });
 }
+
+// Use the default single loopback slot when a scenario depends on the next
+// batch remaining unsent until the previous one has settled.
+const local = { ...customModel, baseUrl: 'https://localhost:11434/v1' };
+export const serial = {
+  model: local,
+  openArticle: (extension: Extension, html: string) => openArticle(extension, html, local),
+  mockTranslations: (extension: Extension, translate: Translate) => mockTranslations(extension, translate, local),
+};

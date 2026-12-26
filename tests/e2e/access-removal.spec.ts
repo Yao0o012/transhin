@@ -134,27 +134,28 @@ test('B10 · visiting the model host grants neither persistent reading nor permi
 });
 
 test('B10 · revoking the host in Chromium stops an in-flight page and leaves the selection entry local', async ({ extension }) => {
-  const article = await selectionArticle(extension, '<p>In flight.</p><hr><p>Queued.</p>');
+  const active = ['In flight.', 'Another request.', 'Third request.'];
+  const article = await selectionArticle(extension, [...active, 'Queued.'].map(text => `<p>${text}</p>`).join('<hr>'));
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
-  let stopped = false;
+  const pending: AbortSignal[] = [];
   mockTranslations(extension, async ({ paragraphs }, request) => {
     const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
-    request.signal.addEventListener('abort', () => { stopped = true; });
+    pending.push(request.signal);
     await release.promise;
     return [{ id, text: 'Old result.' }];
   });
   await extension.shortcut('Y');
   try {
-    await expect.poll(() => sent).toEqual(['In flight.']);
+    await expect.poll(() => sent).toEqual(active);
     const details = await extension.context.newPage();
     await details.goto('chrome://extensions/?id=' + extension.id);
     // Chrome for Testing 151 reports a button, desktop Chrome 157 a switch.
     const name = /自动允许访问以下网站|Automatically allow/;
     const access = details.getByRole('button', { name }).or(details.getByRole('switch', { name }));
     await access.click();
-    await expect.poll(() => stopped).toBe(true);
+    await expect.poll(() => pending.map(signal => signal.aborted)).toEqual([true, true, true]);
   } finally {
     release.resolve();
   }
@@ -165,7 +166,7 @@ test('B10 · revoking the host in Chromium stops an in-flight page and leaves th
   const panel = await extension.openPopup(article);
   await expect(panel.getByRole('alert')).toContainText('model.test');
   await expect(article.getByText('Old result.')).toHaveCount(0);
-  expect(sent).toEqual(['In flight.']);
+  expect(sent).toEqual(active);
 });
 
 test('B10 · crossing origins loses temporary page access and requires a fresh invocation', async ({ extension }) => {

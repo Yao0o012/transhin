@@ -10,11 +10,11 @@ export async function allowModel(extension: Extension, settings: Page, model = c
   await expect(settings.getByText(/Models loaded/)).toBeVisible();
 }
 
-export async function selectionArticle(extension: Extension, html: string) {
+export async function selectionArticle(extension: Extension, html: string, model = customModel) {
   const article = extension.context.pages()[0]!;
   const settings = await openSettings(extension);
-  await saveModel(settings);
-  await allowModel(extension, settings);
+  await saveModel(settings, model);
+  await allowModel(extension, settings, model);
   await settings.close();
   await article.route('https://reader.test/**', route => route.fulfill({ contentType: 'text/html', body: html }));
   await article.goto('https://reader.test/article?private-token');

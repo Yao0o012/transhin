@@ -1,4 +1,5 @@
 import { closeTab, leaveArticle, readUsage } from '../usage/service';
+import { defaultConcurrency } from '../models/concurrency';
 import { loadBatchLimits } from '../translation/batch';
 import { currentRules, notifyRuleChange } from '../translation/rules';
 import { handlePrompts } from '../prompts/service';
@@ -81,7 +82,7 @@ export default defineBackground(() => {
       return true;
     }
     if (message?.type === 'batch.limits' && isReader(sender)) {
-      loadBatchLimits().then(reply, () => reply(null));
+      loadBatchLimits().then(limits => reply({ ...limits, concurrency: defaultConcurrency }), () => reply(null));
       return true;
     }
     if (message?.type === 'rules.check' && isReader(sender)) {

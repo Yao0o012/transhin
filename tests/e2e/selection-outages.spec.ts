@@ -189,7 +189,7 @@ test('B24 · an account stop interrupts a waiting selection without blocking an 
 });
 
 test('B24 · closing a repeatedly throttled selection preserves the longer deadline for the page', async ({ extension }) => {
-  const article = await selectionArticle(extension, '<p>First text.</p><hr><p>Second text.</p>');
+  const article = await selectionArticle(extension, '<p>First text.</p>');
   const release = Promise.withResolvers<void>();
   const page: number[] = [];
   const lookup: number[] = [];
@@ -206,6 +206,11 @@ test('B24 · closing a repeatedly throttled selection preserves the longer deadl
   const popup = await extension.openPopup(article);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await expect.poll(() => page.length).toBe(1);
+  // Keep the first request live while putting the next paragraph on hold.
+  // A cloud profile still has room for the lookup on this same account.
+  await popup.getByRole('button', { name: 'Pause' }).click();
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<hr><p>Second text.</p>'));
+  await expect(popup.getByText('2 pending')).toBeVisible();
   await popup.close();
   await article.getByText('Second text.').selectText();
   await selectionButton(article).click();
@@ -213,10 +218,15 @@ test('B24 · closing a repeatedly throttled selection preserves the longer deadl
   const dialog = article.getByRole('dialog');
   await expect(dialog).toContainText('Waiting to retry');
   await dialog.getByRole('button', { name: 'Close' }).click();
+  const resumed = await extension.openPopup(article);
+  await resumed.getByRole('button', { name: 'Resume' }).click();
+  await expect(resumed.getByText('Waiting to retry')).toBeVisible();
+  expect(page).toHaveLength(1);
   release.resolve();
   await expect(article.getByText('第2段。')).toBeVisible();
   expect(page[1]! - lookup[1]!).toBeGreaterThanOrEqual(2000);
   expect(lookup).toHaveLength(2);
+  expect(page).toHaveLength(2);
   await expect(dialog).toHaveCount(0);
 });
 

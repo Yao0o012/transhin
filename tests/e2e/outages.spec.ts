@@ -1,4 +1,4 @@
-import { completion, openArticle, translated, translationRequest, type Paragraph, singleParagraph } from './reading';
+import { serial, completion, openArticle, translated, translationRequest, type Paragraph, singleParagraph } from './reading';
 import { expect, test, type Extension } from './extension';
 import { customModel, openSettings, saveModel } from './models';
 
@@ -26,8 +26,8 @@ function reply(id: string, text: string) {
 }
 
 async function start(extension: Extension, html: string, respond: (paragraph: Paragraph) => Response) {
-  const article = await openArticle(extension, html);
-  extension.mockModel(customModel.baseUrl, async request => {
+  const article = await serial.openArticle(extension, html);
+  extension.mockModel(serial.model.baseUrl, async request => {
     const { paragraphs } = await translationRequest(request);
     return respond(singleParagraph(paragraphs));
   });
@@ -96,14 +96,14 @@ for (const [status, code, advice] of [
     const { article, popup } = await start(extension, '<p>First.</p><hr><p>Denied.</p><hr><p>Skipped.</p>', ({ id, text }) => {
       sent.push(text);
       if (text === 'First.') return reply(id, '已翻译。');
-      return Response.json({ error: { code, message: 'Bearer ' + customModel.apiKey } }, { status });
+      return Response.json({ error: { code, message: 'Bearer ' + serial.model.apiKey } }, { status });
     });
     await expect(popup.getByRole('alert')).toContainText(advice);
-    await expect(popup.getByRole('alert')).toContainText(customModel.modelId);
+    await expect(popup.getByRole('alert')).toContainText(serial.model.modelId);
     await expect(popup.getByText('1 failed')).toBeVisible();
     await expect(article.getByText('已翻译。')).toBeVisible();
     await expect(article.getByRole('button', { name: 'Retry' })).toHaveCount(0);
-    for (const page of [popup, article]) await expect(page.locator('body')).not.toContainText(customModel.apiKey);
+    for (const page of [popup, article]) await expect(page.locator('body')).not.toContainText(serial.model.apiKey);
     await popup.close();
 
     const other = await extension.context.newPage();
@@ -113,12 +113,12 @@ for (const [status, code, advice] of [
     await blocked.getByRole('button', { name: 'Translate this page' }).click();
     await expect(blocked.getByRole('alert')).toContainText(advice);
     expect(sent).toEqual(['First.', 'Denied.']);
-    expect(logs.join('')).not.toContain(customModel.apiKey);
+    expect(logs.join('')).not.toContain(serial.model.apiKey);
     await blocked.close();
 
     const settings = await openSettings(extension, other);
-    if (status === 401) await saveModel(settings, { ...customModel, apiKey: 'synthetic-replacement' });
-    extension.mockModel(customModel.baseUrl, async request => {
+    if (status === 401) await saveModel(settings, { ...serial.model, apiKey: 'synthetic-replacement' });
+    extension.mockModel(serial.model.baseUrl, async request => {
       const body = await request.json();
       const input = body.messages[1].content;
       if (input === 'Good morning.') return completion('早上好。');
