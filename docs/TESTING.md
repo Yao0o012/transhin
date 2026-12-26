@@ -1,6 +1,6 @@
 # 测试与验收指南
 
-[首版规格](specs/v0.1.0.md)定义 A01–A13 应观察到的行为。[验收记录](acceptance-v0.1.0.md)记录当时实际执行的环境与结果。本页说明如何复测。首版测试数量只描述当时的运行。
+当前基线见 [v0.2.0 规格 B01–B25](specs/v0.2.0.md)和[本次验收记录](acceptance-v0.2.0.md)。回归[首版 A01–A13](specs/v0.1.0.md)时，保留 A06 空页零请求和 A09 旧响应不得错位的断言。另检查当前任务仍等待新正文，改写后稳定的可读版本另计并入队。历史结果见[首版记录](acceptance-v0.1.0.md)。
 
 ## 常用命令
 
@@ -26,6 +26,16 @@ TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright te
 
 其中 `Saved preferences` 用例先在旧构建通过设置页保存模型与偏好。第一次重启前，夹具保持隔离个人资料和扩展加载路径不变，在浏览器运行时重新加载当前构建，等新后台激活后再重启。只在浏览器关闭时替换文件，可能留下首版的后台监听。打开面板迁移后再次重启，核对两个文档的临时选择和本机模拟服务收到的请求。另一个用例从整页快捷键触发迁移，遇到服务授权失效时单独授权并再次触发。不要把日常使用的 Chrome 个人资料作为测试目录。
 
+整版验收保留同一环境变量，移除测试文件参数以运行全套。在干净工作区也可用 Git 归档还原旧版，无需依赖任何本地旧产物。
+
+```sh
+legacy=$(mktemp -d)
+git archive b76a6ba | tar -x -C "$legacy"
+(cd "$legacy" && pnpm install --frozen-lockfile && pnpm build)
+pnpm build
+TRANSHIN_UPGRADE_FROM="$legacy/.output/chrome-mv3" pnpm exec playwright test
+```
+
 ## 按行为定位用例
 
 | 场景 | 重点检查 | 主要浏览器测试 |
@@ -41,6 +51,7 @@ TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright te
 | B12、B24 | 划词超时与重试、两个标签页和试译共享限流、账户停止、试译恢复与独立配置。检查实际请求时间、浮窗、面板计数及已完成译文 | [selection-outages](../tests/e2e/selection-outages.spec.ts)、[可控时钟](../tests/e2e/selection-clock.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | B01、B04、B05、B07、B10、B12、B25 | 面板启用划词，完整范围校验、行内命令保护、授权提示、危险输出和在途失效 | [selection-button](../tests/e2e/selection-button.spec.ts) |
 | B02、B05、B07、B08、B10、B11 | 新文档通过原生快捷键划词，在途重复触发、选区不安全、升级迁移、改键和解绑 | [selection-command](../tests/e2e/selection-command.spec.ts) |
+| B03–B05、B07、B12、B25 | 重复单词的句内位置、无安全语境的回退、句子变化时旧释义失效 | [selection-word](../tests/e2e/selection-word.spec.ts)、[词句边界](../selection/word.test.ts) |
 | B06、B07、B09、B12 | 窗口边缘的长译文、外观和语言、键盘操作、剪贴板授权与拒绝、切换选区、重试前改选，以及整页运行、暂停和取消时的划词 | [selection-dialog](../tests/e2e/selection-dialog.spec.ts) |
 | B08–B11、B22 | 整页命令、改选后恢复、受限页与模型授权。通过 [Chromium 窗口](../tests/e2e/browserUI.ts)派发按键，在 Chrome 扩展快捷键管理页改键和解绑 | [page-command](../tests/e2e/page-command.spec.ts) |
 | B08、B09、B12 | 划词与整页模型的共用和切换、接收方提示、重启后的自定义语言、删除与改名、已有任务隔离 | [selection-model](../tests/e2e/selection-model.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts) |
@@ -52,9 +63,20 @@ TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright te
 
 Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../models/failure.test.ts)、[阅读单元](../translation/document.test.ts)、[语言筛选](../translation/language.test.ts)和[按标识对齐](../translation/response.test.ts)。先给可复现的输入和独立期望，再通过公开行为验证。保留真实浏览器对布局、权限和实际请求的检查。
 
-## 右键菜单补测
+## 桌面 Chrome 补测
+
+记录操作系统、浏览器版本、扩展版本和测试方式。用新建的隔离个人资料和本机模拟模型，避免更改日常浏览配置。对照[上次实测](acceptance-v0.2.0.md)核实下列步骤，分别记录原生事件能否到达扩展和模型实际收到什么。不要直接调用后台处理函数来替代原生入口。
+
+### 右键菜单
 
 在独立桌面 Chrome 个人资料中加载生产构建，保存虚构配置并授权本机模拟服务。打开全新的合成网页，不打开面板。选中短语，右键点击「翻译选中文本」，核对服务只收到一次该短语，浮窗出现在当前文档。下一次选区旁应有一个按钮。再对可编辑区域、跨隐藏节点的选区和菜单打开后已改变的选区复测，均应零请求。在设置中切换界面语言，核对英文菜单为 “Translate selected text”。若系统原生菜单不在 Chromium 的 UI 调试树中，单列手动结果或未测原因。
+
+### 快捷键、复制与权限
+
+1. 在 macOS 用 ⌘⇧U 和 ⌘⇧Y，在 Windows 用 Ctrl+Shift+U 和 Ctrl+Shift+Y。使用两个未开过面板的文档，分别验证第一次主动划词与整页翻译。再次按整页键应恢复，零新增请求。Esc 仅关闭打开的划词浮窗。
+2. 在 `chrome://extensions/shortcuts` 把划词改为整页键，核对实际冲突处理和「偏好设置」显示。解绑后检查旧键、选区按钮和面板。用合成文字核对「复制」内容，拒绝剪贴板权限后应能手动选择。
+3. 在受限页调用检查提示。网页临时访问通过跨站导航测试，新文档不应出现旧按钮和译文。另在浏览器允许时单测当前站点拒绝或撤销。模型权限在扩展详情中关闭，观察等待及在途工作停止。单独授权后仍应零正文请求，主动重试才发送。
+4. 用同一路径、同一扩展 ID 从首版升级，验证自定义语言。升级后先试快捷键，若提示需要迁移或授权，观察完成前后均未发送正文，再主动触发。核对新请求的目标、模型和接收地址。
 
 ## 测试能证明什么
 

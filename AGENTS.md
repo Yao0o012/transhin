@@ -17,10 +17,10 @@ gh issue list --state open
 gh issue view 1 --json number,title,body,labels,comments,state,blockedBy,subIssues
 ```
 
-## 首版基线与下一阶段
+## 版本基线与下一阶段
 
 - v0.1.0 的 [#1 规格](docs/specs/v0.1.0.md)及 [14 个子任务](docs/specs/v0.1.0-tickets.md)已完成，验收基线为 `b76a6ba`。首版为本地加载版。阅读[审查修复](docs/reviews/v0.1.0.md)与[验收结果](docs/acceptance-v0.1.0.md)时注意区分早期候选版和修复版。真实模型联调未执行。
-- 若继续 v0.2.0，先读[阶段衔接](docs/ROADMAP.md)并查询是否有更新规格。划词、快捷键、动态正文、可视区域调度均为首版之后的规划。不要直接把路线图当作已批准的实施任务。
+- v0.2.0 本地加载版覆盖划词、快捷键、动态正文和可视区域调度。接手时对照 [#16 规格](docs/specs/v0.2.0.md)、[17 个子任务](docs/specs/v0.2.0-tickets.md)、[实测环境与缺口](docs/acceptance-v0.2.0.md)和[阶段衔接](docs/ROADMAP.md)。合入、发布及任务关闭状态分别核对。后续路线图不等同于已批准的实施任务。
 - 不依赖已有聊天、未跟踪的 `.output/` 或某台电脑的 Skill 目录。开发环境和命令见[开发指南](docs/DEVELOPMENT.md)，按行为选测试见[测试指南](docs/TESTING.md)。
 
 ## 开发与交付

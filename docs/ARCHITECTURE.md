@@ -1,17 +1,18 @@
 # 系统架构
 
-本文描述 v0.1.0 合入 `main` 时的实现（`b76a6ba`）。先读[术语表](../GLOSSARY.md)，逐段处理细节见[翻译引擎](architecture/translation-engine.md)。未来的划词浮窗、动态监听、缓存和并发调度见[路线图](../ROADMAP.md)。
+本文描述 v0.2.0 本地加载版。先读[术语表](../GLOSSARY.md)，划词、动态正文与调度细节见[翻译引擎](architecture/translation-engine.md)。本版实测范围见[验收记录](acceptance-v0.2.0.md)，后续规划见[路线图](../ROADMAP.md)。
 
 ## 一次翻译经过哪些地方
 
 ```mermaid
 flowchart LR
     O["独立设置页"] -->|"配置、模型列表、试译"| B["扩展后台"]
+    C["Chrome 快捷键与右键菜单"] -->|"命令与来源标签页"| B
     P["工具栏面板"] -->|"读取脱敏模型目录"| B
-    P -->|"向当前文档发命令"| R["内容脚本与阅读任务"]
+    P -->|"向当前文档发命令"| R["内容脚本、整页任务与划词浮窗"]
     R -->|"进度"| P
     R <-->|"提取正文，插入或移除译文"| D["主文档"]
-    R <-->|"模型引用、目标语言、段落与结果"| B
+    R <-->|"模型引用、目标语言、段落或选区与结果"| B
     B <-->|"凭据和默认项"| L["扩展本地存储"]
     B <-->|"按配置版本共享限制"| S["扩展会话存储"]
     B <-->|"直接发起模型请求"| M["用户指定的模型服务"]
@@ -21,7 +22,7 @@ flowchart LR
 
 | 入口 | 主要模块 | 接手时应知道的约束 |
 | --- | --- | --- |
-| [工具栏面板](../entrypoints/popup/main.tsx) | [页面选择](../ui/ReadingPanel.tsx)、[任务控制](../ui/TaskControls.tsx) | React 根据当前标签页建立文档连接。打开面板可以安装监听器，只有显式启动才提取正文。面板关闭不销毁任务。 |
+| [工具栏面板](../entrypoints/popup/main.tsx) | [页面选择](../ui/ReadingPanel.tsx)、[任务控制](../ui/TaskControls.tsx) | React 根据当前标签页建立文档连接。打开面板可以安装监听器，只有显式启动整页任务才扫描全文。面板关闭不销毁任务。 |
 | [独立设置页](../entrypoints/options/main.tsx) | [模型编辑器](../ui/Models.tsx)、[偏好](../ui/preferences.tsx) | 持久配置、获取列表与固定短句试译彼此独立。切换语言或外观不改变网页。 |
 | [内容脚本](../entrypoints/reader.ts) | [任务](../translation/task.ts)、[阅读单元](../translation/document.ts) | 当前文档持有页面选择、任务、队列和插入节点。重复注入用同一隔离环境中的标记避免重复注册。 |
 | [整页快捷键](../translation/commands.ts) | [文档连接](../translation/reader.ts)、[页面选择](../ui/ReadingPanel.tsx) | 自 v0.2.0 起，Chrome 命令使用触发时的活动标签页。已有任务直接恢复。新任务需有可确认的偏好、有效模型及服务访问权，缺失时通过面板引导修复，不重放。 |
@@ -38,13 +39,15 @@ flowchart LR
 | --- | --- | --- |
 | `model.*` | 面板或设置页 → 后台，单次消息 | 两者可 `model.read`。仅设置页可 `save`、`delete`、`default`、`list`、`test`。后台检查扩展 ID、页面地址和主框架。 |
 | `status`、`choose`、`start`、`retranslate`、`restore` | 面板或后台 → 当前文档 | 核对活动标签页的顶层文档，按 `tabId + documentId` 注入 `reader.js` 并发送后续命令。自 v0.2.0 起，`status` 还返回文档内的文章编号 `articleId`。后续命令携带此编号，避免服务授权期间换文章后误发。 |
+| `translate-selection` | 后台 → 顶层文档 | 按当前文章编号交给[划词入口](../selection/reader.ts)复核实时选区。网页小按钮从本地进入同一路径。菜单文本不作为模型输入。 |
+| `selection.settings` | 内容脚本 → 后台 | 返回本次划词的无密钥模型引用、目标语言、界面语言和外观。尚未迁移时提示打开扩展页。 |
 | `progress:<articleId>` | 面板 ↔ 当前文章，面板存活期间的连接 | 重开面板时立即发布现有任务进度。反向传递 `pause`、`resume`、`cancel`。换文章时断开旧连接，仍打开的面板重新读取状态。 |
 | `translation` | 内容脚本 ↔ 后台，每次请求新建一个连接 | 要求同扩展、HTTP(S) 顶层文档和有效标签页。后台按配置版本、权限、限流和激活状态决定能否派发。断开连接触发中止。 |
 | `account.stop` | 后台 → 已有内容脚本 | 只携带配置标识、修订号、错误类别和是否来自本页整页翻译。相同版本停止后续请求，原请求所在页按直接响应统计失败段落。不会为此注入新文档。 |
 | `access.removed` | 后台 → 已连接的主文档 | 收到 Chrome 撤权事件时按主机停止对应的划词和整页请求，包括稳定等待与退避。后续授权不会重启旧操作。 |
 | `activate` | 后台 → 被激活的标签页主框架 | 和文档可见性变化一起唤醒队列，仍尊重手动暂停和取消。 |
 
-面板里的 `PageChoice` 仅保存读者临时指定的字段。启动时从页面选择和全局默认值算出 `Selection`，固定模型引用与目标语言。阅读任务保存在文档中，即使处理结束也可恢复原文。详情见 [ADR 0003](adr/0003-document-task.md)。
+面板里的 `PageChoice` 仅保存读者临时指定的字段。启动时从页面选择和全局默认值算出 `Selection`，固定模型引用与目标语言。整页与划词独立持有各自发起时的参数，划词不进入整页队列。整页处理完当前正文后仍等待新内容。可在等待、暂停或取消后恢复原文。详情见 [ADR 0003](adr/0003-document-task.md)。
 
 ## 状态存在哪里
 
@@ -54,7 +57,7 @@ flowchart LR
 | `chrome.storage.local` 的 `interfaceLanguage`、`theme`、`target`（v0.2.0） | 偏好跨重启保留。首版在扩展页面 `localStorage` 保存这三项 | [面板或设置页](../ui/preferences.tsx)首次读取时通过 `preferences` Web Lock 串行迁移，后续只写改动的字段。页面监听存储和浏览器语言变化。后台通过 [loadPreferences](../preferences.ts) 读取同一份偏好，未确认旧值时应提示先打开扩展页。 |
 | `chrome.storage.local` 的 `selectionProfileId`（v0.2.0） | 「高级设置 → 划词模型」指定的配置标识。空字符串或升级前尚无此项时与整页共用 | [面板与设置](../ui/SelectionSummary.tsx)和[后台](../selection/settings.ts)共用[选择规则](../preferences.ts)。先确定配置标识，再查找账户。显式引用已删除的配置时保留失效状态，等用户重选。 |
 | `chrome.storage.session` | [调用限制](../models/availability.ts)按 `restriction:<id>:<revision>` 保存，跨同一会话内的标签页共享 | 硬停止和限流截止时间可同时存在。对应锁保护限制合并。 |
-| 当前文档内存及网页 | 页面临时配置、任务、原文引用、占位内容、失败提示与译文 | 恢复时清除任务生成物。当前文档的临时选择仍可用。新文档重新初始化，首版没有译文历史或 IndexedDB 缓存。 |
+| 当前文档内存及网页 | 页面临时配置、整页任务、选区、所在句、占位内容、失败提示与译文 | 取消释放整页去重数据，保留已显示译文。恢复还会关闭划词并清除生成物，保留文档的临时选择。新文档重新初始化，无跨任务译文缓存或翻译历史。 |
 
 首个模型配置成为默认。删除默认项后不自动选另一付费服务。仅改名称保留修订号，供应商、模型 ID、规范化地址或密钥变化时增加修订号。旧任务后续请求遇到引用不匹配会停止，读者可以确认重译。旧响应只能更新旧版本的限制。见[修复对照](reviews/v0.1.0.md#修复对照)。
 
@@ -64,7 +67,7 @@ flowchart LR
 
 - **模型列表**通常以 GET 请求基础地址下的 `/models`，从 `data[].id` 读出模型 ID。命中 `usesModelStudio` 指定的通义千问主机和路径时，按同源 `/api/v1/models` 分页读取 `output.models[].model`。列表读取失败仍可手填。
 - **试译**使用已保存且修订号匹配的配置，固定把 “Good morning.” 译成简体中文。试译无需网页正文。模型列表不可读仍可能试译成功。
-- **网页翻译**与试译共用非流式 POST `/chat/completions`。后台设置模型 ID 和消息，读取第一条结果。整页翻译另要求段落 ID 与结构化内容。详见[请求与返回校验](architecture/translation-engine.md#请求与返回校验)。
+- **网页翻译**与试译共用非流式 POST `/chat/completions`。后台设置模型 ID 和消息，读取第一条结果。整页按段落 ID 对齐，划词按操作 ID 与模式校验。详见[请求与返回校验](architecture/translation-engine.md#请求与返回校验)。
 - **数据流**只允许选定服务同源地址，远程 HTTPS，回环可用 HTTP。权限、日志、凭据和网页可见性见[数据处理说明](PRIVACY.md)。
 
 ## 修改入口
@@ -72,6 +75,9 @@ flowchart LR
 | 需求或故障 | 先查 | 回归方向 |
 | --- | --- | --- |
 | 增加模型、列表格式变化 | `models/providers.ts`、`models/transport.ts`、`ui/Models.tsx` | A02–A04，验证地址、鉴权、手填和权限拒绝 |
+| 选区、释义或复制异常 | `selection/range.ts`、`word.ts`、`format.ts`、`view.ts` | B01–B12，比对上下文范围、浮窗失效和真实剪贴板 |
+| 调序、等待或重绘不符 | `translation/viewport.ts`、`stability.ts`、`task.ts` | B13–B23，比对发送顺序、版本计数、去重和恢复 |
+| 权限撤销、密钥或限流 | `entrypoints/background.ts`、`translation/service.ts`、`models/availability.ts` | B10、B24、B25，核对跨入口、服务、配置版本和窗口的边界 |
 | 弹窗重开后进度丢失 | `entrypoints/reader.ts`、`ui/TaskControls.tsx`、`translation/protocol.ts` | A10、A12，确认连接对应同一文档 |
 | 漏译、错位、隐藏内容外发 | `translation/document.ts`、`language.ts`、`response.ts` | A05–A09，同时检查外发请求和可见结果 |
 | 换密钥后错误停用或误计费 | `models/service.ts`、`models/availability.ts`、`translation/service.ts` | A02、A10、A11，覆盖跨标签页和迟到响应 |

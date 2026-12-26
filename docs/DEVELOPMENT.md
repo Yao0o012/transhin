@@ -19,7 +19,7 @@ pnpm build
 [package.json](../package.json) 要求 Node.js 24.x 与 pnpm 11.25.0。生产构建在 `.output/chrome-mv3/`。在桌面 Chrome 打开 `chrome://extensions/`，启用开发者模式，加载该目录。修改后重新构建，在扩展管理页重新加载并刷新文章页。
 
 - 本地迭代可用 `pnpm dev`。生产验收使用 `pnpm build` 对应的产物。
-- 执行 `pnpm zip` 可生成当前版本的本地 ZIP。首版名称是 `.output/transhin-0.1.0-chrome.zip`。检查解压根目录含清单、图标和许可，浏览器加载解压后的目录。
+- 执行 `pnpm zip` 可生成当前版本的本地 ZIP。v0.2.0 的文件为 `.output/transhin-0.2.0-chrome.zip`。检查解压根目录含清单、图标和许可，浏览器加载解压后的目录。
 - 浏览器测试还需要 OpenSSL 命令行工具和 Playwright 对应的 Chromium。具体命令见[测试指南](TESTING.md)。常规测试无需真实密钥。
 - `.output/`、`.wxt/`、依赖和测试输出由工具生成，不随 Git 克隆。不要把凭据、个人浏览器资料、私密网页正文或未脱敏日志提交到仓库。
 
