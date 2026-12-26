@@ -1,7 +1,7 @@
 import { loadBatchLimits } from './batch';
 import { withTranslationSlot } from '../models/concurrency';
 import { openPageCache, openSelectionCache } from '../cache/service';
-import { reportPageUsage, withUsage } from '../usage/service';
+import { reportPageUsage, UsageUnavailable, withUsage } from '../usage/service';
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
@@ -195,7 +195,7 @@ async function translate(
     }
   }
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const value = await withTranslationSlot<string | TranslationReply | { settlement: Promise<void> }>(profile, async queued => {
+  const value = await withTranslationSlot<string | TranslationReply | { settlement: Promise<void> }>(profile, async (queued, slot) => {
     if (queued) {
       const current = await checkDispatch();
       if (!('tab' in current)) return current;
@@ -217,7 +217,7 @@ async function translate(
     return withUsage(address, sender.tab.incognito, messages, allocation => {
       sentDay = allocation.day;
       return chat(profile, messages, { signal, beforeSend: confirm, ...allocation });
-    }, lookup ? undefined : signal).catch(async error => {
+    }, lookup ? undefined : signal, slot).catch(async error => {
       if (error instanceof BlockedRequest && error.retryAt) return { waitUntil: error.retryAt };
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
@@ -305,6 +305,7 @@ export function handleTranslation(port: chrome.runtime.Port) {
     translate(input, sender, controller.signal, beforeSend, notify)
       .finally(stopWatching)
       .catch((error): Delivery => {
+        if (error instanceof UsageUnavailable) return { limit: { storage: true } };
         if (error instanceof ModelError) return { error: error.code, retryAt: error.retryAt };
         return { error: 'invalid' };
       })

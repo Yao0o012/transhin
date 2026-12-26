@@ -45,7 +45,7 @@ function sampleService(baseUrl: string, permitted = async () => true) {
   }));
   const probe = (signal?: AbortSignal) => handleModels({ type: 'model.test', profile }, sender, { signal });
   const list = () => handleModels({ type: 'model.list', connection: { ...profile, apiKey: '' } }, sender);
-  return { probe, list, calls, profile, usage: () => readUsage(sender) };
+  return { probe, list, calls, profile, sender, session, data, usage: () => readUsage(sender) };
 }
 
 test('D21 · sample translations to the same loopback profile wait their turn even with a key', async () => {
@@ -283,4 +283,143 @@ test('D38 · duplicate end notifications during settlement apply one correction 
   await expect(usage()).resolves.toMatchObject({
     today: { calls: 2, samples: 2, input: 7, output: 2, unsplit: 31, reserved: 0 },
   });
+});
+
+test('D38 · browser exit during a sample retains the reservation until its deadline and charges it only once', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2030, 0, 1, 12));
+  const { probe, calls, sender, session, data } = sampleService('http://localhost:11434/v1');
+  void probe();
+  await setImmediate();
+  expect(calls).toHaveLength(1);
+  for (const key of Object.keys(session)) delete session[key];
+  vi.resetModules();
+  const restarted = await import('../usage/service');
+  vi.advanceTimersByTime(24_999);
+  await expect(restarted.readUsage(sender)).resolves.toMatchObject({ today: { reserved: 92, calls: 1 } });
+  expect(JSON.stringify(data.usage)).not.toMatch(/synthetic|localhost|Good morning|Translate|sample-key/);
+  vi.advanceTimersByTime(1);
+  for (let i = 0; i < 2; i++) {
+    await expect(restarted.readUsage(sender)).resolves.toMatchObject({
+      today: { reserved: 0, calls: 1, samples: 1, input: 46, output: 46, estimatedInput: 46, estimatedOutput: 46 },
+    });
+  }
+  expect(calls).toHaveLength(1);
+});
+
+test('D38 · a restarted worker cannot reuse a single busy slot early or strand the next queued sample', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(new Date(2030, 0, 1, 12));
+  const { probe, calls, sender, profile } = sampleService('http://localhost:11434/v1');
+  void probe();
+  await setImmediate();
+  expect(calls).toHaveLength(1);
+  vi.resetModules();
+  const restarted = await import('./service');
+  const next = restarted.handleModels({ type: 'model.test', profile }, sender);
+  await setImmediate();
+  await vi.advanceTimersByTimeAsync(24_999);
+  expect(calls).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await setImmediate();
+  expect(calls).toHaveLength(2);
+  calls[1]!();
+  await expect(next).resolves.toEqual({ text: '早安' });
+});
+
+test('D39 · unreadable usage blocks a protected sample and requires a new action after recovery', async () => {
+  const { probe, calls, data } = sampleService('https://model.test/v1');
+  Object.defineProperty(data, 'usage', { get() { throw new Error('Storage unavailable'); }, configurable: true });
+  await expect(probe()).resolves.toEqual({ error: 'usageStorage' });
+  delete data.usage;
+  await setImmediate();
+  expect(calls).toHaveLength(0);
+  const next = probe();
+  await setImmediate();
+  expect(calls).toHaveLength(1);
+  calls[0]!();
+  await expect(next).resolves.toEqual({ text: '早安' });
+});
+
+test('D34/D38 · a batch waiting on another profile wakes at the interrupted reservation deadline without a panel', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(new Date(2030, 0, 1, 12));
+  const { probe, calls, data } = sampleService('https://model.test/v1');
+  data.dailyTokenLimit = 92;
+  void probe();
+  await setImmediate();
+  expect(calls).toHaveLength(1);
+  vi.resetModules();
+  const restarted = await import('../usage/service');
+  const signal = new AbortController().signal;
+  const dispatch = () => restarted.withUsage('sample', false, [{ role: 'user', content: 'Waiting' }], async () => 'sent', signal);
+  const result = await dispatch();
+  if (typeof result === 'string' || !result.settlement) throw new Error('Expected an unsettled reservation');
+  let awake = false;
+  void result.settlement.then(() => { awake = true; });
+  await vi.advanceTimersByTimeAsync(24_999);
+  expect(awake).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(awake).toBe(true);
+  await expect(dispatch()).resolves.toMatchObject({ limit: { today: true } });
+  expect(calls).toHaveLength(1);
+});
+
+test('D39 · a corrupt daily total is not a new profile and cannot turn an active daily limit into free credit', async () => {
+  const { probe, calls, data } = sampleService('https://model.test/v1');
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  data.usage = { day: today.getTime(), tokens: { input: -1000, output: 0 } };
+  data.dailyTokenLimit = 1;
+  const result = probe();
+  await setImmediate();
+  expect(calls).toHaveLength(0);
+  await expect(result).resolves.toEqual({ error: 'usageStorage' });
+  expect(data.usage).toEqual({ day: today.getTime(), tokens: { input: -1000, output: 0 } });
+});
+
+test('D39 · a failed session write on return cannot lose the usage or let the next call spend it', async () => {
+  const { probe, calls, data, session, usage } = sampleService('https://model.test/v1');
+  data.dailyTokenLimit = 200;
+  const first = probe();
+  await setImmediate();
+  await expect(usage()).resolves.toMatchObject({ today: { reserved: 92, calls: 1 } });
+  const held = session.usageReservations;
+  Object.defineProperty(session, 'usageReservations', {
+    get() { return held; }, set() { throw new Error('Session write failed'); }, configurable: true,
+  });
+  calls[0]!(Response.json({ usage: { total_tokens: 220 }, choices: [{ message: { content: '早安' } }] }));
+  await expect(first).resolves.toEqual({ text: '早安' });
+  Object.defineProperty(session, 'usageReservations', { value: held, writable: true });
+  await expect(usage()).resolves.toMatchObject({ today: { reserved: 0, unsplit: 220, calls: 1 } });
+  await expect(probe()).resolves.toEqual({ error: 'dailyLimit' });
+  expect(calls).toHaveLength(1);
+});
+
+test('D38 · a slow durable handoff does not shorten the 25 seconds measured from fetch', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2030, 0, 1, 12));
+  const { probe, calls, sender } = sampleService('https://model.test/v1');
+  const area = chrome.storage.local;
+  const write = area.set.bind(area);
+  area.set = (async (values: Record<string, unknown>) => {
+    if (values.usage) vi.advanceTimersByTime(1000);
+    await write(values);
+  }) as typeof area.set;
+  let sentAt = 0;
+  const fetch = globalThis.fetch;
+  vi.stubGlobal('fetch', (...args: Parameters<typeof fetch>) => {
+    sentAt = Date.now();
+    return fetch(...args);
+  });
+  void probe();
+  await setImmediate();
+  expect(calls).toHaveLength(1);
+  area.set = write;
+  vi.resetModules();
+  const restarted = await import('../usage/service');
+  vi.setSystemTime(sentAt + 24_999);
+  await expect(restarted.readUsage(sender)).resolves.toMatchObject({ today: { reserved: 92 } });
+  vi.setSystemTime(sentAt + 25_000);
+  await expect(restarted.readUsage(sender)).resolves.toMatchObject({ today: { reserved: 0, calls: 1 } });
 });
