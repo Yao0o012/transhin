@@ -228,3 +228,18 @@ test('B04/B05 · a range crossing unselected text cannot send the DOM gap', asyn
   await expect(article.getByRole('alert')).toContainText('Select readable text');
   expect(extension.requests.filter(url => url.startsWith('POST'))).toEqual([]);
 });
+
+test('B04 · a blank line within one block separates selected paragraphs without losing literal markers', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>First<br>line.<br><br>Run <code>private</code> next.</p>');
+  const sent: string[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const input = JSON.parse((await request.json()).messages[1].content);
+    sent.push(input.text);
+    return selectionResult(input, '首行。\n\n接着运行 [[CODE_0]]。');
+  });
+  await article.locator('p').selectText();
+  await selectionButton(article).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent).toEqual(['First line.\n\nRun [[CODE_0]] next.']);
+  await expect(article.getByRole('dialog')).toContainText('首行。\n\n接着运行 private。');
+});

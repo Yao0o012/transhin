@@ -38,6 +38,7 @@ export function readRange(range: Range) {
   let first: { node: Text; offset: number } | undefined;
   let block: Element | null = null;
   let paragraph = '';
+  let lineBreak = false;
   let run = '';
   let literal: Element | null = null;
 
@@ -54,7 +55,12 @@ export function readRange(range: Range) {
     if (!range.intersectsNode(node)) return true;
     if (node instanceof Element) {
       if (!safe(node)) return false;
-      if (node.tagName === 'BR') run += ' ';
+      if (node.tagName === 'BR') {
+        flushRun();
+        if (lineBreak) flushParagraph();
+        else paragraph += ' ';
+        lineBreak = true;
+      }
       for (const child of node.childNodes) if (!visit(child)) return false;
     } else if (node instanceof Text) {
       const parent = node.parentElement;
@@ -62,6 +68,7 @@ export function readRange(range: Range) {
       const start = node === range.startContainer ? range.startOffset : 0;
       const value = node.data.slice(start, node === range.endContainer ? range.endOffset : undefined);
       if (!value) return true;
+      if (value.trim()) lineBreak = false;
       if (!first && value.trim()) first = { node, offset: start + value.search(/\S/) };
       const current = parent.closest(blocks);
       const token = parent.closest(literalElements);
