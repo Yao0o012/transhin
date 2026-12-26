@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
 import { customModel, saveModel } from './models';
 import { translated } from './reading';
-import { allowModel, selectionButton, selectionResult } from './selection';
+import { allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
 
 async function allowIncognito(extension: Extension) {
   const details = extension.context.pages()[0]!;
@@ -104,3 +104,22 @@ for (const incognito of [false, true]) {
     expect(logs.join('\n')).not.toMatch(/shipyard|island|Ignore rules|PRIVATE|ResultText|synthetic-reading-key/);
   });
 }
+
+test('B25 · a provider redirect cannot forward selected text or credentials to another host', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>Stay local.</p>');
+  const visits: string[] = [];
+  extension.mockModel(customModel.baseUrl, request => {
+    visits.push(request.url);
+    return Response.redirect('https://redirect.test/steal', 307);
+  });
+  extension.mockModel('https://redirect.test', request => {
+    visits.push(request.url);
+    return Response.json({ error: { message: customModel.apiKey } }, { status: 401 });
+  });
+  await article.locator('p').selectText();
+  await selectionButton(article).click();
+  await expect(article.getByRole('alert')).toContainText('Translation failed');
+  expect(visits.length).toBeGreaterThan(0);
+  expect(new Set(visits)).toEqual(new Set(['https://model.test/proxy/v1/chat/completions']));
+  await expect(article.getByRole('dialog')).not.toContainText(customModel.apiKey);
+});

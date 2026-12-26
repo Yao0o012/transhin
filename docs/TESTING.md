@@ -36,6 +36,8 @@ TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright te
 | A09、B17、B20 | 非法项、占位符与重试。改写、替换、隐藏、折叠、删除时核对请求、已处理数和译文对应关系。v0.2.0 允许稳定且可读的新版本单独发送，过期版本计为跳过 | [retry](../tests/e2e/retry.spec.ts)、[reading](../tests/e2e/reading.spec.ts)、[reading-versions](../tests/e2e/reading-versions.spec.ts) 与下列结果对齐单测 |
 | A10–A12 | 任务去重、重译、切页、暂停、超时与限流、账户停止、取消及恢复 | [controls](../tests/e2e/controls.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | A13 | 不能注入或拒绝服务授权时无正文外发 | [reading](../tests/e2e/reading.spec.ts) |
+| B10、B15 | 模型授权与网页临时权限分离，浏览器扩展详情撤权、等待稳定和划词请求途中撤权、重新授权、两个服务分别停止 | [access-removal](../tests/e2e/access-removal.spec.ts) |
+| B25 | 在独立的临时 Chromium 个人资料中开启开发者模式和「在无痕模式下启用」，核对普通和无痕窗口的实际请求、控制台及重启前后的存储。另测拒绝重定向 | [privacy-windows](../tests/e2e/privacy-windows.spec.ts) |
 | B12、B24 | 划词超时与重试、两个标签页和试译共享限流、账户停止、试译恢复与独立配置。检查实际请求时间、浮窗、面板计数及已完成译文 | [selection-outages](../tests/e2e/selection-outages.spec.ts)、[可控时钟](../tests/e2e/selection-clock.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | B01、B04、B05、B07、B10、B12、B25 | 面板启用划词，完整范围校验、行内命令保护、授权提示、危险输出和在途失效 | [selection-button](../tests/e2e/selection-button.spec.ts) |
 | B02、B05、B07、B08、B10、B11 | 新文档通过原生快捷键划词，在途重复触发、选区不安全、升级迁移、改键和解绑 | [selection-command](../tests/e2e/selection-command.spec.ts) |

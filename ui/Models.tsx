@@ -19,9 +19,10 @@ function ModelPicker({ id, baseUrl, provider, modelId, onSelect }: {
   const [loading, setLoading] = useState(false);
   const ids = result && 'ids' in result ? result.ids : [];
   const { rate, quota } = modelAdvice(t);
+  const host = URL.parse(baseUrl)?.host;
   const errors = {
     rate, quota,
-    permission: t('Allow access to this address to load models.', '请允许访问此地址以获取模型列表。'),
+    permission: t(`Allow access to ${host} to load models.`, `请允许访问 ${host} 以获取模型列表。`),
     auth: t('Check your API key and model list permissions.', '请检查 API 密钥和模型列表访问权限。'),
     network: t('Unable to connect to this service.', '无法连接此服务。'),
     invalid: t('Model list unavailable. Check the Base URL.', '模型列表不可用，请检查服务地址。'),

@@ -88,3 +88,114 @@ test('B10 · revoking the independent selection service aborts its request while
   expect(lookups).toEqual(['this phrase', 'Next comment.']);
   expect(pages).toEqual(['Read this phrase here.', 'Next comment.']);
 });
+
+test('B10 · visiting the model host grants neither persistent reading nor permission to send it a selection', async ({ extension }) => {
+  const settings = await openSettings(extension);
+  await saveModel(settings);
+  const article = extension.context.pages()[0]!;
+  await article.route('https://model.test/story', route => route.fulfill({
+    contentType: 'text/html', body: '<p>Local story.</p>',
+  }));
+  await article.goto('https://model.test/story');
+  const sent: string[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const input = JSON.parse((await request.json()).messages[1].content);
+    sent.push(input.text);
+    return selectionResult(input, 'Translated.');
+  });
+  await article.bringToFront();
+  await article.locator('p').selectText();
+  await extension.shortcut('U');
+  await expect(article.getByRole('alert')).toContainText('model.test');
+  expect(sent).toEqual([]);
+  await article.keyboard.press('Escape');
+  await settings.bringToFront();
+  await settings.getByRole('button', { name: 'Load models' }).click();
+  await extension.answerPermission(false);
+  await expect(settings.getByRole('alert')).toContainText('model.test');
+  await article.bringToFront();
+  await article.locator('p').selectText();
+  await selectionButton(article).click();
+  await expect(article.getByRole('alert')).toContainText('model.test');
+  expect(sent).toEqual([]);
+  const panel = await extension.openPopup(article);
+  const grant = panel.getByRole('button', { name: 'Allow access to model.test' });
+  await grant.click();
+  await extension.answerPermission(true);
+  await expect(grant).toHaveCount(0);
+  await panel.close();
+  await article.reload();
+  await article.locator('p').selectText();
+  await expect(selectionButton(article)).toHaveCount(0);
+  expect(sent).toEqual([]);
+  await extension.shortcut('U');
+  await expect(article.getByRole('dialog')).toContainText('Translated.');
+  expect(sent).toEqual(['Local story.']);
+});
+
+test('B10 · revoking the host in Chromium stops an in-flight page and leaves the selection entry local', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>In flight.</p><p>Queued.</p>');
+  const sent: string[] = [];
+  const release = Promise.withResolvers<void>();
+  let stopped = false;
+  mockTranslations(extension, async ({ paragraphs }, request) => {
+    sent.push(paragraphs[0]!.text);
+    request.signal.addEventListener('abort', () => { stopped = true; });
+    await release.promise;
+    return [{ id: paragraphs[0]!.id, text: 'Old result.' }];
+  });
+  await extension.shortcut('Y');
+  try {
+    await expect.poll(() => sent).toEqual(['In flight.']);
+    const details = await extension.context.newPage();
+    await details.goto('chrome://extensions/?id=' + extension.id);
+    const access = details.getByRole('button', { name: /自动允许访问以下网站|Automatically allow/ });
+    await access.click();
+    await expect.poll(() => stopped).toBe(true);
+  } finally {
+    release.resolve();
+  }
+  await article.bringToFront();
+  await article.locator('p').first().selectText();
+  await selectionButton(article).click();
+  await expect(article.getByRole('alert')).toContainText('model.test');
+  const panel = await extension.openPopup(article);
+  await expect(panel.getByRole('alert')).toContainText('model.test');
+  await expect(article.getByText('Old result.')).toHaveCount(0);
+  expect(sent).toEqual(['In flight.']);
+});
+
+test('B10 · crossing origins loses temporary page access and requires a fresh invocation', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>First source.</p>');
+  await article.route('https://other.test/**', route => route.fulfill({
+    contentType: 'text/html', body: '<p>Second source.</p>',
+  }));
+  const release = Promise.withResolvers<void>();
+  const sent: string[] = [];
+  let pending: AbortSignal | undefined;
+  extension.mockModel(customModel.baseUrl, async request => {
+    const input = JSON.parse((await request.json()).messages[1].content);
+    sent.push(input.text);
+    if (sent.length === 1) {
+      pending = request.signal;
+      await release.promise;
+    }
+    return selectionResult(input, 'Result: ' + input.text);
+  });
+  await article.locator('p').selectText();
+  await selectionButton(article).click();
+  try {
+    await expect.poll(() => sent).toEqual(['First source.']);
+    await article.goto('https://other.test/next');
+    await expect.poll(() => pending?.aborted).toBe(true);
+  } finally {
+    release.resolve();
+  }
+  await article.locator('p').selectText();
+  await expect(selectionButton(article)).toHaveCount(0);
+  await expect(article.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toEqual(['First source.']);
+  await extension.shortcut('U');
+  await expect(article.getByRole('dialog')).toContainText('Result: Second source.');
+  expect(sent).toEqual(['First source.', 'Second source.']);
+});
