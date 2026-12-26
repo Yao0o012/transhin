@@ -1,3 +1,4 @@
+import { digest as sha256 } from 'ohash/crypto';
 import type { SelectionRequest } from '../selection/format';
 import { codeMarkers } from '../translation/code';
 import type { TranslationRequest } from '../translation/protocol';
@@ -26,6 +27,12 @@ export async function selectionCacheKey(url: string, input: SelectionRequest) {
     model.id, model.revision, model.provider, model.baseUrl, model.modelId, glossaryRevision,
     operation.text, operation.wholeWord, operation.sentence, operation.offset,
   ]);
+}
+
+// Compute in the original document. Only the digest crosses to the worker.
+// HTTP pages lack SubtleCrypto, so use the same SHA-256 helper on both schemes.
+export function literalDigest(code: string[]) {
+  if (code.length) return sha256(JSON.stringify(code));
 }
 
 async function digest(fields: unknown[]) {

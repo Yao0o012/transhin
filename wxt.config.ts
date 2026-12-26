@@ -27,6 +27,7 @@ export default defineConfig({
     'build:publicAssets'({ config }, files) {
       files.push(
         { absoluteSrc: resolve('LICENSE'), relativeDest: 'LICENSE' },
+        { absoluteSrc: resolve('node_modules/ohash/LICENSE'), relativeDest: 'ohash-license.txt' },
         { absoluteSrc: resolve('node_modules/react/LICENSE'), relativeDest: 'react-react-dom-scheduler-license.txt' },
         { absoluteSrc: resolve('node_modules/tailwindcss/LICENSE'), relativeDest: 'tailwindcss-license.txt' },
       );
