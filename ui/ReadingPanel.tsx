@@ -7,7 +7,7 @@ import { TargetLanguage, targetLabel } from './TargetLanguage';
 import { styleLabel } from './TranslationStyle';
 import { isStyle, styles } from '../translation/styles';
 import { TaskControls } from './TaskControls';
-import { SelectionSummary } from './SelectionSummary';
+import { SelectionSummary, useGlossarySummary } from './SelectionSummary';
 import { usePreferences } from './preferences';
 
 export function ReadingPanel({ catalog, children }: { catalog: Catalog; children: ReactNode }) {
@@ -23,9 +23,10 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
   const profile = profiles.find(item => item.id === pageModelId);
   const target = status?.choice.target ?? defaultTarget;
   const prompts = usePromptChoices();
+  const glossary = useGlossarySummary(target);
   const promptId = status?.choice.promptId;
   const rules = prompts && pageRules(status?.choice ?? {}, defaultStyle.id, prompts);
-  const selection = profile && rules && { model: modelRef(profile), target, ...rules };
+  const selection = profile && rules && glossary && { model: modelRef(profile), target, glossaryRevision: glossary.revision, ...rules };
   const changed = status?.active && selection && !samePageSelection(status.active, selection);
 
   useEffect(() => {
@@ -172,8 +173,8 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
         {t('The prompt for this page was deleted. Choose another prompt, turn it off or follow the default.',
           '此页选择的提示词已删除，请重选、不使用或跟随全局。')}
       </p>}
-      {prompts === null && <p role="alert" className="mt-2 text-xs">
-        {t('Reopen the panel to check your prompt.', '请重新打开面板核对提示词。')}
+      {(prompts === null || glossary === null) && <p role="alert" className="mt-2 text-xs">
+        {t('Reopen the panel to check your translation rules.', '请重新打开面板核对翻译规则。')}
       </p>}
       <p className="mt-1 text-xs leading-relaxed text-muted">
         {t('Page translation sends enabled prompt text to this model. Never include passwords or API keys.',
@@ -216,6 +217,6 @@ export function ReadingPanel({ catalog, children }: { catalog: Catalog; children
     </p>}
     {active && page && <TaskControls page={page} articleId={status.articleId} pending={pending} onRestore={restore}
       onArticleChange={() => send(page, { type: 'status' }).then(setStatus).catch(() => setError('page'))} />}
-    <SelectionSummary catalog={catalog} page={status?.choice ?? {}} prompts={prompts} />
+    <SelectionSummary count={glossary?.count} catalog={catalog} page={status?.choice ?? {}} prompts={prompts} />
   </main>;
 }

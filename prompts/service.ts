@@ -1,4 +1,4 @@
-import { duplicateName, samePrompt, type PromptCatalog, type PromptChoices, type PromptRef, type PromptRequest } from './catalog';
+import { duplicateName, type PromptCatalog, type PromptChoices, type PromptRequest } from './catalog';
 
 async function loadPrompts() {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
@@ -12,11 +12,6 @@ export async function loadPromptChoices(): Promise<PromptChoices> {
   const prompt = choices.find(item => item.id === defaultId);
   if (defaultId !== undefined && !prompt) throw new Error('Missing default prompt');
   return { prompt, choices };
-}
-
-export async function promptBody(ref: PromptRef) {
-  const { prompts } = await loadPrompts();
-  return prompts.find(prompt => samePrompt(prompt, ref))?.body;
 }
 
 export async function handlePrompts(message: PromptRequest | { type: 'prompt.summary'; includeChoices?: boolean }, sender: chrome.runtime.MessageSender) {

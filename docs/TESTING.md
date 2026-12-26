@@ -57,6 +57,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 
 | 场景 | 重点检查 | 主要浏览器测试 |
 | --- | --- | --- |
+| C05、C07、C13、C14 | 规则修改提示、暂停、等待新正文、在途连接中止和退避期间的账户限制。用隔离 Chromium 停止后台工作线程，验证恢复后的划词重试及[旧版本核对](../translation/rules.test.ts) | [规则变更](../tests/e2e/rule-changes.spec.ts) |
 | C08–C10 | [确定性术语匹配](../glossary/protect.test.ts)、冲突提示、跨强调与隐藏边界、纯术语零请求和计数、仅占位失败与重试 | [glossary](../tests/e2e/glossary.spec.ts) |
 | C11、C12 | 冲突提示词和技术风格、同组重复术语、仿冒标记、跨段借用命令与独立重试。另测[跨标签的字面标记](../translation/document.test.ts)、[编号位数变化与格式范围](../glossary/protect.test.ts)和[逐项校验](../translation/response.test.ts) | [glossary](../tests/e2e/glossary.spec.ts)、[prompts](../tests/e2e/prompts.spec.ts) |
 | C20、C21 | [逐项对齐](../translation/response.test.ts)、乱序与重复标识、整包破损与密钥回显。核对逐段归属、失败计数、重试期间的进度、拒绝移位按钮和旧请求标识、恢复原文 | [group-retry](../tests/e2e/group-retry.spec.ts)、[retry](../tests/e2e/retry.spec.ts) |

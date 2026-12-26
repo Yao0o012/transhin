@@ -6,9 +6,11 @@ import { sameModel, type ModelRef, type QueryError } from '../models/profile';
 export type Selection = {
   model: ModelRef;
   target: string;
+  glossaryRevision: string;
 };
 export function sameSelection(current: Selection, next: Selection) {
-  return current.target === next.target && sameModel(current.model, next.model);
+  return current.target === next.target && current.glossaryRevision === next.glossaryRevision
+    && sameModel(current.model, next.model);
 }
 
 export type PageSelection = Selection & { style: TranslationStyle; prompt?: PromptRef };
@@ -21,7 +23,7 @@ export type TranslationRequest = PageSelection & { paragraphs: (Paragraph & { br
 export type TranslationReply =
   | { translations: Paragraph[]; localIds?: string[] }
   | { result: string }
-  | { error: QueryError | 'changed'; retryAt?: number }
+  | { error: QueryError | 'changed' | 'rules'; retryAt?: number }
   | { waitUntil: number }
   | { inactive: true };
 
@@ -59,7 +61,7 @@ export type TaskProgress = {
   phase: 'running' | 'paused' | 'cancelled';
   waiting: boolean;
   stabilizing: boolean;
-  issue?: { code: 'auth' | 'quota' | 'permission' | 'changed'; model: ModelRef };
+  issue?: { code: 'auth' | 'quota' | 'permission' | 'changed' | 'rules'; model: ModelRef };
   total: number;
   skipped: number;
   completed: number;

@@ -54,6 +54,10 @@ export function Prompts() {
   }
 
   const { defaultId } = catalog;
+  const impact = t(
+    'Changing the text or deleting this prompt stops page and selection translations using this prompt. Completed page translations stay visible. Renaming does not stop translation.',
+    '更改正文或删除提示词会停止使用它的整页和划词翻译，保留已显示的整页译文。仅改名不影响翻译。',
+  );
   const outdated = t('This prompt changed. Review the latest version.', '提示词已变更，请核对最新版本。');
 
   async function update(prompt: Prompt, type: 'prompt.default' | 'prompt.delete') {
@@ -62,7 +66,7 @@ export function Prompts() {
       const warning = wasDefault
         ? t('Delete the default prompt? Custom prompts will be disabled.', '删除默认提示词？删除后默认设置将回到未启用。')
         : t('Delete this prompt?', '删除这个提示词？');
-      if (!confirm(warning + '\n' + prompt.name)) return;
+      if (!confirm(warning + '\n' + prompt.name + '\n' + impact)) return;
     }
     const previous = { id: prompt.id, version: prompt.version };
     setBusy(true);
@@ -118,6 +122,7 @@ export function Prompts() {
             aria-invalid={error?.field === 'body'} aria-describedby={error?.field === 'body' ? 'prompt-error' : undefined}
             onChange={event => setDraft({ ...draft, body: event.target.value })} />
         </label>
+        {draft.previous && <p className="text-sm leading-relaxed text-muted">{impact}</p>}
         {stale ? <div role="alert" tabIndex={-1} ref={focusAlert}>
           {catalog.prompts.some(item => item.id === draft.previous?.id)
             ? outdated : t('This prompt was deleted.', '该提示词已删除。')}

@@ -1,3 +1,4 @@
+import { applicableTerms } from '../glossary/service';
 import { modelRef } from '../models/profile';
 import { loadModels } from '../models/service';
 import { loadPreferences, selectionChoice } from '../preferences';
@@ -10,6 +11,7 @@ export async function resolveSelection(choice: PageChoice, direct: boolean) {
   if (!preferences) return;
   const { id, target } = selectionChoice(preferences, catalog.defaultId, choice);
   const profile = catalog.profiles.find(item => item.id === id);
+  const { revision: glossaryRevision } = await applicableTerms(target);
   const shared = preferences.selectionProfileId === '';
   const rules = direct && (shared
     ? pageRules(choice, preferences.defaultStyle.id, await loadPromptChoices())
@@ -17,7 +19,7 @@ export async function resolveSelection(choice: PageChoice, direct: boolean) {
   return {
     language: preferences.language,
     theme: preferences.theme,
-    selection: profile && { model: modelRef(profile), target, rules: rules ? { ...rules, shared } : undefined },
+    selection: profile && { model: modelRef(profile), target, glossaryRevision, rules: rules ? { ...rules, shared } : undefined },
   };
 }
 
