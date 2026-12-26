@@ -3,13 +3,13 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
 import { customModel, notes, openSettings, saveModel } from './models';
-import { translated, singleParagraph } from './reading';
+import { serial, translated, singleParagraph } from './reading';
 import { allowModel, selectionButton, selectionResult } from './selection';
 
-async function configure(extension: Extension) {
+async function configure(extension: Extension, model = customModel) {
   const settings = await openSettings(extension);
-  await saveModel(settings);
-  await allowModel(extension, settings);
+  await saveModel(settings, model);
+  await allowModel(extension, settings, model);
   await settings.getByRole('button', { name: 'Add model' }).click();
   await saveModel(settings, notes);
   await allowModel(extension, settings, notes);
@@ -225,11 +225,11 @@ test('B09 · no account sends nothing and explains how to add the first model', 
 });
 
 test('B09/B12 · renaming a page model and switching selection models leave the active page task intact', async ({ extension }) => {
-  const settings = await configure(extension);
+  const settings = await configure(extension, serial.model);
   const selections = receiveSelections(extension);
   const pages: string[][] = [];
   const gate = Promise.withResolvers<void>();
-  extension.mockModel(customModel.baseUrl, async request => {
+  extension.mockModel(serial.model.baseUrl, async request => {
     const { model, messages } = await request.json();
     const { target, paragraphs } = JSON.parse(messages[1].content);
     const { id, text } = singleParagraph(paragraphs);

@@ -1,4 +1,4 @@
-import type { Tokens } from './tokens';
+import type { Tokens, UsageTotals } from './tokens';
 
 export const defaultTokenLimits = {
   limitPage: true,
@@ -13,7 +13,7 @@ export function loadTokenLimits() {
   return chrome.storage.local.get<TokenLimits>(defaultTokenLimits);
 }
 
-export type ScopeUsage = Tokens & { reserved: number };
+export type ScopeUsage = UsageTotals & { reserved: number };
 export type LimitBlock = { required: number; page: boolean; today: boolean };
 
 export function usedTokens({ input, output, unsplit }: Tokens) {

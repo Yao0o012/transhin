@@ -1,5 +1,5 @@
 import { expect, test } from './extension';
-import { mockTranslations, openArticle, singleParagraph } from './reading';
+import { serial, mockTranslations, openArticle, singleParagraph } from './reading';
 
 test('B15/B19 · new discussion text respects language and privacy filters, including inline controls', async ({ extension }) => {
   const article = await openArticle(extension, '<main></main>');
@@ -39,7 +39,7 @@ test('B15/B19 · new discussion text respects language and privacy filters, incl
 });
 
 test('B13/B14/B19 · new comments, lists and table cells join the current screen before the backlog', async ({ extension }) => {
-  const article = await openArticle(extension, `
+  const article = await serial.openArticle(extension, `
     <style>
       body { height: 700vh; overflow-anchor: none; font: 18px/24px Arial }
       body, h2, p, ol, ul { margin: 0 }
@@ -55,7 +55,7 @@ test('B13/B14/B19 · new comments, lists and table cells join the current screen
   await article.setViewportSize({ width: 900, height: 600 });
   const release = Promise.withResolvers<void>();
   const sent: string[][] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     sent.push(paragraphs.map(p => p.text));
     if (sent.length === 1) await release.promise;
     return paragraphs.map(({ id, text }) => ({ id, text: '译 ' + text }));

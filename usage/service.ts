@@ -2,7 +2,7 @@ import { extensionPage } from '../extension-page';
 import type { DocumentAddress } from '../translation/protocol';
 import { send } from '../translation/reader';
 import { checkTokenLimits, loadTokenLimits, type ScopeUsage, type TokenLimits } from './limits';
-import { estimateTokens, type Tokens } from './tokens';
+import { estimateTokens, type UsageTotals } from './tokens';
 
 type Article = DocumentAddress & { articleId: number };
 export type Usage = { page?: ScopeUsage; today: ScopeUsage; limits: TokenLimits };
@@ -15,7 +15,7 @@ type Reservation = {
   amount: number;
 };
 
-const zero: Tokens = {};
+const zero: UsageTotals = {};
 
 function day() {
   const now = new Date();
@@ -27,7 +27,7 @@ function store(incognito: boolean) {
 }
 
 async function daily(incognito: boolean) {
-  const { usage } = await store(incognito).get<{ usage?: { day: number; tokens: Tokens } }>('usage');
+  const { usage } = await store(incognito).get<{ usage?: { day: number; tokens: UsageTotals } }>('usage');
   return usage?.day === day() ? usage.tokens : zero;
 }
 
@@ -37,17 +37,38 @@ function key({ tabId, documentId, articleId }: Article) {
 
 async function pageUsage(article: Article) {
   const name = key(article);
-  const data = await chrome.storage.session.get<Record<string, Tokens>>(name);
+  const data = await chrome.storage.session.get<Record<string, UsageTotals>>(name);
   return data[name] ?? zero;
 }
 
-function add(current: Tokens, next: Tokens) {
-  const result: Tokens = { ...current };
-  for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput'] as const) {
+function add(current: UsageTotals, next: UsageTotals) {
+  const result: UsageTotals = { ...current };
+  for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'selections', 'samples'] as const) {
     if (next[part] !== undefined) result[part] = (result[part] ?? 0) + next[part];
   }
   if (next.projectedOutput) result.projectedOutput = true;
   return result;
+}
+
+export function reportDailyUsage(incognito: boolean, tokens: UsageTotals) {
+  return navigator.locks.request('usage', async () => {
+    const total = add(await daily(incognito), tokens);
+    await store(incognito).set({ usage: { day: day(), tokens: total } });
+  });
+}
+
+export async function reportPageUsage(address: DocumentAddress, incognito: boolean) {
+  const { articleId } = await send(address, { type: 'status' });
+  const article = { ...address, articleId };
+  return async (tokens: UsageTotals) => {
+    await reportDailyUsage(incognito, tokens);
+    // A suspended renderer must not hold the lock for all windows.
+    const active = await send(address, { type: 'status' }).catch(() => undefined);
+    if (active?.articleId !== articleId) return;
+    await navigator.locks.request('usage', async () => {
+      await chrome.storage.session.set({ [key(article)]: add(await pageUsage(article), tokens) });
+    });
+  };
 }
 
 async function reservations() {
@@ -85,7 +106,7 @@ export async function reservePageUsage(
       [entry.page]: await pageUsage(article),
     });
     let finished = false;
-    return async (tokens?: Tokens) => {
+    return async (tokens?: UsageTotals) => {
       if (finished) return;
       finished = true;
       await navigator.locks.request('usage', async () => {
@@ -99,7 +120,7 @@ export async function reservePageUsage(
           }
           // Leaving the article removes its session counter. Never recreate it
           // on a late response or wait for a busy renderer while holding the lock.
-          const page = (await chrome.storage.session.get<Record<string, Tokens>>(entry.page))[entry.page];
+          const page = (await chrome.storage.session.get<Record<string, UsageTotals>>(entry.page))[entry.page];
           if (page) update[entry.page] = add(page, tokens);
         }
         await chrome.storage.session.set(update);

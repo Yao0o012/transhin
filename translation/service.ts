@@ -1,6 +1,6 @@
 import { withTranslationSlot } from '../models/concurrency';
 import { openPageCache } from '../cache/service';
-import { reservePageUsage } from '../usage/service';
+import { reportPageUsage, reservePageUsage } from '../usage/service';
 import { currentRules, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
@@ -145,7 +145,17 @@ async function translate(
   const checked = await checkDispatch();
   if (!('tab' in checked)) return checked;
   const { tab } = checked;
-  if ('local' in prepared && prepared.local) return prepared.local;
+  const address = { tabId, documentId: sender.documentId };
+  const lookup = 'operation' in input
+    ? { id: input.operation.id, report: await reportPageUsage(address, sender.tab.incognito) }
+    : undefined;
+  function deliver(reply: TranslationReply): Delivery {
+    if (!lookup || !('result' in reply)) return reply;
+    return { ...reply, async onReceipt(accepted) {
+      if (accepted.includes(lookup.id)) await lookup.report({ selections: 1 });
+    } };
+  }
+  if ('local' in prepared && prepared.local) return deliver(prepared.local);
   const { messages, pageTab, parse } = prepared;
   if (!messages) return { error: 'invalid' };
   const block = await restriction(profile);
@@ -181,10 +191,10 @@ async function translate(
       if (latest.stop) return { error: latest.stop.code };
       if (latest.waitUntil) return { waitUntil: latest.waitUntil };
     }
-    const report = 'operation' in input ? undefined
-      : await reservePageUsage({ tabId, documentId: sender.documentId }, sender.tab.incognito, messages);
-    if (report && 'limit' in report) return report;
-    return chat(profile, messages, { signal, beforeSend, report }).finally(() => report?.()).catch(async error => {
+    const settlement = lookup ? undefined : await reservePageUsage(address, sender.tab.incognito, messages);
+    if (settlement && 'limit' in settlement) return settlement;
+    const report = lookup?.report ?? settlement;
+    return chat(profile, messages, { signal, beforeSend, report }).finally(() => settlement?.()).catch(async error => {
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
     });
@@ -198,7 +208,7 @@ async function translate(
   const error = await deliveryError();
   if (error) return { error };
   const reply = parse(value);
-  if (!cache || !('translations' in reply) || !reply.translations.length) return reply;
+  if (!cache || !('translations' in reply) || !reply.translations.length) return deliver(reply);
   return { ...reply, onReceipt: accepted => cache.write(reply.translations, accepted) };
 }
 

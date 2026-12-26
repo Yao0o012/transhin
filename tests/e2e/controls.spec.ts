@@ -1,5 +1,5 @@
 import { expect, test } from './extension';
-import { mockTranslations, openArticle, singleParagraph } from './reading';
+import { serial, mockTranslations, openArticle, singleParagraph } from './reading';
 
 test('A08/A10 · progress survives closing the popup and reflects late results and retries', async ({ extension }) => {
   const article = await openArticle(extension, '<p>First.</p><hr><p>Missing.</p><hr><p>Last.</p>');
@@ -36,10 +36,10 @@ test('A08/A10 · progress survives closing the popup and reflects late results a
 });
 
 test('A10 · a manual pause survives switching tabs and resumes only pending paragraphs', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>First.</p><hr><p>Next.</p><hr><p>Last.</p>');
+  const article = await serial.openArticle(extension, '<p>First.</p><hr><p>Next.</p><hr><p>Last.</p>');
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     if (text === 'Next.') await release.promise;
@@ -70,11 +70,11 @@ test('A10 · a manual pause survives switching tabs and resumes only pending par
 });
 
 test('A10 · switching away twice holds further requests until returning to the article', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>First.</p><hr><p>Next.</p><hr><p>Last.</p>');
+  const article = await serial.openArticle(extension, '<p>First.</p><hr><p>Next.</p><hr><p>Last.</p>');
   const sent: string[] = [];
   const first = Promise.withResolvers<void>();
   const next = Promise.withResolvers<void>();
-  mockTranslations(extension, async ({ paragraphs }) => {
+  serial.mockTranslations(extension, async ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     if (text === 'First.') await first.promise;
@@ -105,11 +105,11 @@ test('A10 · switching away twice holds further requests until returning to the 
 });
 
 test('A12 · cancel keeps completed text, discards retries and late results, and still allows restore', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>First.</p><hr><p>Failed.</p><hr><p>Late.</p><hr><p>Skipped.</p>');
+  const article = await serial.openArticle(extension, '<p>First.</p><hr><p>Failed.</p><hr><p>Late.</p><hr><p>Skipped.</p>');
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
   const aborted = Promise.withResolvers<void>();
-  mockTranslations(extension, async ({ paragraphs }, request) => {
+  serial.mockTranslations(extension, async ({ paragraphs }, request) => {
     const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     if (text === 'Failed.') return [];
