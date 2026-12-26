@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
 import { customModel, saveModel } from './models';
-import { translated } from './reading';
+import { translated, singleParagraph } from './reading';
 import { allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
 
 async function allowIncognito(extension: Extension) {
@@ -62,7 +62,7 @@ for (const incognito of [false, true]) {
       const body = await request.text();
       sent.push({ url: request.url, headers: request.headers, body });
       const input = JSON.parse(JSON.parse(body).messages[1].content);
-      return input.paragraphs ? translated([{ id: input.paragraphs[0].id, text: 'ResultText page' }])
+      return input.paragraphs ? translated([{ id: singleParagraph(input.paragraphs).id, text: 'ResultText page' }])
         : selectionResult(input, 'ResultText ' + input.mode);
     });
     await article.bringToFront();

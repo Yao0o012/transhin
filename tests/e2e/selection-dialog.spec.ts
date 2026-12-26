@@ -1,7 +1,7 @@
 // B06/B07/B12: real selection, dialog, clipboard and toolbar against a local model.
 // Observe what readers see and what the service receives, not internal reader state.
 import { expect, test } from './extension';
-import { completion, translated } from './reading';
+import { completion, translated, singleParagraph } from './reading';
 import { customModel, openSettings, saveModel } from './models';
 import { readingRequest, selectionRequest, selectionArticle, selectionButton, selectionResult } from './selection';
 
@@ -96,7 +96,7 @@ test('B06 · denied clipboard access keeps the result available for manual selec
 
 test('B12 · retry only the malformed selection while the page is running, then look up again paused and cancelled', async ({ extension }) => {
   const phrases = ['First phrase.', 'Second phrase.', 'Third phrase.'];
-  const article = await selectionArticle(extension, phrases.map(phrase => '<p>' + phrase + '</p>').join(''));
+  const article = await selectionArticle(extension, phrases.map(phrase => '<p>' + phrase + '</p>').join('<hr>'));
   const sent: string[] = [];
   const pages: string[] = [];
   let pageRequest: Request | undefined;
@@ -105,7 +105,7 @@ test('B12 · retry only the malformed selection while the page is running, then 
   extension.mockModel(customModel.baseUrl, async request => {
     const input = await readingRequest(request);
     if ('paragraphs' in input) {
-      pages.push(input.paragraphs[0]!.text);
+      pages.push(singleParagraph(input.paragraphs).text);
       pageRequest = request;
       await release.promise;
       return translated([]);

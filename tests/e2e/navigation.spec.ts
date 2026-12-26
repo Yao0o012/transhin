@@ -1,19 +1,19 @@
 import { expect, test } from './extension';
 import { customModel } from './models';
-import { mockTranslations, openArticle, translated, translationRequest } from './reading';
+import { mockTranslations, openArticle, translated, translationRequest, singleParagraph } from './reading';
 
 test('B22/B23 · anchors keep the active task, changing paths clears results and stops queued work', async ({ extension }) => {
   const article = await openArticle(extension, `
     <nav><a href="#later" onclick="this.textContent='Visited'">Contents</a></nav>
     <input aria-label="Notes">
-    <p style="display:flex" id="notes/summary">Introduction.</p><p id="later">In flight.</p><p id="last">Queued.</p>
+    <p style="display:flex" id="notes/summary">Introduction.</p><hr><p id="later">In flight.</p><hr><p id="last">Queued.</p>
   `);
   await article.getByRole('textbox').fill('Personal notes');
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
   let pending: AbortSignal | undefined;
   mockTranslations(extension, async ({ paragraphs }, request) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     if (text === 'In flight.' && !pending) {
       pending = request.signal;
@@ -65,7 +65,7 @@ test('B23 · query changes and hash routes end the task, including history trave
   const article = await openArticle(extension, '<p>Shared heading.</p>');
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     return [{ id, text: '标题' }];
   });
@@ -108,7 +108,7 @@ test('B23 · a service grant cannot forward a previous article’s start command
   const article = await openArticle(extension, '<p>Original article.</p>');
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     return [{ id, text: '译文 ' + text }];
   });
@@ -132,11 +132,11 @@ test('B23 · a service grant cannot forward a previous article’s start command
 });
 
 test('B22/B23 · navigation during backoff ends retries and resets an open panel', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>Failed.</p><p>Throttled.</p><p>Still queued.</p>');
+  const article = await openArticle(extension, '<p>Failed.</p><hr><p>Throttled.</p><hr><p>Still queued.</p>');
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
     const { paragraphs } = await translationRequest(request);
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     if (text === 'Failed.') return translated([]);
     if (text === 'Throttled.') return new Response(null, { status: 429, headers: { 'Retry-After': '2' } });

@@ -1,6 +1,6 @@
 import { expect, test } from './extension';
 import { customModel } from './models';
-import { mockTranslations, openArticle, translated, translationRequest } from './reading';
+import { mockTranslations, openArticle, translated, translationRequest, singleParagraph } from './reading';
 
 test('B18 · identical queued and later comments share a result but keep independent positions and commands', async ({ extension }) => {
   const article = await openArticle(extension, `
@@ -8,7 +8,7 @@ test('B18 · identical queued and later comments share a result but keep indepen
     <article><p>Run  <code>one</code> here.</p></article>`);
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     return [{ id, text: '命令 ' + sent.length + ' [[CODE_0]]' }];
   });
@@ -44,7 +44,7 @@ test('B17/B18 · an in-flight response still belongs to its original request whe
   const sent: string[] = [];
   const held = Promise.withResolvers<void>();
   mockTranslations(extension, async ({ paragraphs }) => {
-    const { id } = paragraphs[0]!;
+    const { id } = singleParagraph(paragraphs);
     sent.push(id);
     await held.promise;
     return [{ id, text: '运行 [[CODE_0]]' }];
@@ -77,7 +77,7 @@ test('B18/B20 · rebuilding an issue header and queued comment during a request 
   const held = Promise.withResolvers<void>();
   const sent: string[] = [];
   mockTranslations(extension, async ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     await held.promise;
     return [{ id, text: '译 ' + text }];
@@ -111,7 +111,7 @@ test('B18 · completed text recovers a removed translation and stops repairing r
   const article = await openArticle(extension, '<header><h1>Fix toolbar focus</h1></header>');
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     return [{ id, text: '修复焦点' }];
   });
@@ -160,7 +160,7 @@ test('B18 · a final failed attempt during a redraw remains failed until the rea
   const held = Promise.withResolvers<void>();
   let manual = false;
   extension.mockModel(customModel.baseUrl, async request => {
-    const { id, text } = (await translationRequest(request)).paragraphs[0]!;
+    const { id, text } = singleParagraph((await translationRequest(request)).paragraphs);
     sent.push(text);
     if (manual) return translated([{ id, text: '审查改动。' }]);
     if (sent.length === 3) await held.promise;
@@ -191,7 +191,7 @@ test('B18 · moving the last words into a link keeps the translation below the c
   const article = await openArticle(extension, '<p>Review the changes.</p>');
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     return [{ id, text: '审查改动。' }];
   });

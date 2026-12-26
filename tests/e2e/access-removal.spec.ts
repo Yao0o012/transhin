@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './extension';
 import { customModel, notes, openSettings, saveModel } from './models';
-import { mockTranslations } from './reading';
+import { mockTranslations, singleParagraph } from './reading';
 import { selectionRequest, allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
 
 async function revoke(panel: Page, model = customModel) {
@@ -134,15 +134,16 @@ test('B10 · visiting the model host grants neither persistent reading nor permi
 });
 
 test('B10 · revoking the host in Chromium stops an in-flight page and leaves the selection entry local', async ({ extension }) => {
-  const article = await selectionArticle(extension, '<p>In flight.</p><p>Queued.</p>');
+  const article = await selectionArticle(extension, '<p>In flight.</p><hr><p>Queued.</p>');
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
   let stopped = false;
   mockTranslations(extension, async ({ paragraphs }, request) => {
-    sent.push(paragraphs[0]!.text);
+    const { id, text } = singleParagraph(paragraphs);
+    sent.push(text);
     request.signal.addEventListener('abort', () => { stopped = true; });
     await release.promise;
-    return [{ id: paragraphs[0]!.id, text: 'Old result.' }];
+    return [{ id, text: 'Old result.' }];
   });
   await extension.shortcut('Y');
   try {

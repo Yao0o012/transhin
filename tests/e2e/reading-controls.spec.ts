@@ -1,16 +1,16 @@
 import { expect, test } from './extension';
 import { customModel, notes, openSettings, saveModel } from './models';
-import { mockTranslations, openArticle, translated, translationRequest } from './reading';
+import { mockTranslations, openArticle, translated, translationRequest, singleParagraph } from './reading';
 
 test('B11/B15/B22 · cancelling an idle task keeps results until the shortcut restores even a redrawn paragraph', async ({ extension }) => {
   const article = await openArticle(extension, `
     <nav><a href="#topic" onclick="this.textContent='Followed'">Jump</a></nav>
-    <p id="topic" style="display:flex">Discussion.</p><p>Invalid.</p>
+    <p id="topic" style="display:flex">Discussion.</p><hr><p>Invalid.</p>
     <input aria-label="Draft">`);
   await article.getByRole('textbox').fill('My notes');
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     return text === 'Invalid.' ? [] : [{ id, text: '讨论。' }];
   });
@@ -68,7 +68,7 @@ test('B11/B17/B20/B21 · repeated tab changes preserve a manual pause and only t
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
   mockTranslations(extension, async ({ paragraphs }) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     if (text === 'First.') await release.promise;
     return [{ id, text: '译 ' + text }];
@@ -131,7 +131,7 @@ test('B09/B11/B22 · the page shortcut restores after a changed revision stops n
   const article = await openArticle(extension, '<p>Opening.</p>');
   const sent: string[][] = [];
   mockTranslations(extension, ({ paragraphs, target }, request) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push([request.headers.get('authorization')!, target, text]);
     return [{ id, text: '译 ' + text }];
   });
@@ -146,7 +146,7 @@ test('B09/B11/B22 · the page shortcut restores after a changed revision stops n
   const settings = await openSettings(extension, article);
   await saveModel(settings, replacement);
   await settings.close();
-  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p>Comment.</p>'));
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<article><p>Comment.</p></article>'));
   const stopped = await extension.openPopup(article);
   await expect(stopped.getByRole('heading', { name: 'Stopped' })).toBeVisible();
   await expect(stopped.getByText('1 completed')).toBeVisible();
@@ -187,7 +187,7 @@ test('B11/B15/B22 · new comments use the original account and target until retr
   for (const url of [customModel.baseUrl, notes.baseUrl]) {
     extension.mockModel(url, async request => {
       const { target, paragraphs } = await translationRequest(request);
-      const { id, text } = paragraphs[0]!;
+      const { id, text } = singleParagraph(paragraphs);
       sent.push([request.url, (await request.json()).model, target, text]);
       if (text === 'Comment.' && target === 'Simplified Chinese') {
         late = request.signal;
@@ -202,7 +202,7 @@ test('B11/B15/B22 · new comments use the original account and target until retr
   await expect(panel.getByText('1 completed')).toBeVisible();
   await panel.getByRole('combobox', { name: 'Model' }).selectOption({ label: notes.name });
   await panel.getByRole('combobox', { name: 'Target language' }).selectOption('Japanese');
-  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p>Comment.</p>'));
+  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<article><p>Comment.</p></article>'));
   await expect.poll(() => sent).toEqual([
     ['https://model.test/proxy/v1/chat/completions', 'example-chat', 'Simplified Chinese', 'Original.'],
     ['https://model.test/proxy/v1/chat/completions', 'example-chat', 'Simplified Chinese', 'Comment.'],
@@ -230,7 +230,7 @@ test('B11/B22/B23 · a shortcut task ends on restore or a route change, includin
   const release = Promise.withResolvers<void>();
   const pending: AbortSignal[] = [];
   mockTranslations(extension, async ({ paragraphs }, request) => {
-    const { id, text } = paragraphs[0]!;
+    const { id, text } = singleParagraph(paragraphs);
     sent.push(text);
     pending.push(request.signal);
     await release.promise;

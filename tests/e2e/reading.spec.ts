@@ -23,7 +23,7 @@ test('A05 · a single click translates rendered paragraphs down to the end of th
 
 test('A08/A10/A12 · translations appear once, restoring stops an in-flight request without disturbing the page', async ({ extension }) => {
   const article = await openArticle(extension, `<style>p { font: bold 19px/30px sans-serif; color: #765432 }</style>
-    <p>First paragraph.</p><p>Late response.</p><p>Still queued.</p>
+    <p>First paragraph.</p><hr><p>Late response.</p><hr><p>Still queued.</p>
     <input aria-label="Name"><button onclick="this.textContent = 'Done'">Save</button>`);
   await article.getByLabel('Name').fill('Ada');
   const sent: string[] = [];
@@ -102,7 +102,7 @@ test('A04/A07 · only visible reading text reaches the authorized model, even wh
 });
 
 test('A09/B17 · only stable, readable replacements can be sent and receive new translations', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>Old introduction.</p><p>Old middle.</p><p>Conclusion.</p>');
+  const article = await openArticle(extension, '<p>Old introduction.</p><hr><p>Old middle.</p><hr><p>Conclusion.</p>');
   const sent: string[] = [];
   const script = '<img src="https://wrong.test/image">终章。';
   mockTranslations(extension, async ({ paragraphs }) => {
@@ -155,7 +155,7 @@ test('A05/A12 · an HTTP article keeps translating after closing the popup and s
   const paragraphs = Array.from({ length: 32 }, (_, i) => `This is paragraph number ${i + 1}.`);
   await article.route('http://article.test/**', route => route.fulfill({
     contentType: 'text/html',
-    body: paragraphs.map(text => `<p style="min-height:25vh">${text}</p>`).join(''),
+    body: paragraphs.map(text => `<p style="min-height:25vh">${text}</p>`).join('<hr>'),
   }));
   await article.goto('http://article.test/');
   const sent: string[] = [];
