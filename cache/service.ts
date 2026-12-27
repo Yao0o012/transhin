@@ -5,11 +5,62 @@ import { cacheUsage, clearCache, readTranslation, touchTranslation, writeTransla
 import { pageCacheKey, selectionCacheKey } from './key';
 import { decodePage, encodePage, type ProtectedParagraph } from './page';
 
-export type CacheSummary = { enabled: boolean; count: number; bytes: number };
+type CacheAction = 'enabled' | 'disabled' | 'cleared' | 'writeFailed' | 'readFailed' | 'clearFailed' | 'toggleFailed';
+export type CacheSummary = {
+  enabled: boolean;
+  usage?: { count: number; bytes: number };
+  action?: CacheAction;
+};
+
+// Notify open settings pages without broadcasting any translation data.
+function changed() {
+  void chrome.runtime.sendMessage({ type: 'cache.changed' }).catch(() => {});
+}
+
+let latest: CacheAction | undefined;
+
+async function report(action: CacheAction) {
+  latest = action;
+  await chrome.storage.session.set({ cacheAction: action }).catch(() => {});
+  changed();
+}
+
+// null distinguishes a failed read from a healthy miss. Skip that slot's
+// subsequent write without discarding valid neighbours in the same batch.
+async function read(key: string, valid: (text: string) => boolean, signal: AbortSignal) {
+  // The database may still be opening or its result waiting for delivery,
+  // neither of which can be cancelled by aborting an active transaction.
+  const invalidated = Promise.withResolvers<null>();
+  const cancel = () => invalidated.resolve(null);
+  signal.addEventListener('abort', cancel);
+  try {
+    return await Promise.race([readTranslation(key, valid, signal), invalidated.promise]);
+  } catch {
+    if (!signal.aborted) await report('readFailed');
+    return null;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+async function update(signal: AbortSignal, write: () => Promise<void>) {
+  if (signal.aborted) return;
+  try {
+    await write();
+  } catch {
+    if (!signal.aborted) await report('writeFailed');
+  }
+}
 
 // An outstanding receipt only lives as long as this worker and its port.
-// Serialize commits with settings changes to invalidate even a quick off/on.
-let generation = 0;
+// Abort even a transaction already in progress. Settings never have to
+// wait for delayed opens or queued receipt callbacks to acquire a lock.
+let generation = new AbortController();
+
+function invalidate() {
+  generation.abort();
+  generation = new AbortController();
+}
 
 async function enabled() {
   const { cacheEnabled } = await chrome.storage.local.get('cacheEnabled');
@@ -18,23 +69,40 @@ async function enabled() {
 
 export async function handleCache(message: { type: string; enabled?: boolean }, sender: chrome.runtime.MessageSender) {
   if (extensionPage(sender) !== 'options') return;
-  return navigator.locks.request('translation-cache', async () => {
-    if (message.type === 'cache.toggle' && typeof message.enabled === 'boolean') {
-      await chrome.storage.local.set({ cacheEnabled: message.enabled });
-      generation++;
-    } else if (message.type === 'cache.clear') {
-      await clearCache();
-      generation++;
-    } else if (message.type !== 'cache.summary') return;
-    return { enabled: await enabled(), ...await cacheUsage() };
-  });
+  if (message.type === 'cache.toggle' && typeof message.enabled === 'boolean') {
+    await navigator.locks.request('translation-cache', async () => {
+      try {
+        await chrome.storage.local.set({ cacheEnabled: message.enabled });
+      } catch {
+        return report('toggleFailed');
+      }
+      invalidate();
+      await report(message.enabled ? 'enabled' : 'disabled');
+    });
+  } else if (message.type === 'cache.clear') {
+    await navigator.locks.request('translation-cache', async () => {
+      try {
+        await clearCache();
+        invalidate();
+        await report('cleared');
+      } catch {
+        await report('clearFailed');
+      }
+    });
+  } else if (message.type !== 'cache.summary') return;
+  // Inspecting usage must never hold up a settings change. A database
+  // failure leaves the switch usable, with unknown usage instead of zero.
+  const usage = await cacheUsage().catch(() => undefined);
+  const action = latest ?? await chrome.storage.session.get<{ cacheAction?: CacheAction }>('cacheAction')
+    .then(data => data.cacheAction, () => undefined);
+  return { enabled: await enabled(), usage, action };
 }
 
 export async function openPageCache(
   url: string, page: { input: TranslationRequest; paragraphs: ProtectedParagraph[]; prompt?: string },
   parse: (value: string) => TranslationReply,
 ) {
-  const original = generation;
+  const { signal } = generation;
   if (!await enabled()) return;
   const { input, paragraphs } = page;
   const prompt = page.prompt?.replaceAll('\r\n', '\n');
@@ -43,11 +111,11 @@ export async function openPageCache(
   const items = await Promise.all(paragraphs.map(async (source, index) => {
     const { id, group } = source;
     const key = await pageCacheKey(url, input, index);
-    if (!key || original !== generation) return;
+    if (!key || signal.aborted) return;
     // A corrupt slot must be evicted without losing its healthy neighbours.
     let hit: Paragraph | undefined;
     const skip = input.manual || input.missedGroups?.includes(group ?? 1);
-    const record = skip ? undefined : await readTranslation(key, text => {
+    const record = skip ? undefined : await read(key, text => {
       try {
         const item = decodePage(source, text);
         if (!item || !cacheable(item.text)) return false;
@@ -58,33 +126,31 @@ export async function openPageCache(
       } catch {
         return false;
       }
-    });
+    }, signal);
+    if (record === null) return;
     return { id, key, record, source, hit };
   }));
-  if (original !== generation) return;
+  if (signal.aborted) return;
   const entries = items.filter(item => item !== undefined);
   if (!entries.length) return;
   return {
     hits: entries.flatMap(({ hit }) => hit ?? []),
-    current: () => original === generation,
-    onHit(accepted: string[]) {
-      return navigator.locks.request('translation-cache', async () => {
-        if (original !== generation) return;
-        for (const { id, key, record } of entries) {
-          if (record && accepted.includes(id)) await touchTranslation(key, record.written);
-        }
-      });
+    current: () => !signal.aborted,
+    async onHit(accepted: string[]) {
+      if (signal.aborted) return;
+      for (const { id, key, record } of entries) {
+        if (record && accepted.includes(id)) await update(signal, () => touchTranslation(key, record.written, signal));
+      }
     },
-    write(translations: Paragraph[], accepted: string[]) {
-      return navigator.locks.request('translation-cache', async () => {
-        if (original !== generation) return;
-        for (const { id, key, source } of entries) {
-          const item = translations.find(p => p.id === id);
-          if (!item || !accepted.includes(id) || !cacheable(item.text)) continue;
-          const text = encodePage(source, item);
-          if (text) await writeTranslation(key, text);
-        }
-      });
+    async write(translations: Paragraph[], accepted: string[]) {
+      if (signal.aborted) return;
+      for (const { id, key, source } of entries) {
+        const item = translations.find(p => p.id === id);
+        if (!item || !accepted.includes(id) || !cacheable(item.text)) continue;
+        const text = encodePage(source, item);
+        if (text) await update(signal, () => writeTranslation(key, text, signal));
+      }
+      changed();
     },
   };
 }
@@ -94,13 +160,13 @@ export async function openPageCache(
 export async function openSelectionCache(
   url: string, input: SelectionRequest, parse: (value: string) => TranslationReply,
 ) {
-  const original = generation;
+  const { signal } = generation;
   if (!await enabled()) return;
   const key = await selectionCacheKey(url, input);
-  if (!key || original !== generation) return;
+  if (!key || signal.aborted) return;
   const { id, mode } = input.operation;
   let hit: TranslationReply | undefined;
-  const record = input.manual ? undefined : await readTranslation(key, text => {
+  const record = input.manual ? undefined : await read(key, text => {
     try {
       const reply = parse(JSON.stringify({ ...JSON.parse(text), id, mode }));
       if (!('result' in reply && 'cacheText' in reply && reply.cacheText === text)) return false;
@@ -109,20 +175,18 @@ export async function openSelectionCache(
     } catch {
       return false;
     }
-  });
-  if (original !== generation) return;
+  }, signal);
+  if (record === null || signal.aborted) return;
   return {
     hit,
-    current: () => original === generation,
-    onHit() {
-      return navigator.locks.request('translation-cache', async () => {
-        if (record && original === generation) await touchTranslation(key, record.written);
-      });
+    current: () => !signal.aborted,
+    async onHit() {
+      if (record && !signal.aborted) await update(signal, () => touchTranslation(key, record.written, signal));
     },
-    write(text: string) {
-      return navigator.locks.request('translation-cache', async () => {
-        if (original === generation) await writeTranslation(key, text);
-      });
+    async write(text: string) {
+      if (signal.aborted) return;
+      await update(signal, () => writeTranslation(key, text, signal));
+      changed();
     },
   };
 }
