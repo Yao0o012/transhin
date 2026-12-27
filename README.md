@@ -72,6 +72,8 @@
 
 **整页额度**　在「用量与性能」可分别修改或关闭单页和每日上限，默认 50,000 和 200,000 Token，包含输入和输出。关闭仍计量，重开按已用计算。面板分列已用和在途预留。若其他请求暂时占用了所需额度，面板显示「等待用量结算」。结算后仍在活动标签页运行的任务会自动复核。已用额度导致暂停时，保留进度和译文，调整后请点「继续」重新核对剩余正文。已发请求的结算量可能超出上限。
 
+**无痕窗口**　允许 Transhin 在无痕模式运行后，各个无痕窗口共享一份临时的当日用量。在无痕窗口打开面板可查看这份汇总。普通窗口单独计数，两边使用相同的上限设置，合计可能超过一份每日上限。关闭最后一个无痕窗口会清除临时用量和预留。已发请求仍可能计费。
+
 **划词和试译**　同篇文章的划词、整页翻译、重译和新增正文共用两项额度。试译只受每日额度限制。若剩余额度不足，浮窗或试译结果会提示受限范围。检查「用量与性能」后，请主动点「重试」或「测试翻译」。调整额度或恢复授权不会自动补发，也不会解除模型服务的限流或账户限制。
 
 整页译文尽量保留强调、斜体、删除线、行内命令和链接。译文链接使用可核实的原文目标，点击时才访问。网站反复更改链接目标时，译文链接会退为文字，请使用原链接。格式不可靠时显示完整纯文本。不能确认段落归属或还原命令与术语时，保留原文并提示重试。**完成只表示通过了结构检查。** 请对照原文核实重要的否定、数值和指代。
@@ -154,6 +156,8 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 A total without a breakdown appears as **Unsplit**. Input and output counts show how many tokens were estimated locally when reliable figures were missing. If neither the output text nor its count arrives, the estimate made before sending may be high. Check your provider's bill for actual charges. Restoring the original or switching models keeps the count for this article. Opening another article or refreshing the page starts a new page count.
 
 **Page translation limits**　Under **Usage and performance**, change or turn off either limit. The defaults are 50,000 tokens per page and 200,000 per day, including input and output. Usage still counts while a limit is off. The panel shows reserved tokens separately from usage. When other requests temporarily reserve the tokens a page needs, the panel shows **Waiting for token settlement**. Running tasks in active tabs check again automatically when those requests settle. If a limit pauses translation, your progress and translations remain. After adjusting the limits, click **Resume** to recheck the remaining text. Actual usage can exceed the reserved amount and the limit.
+
+**Incognito windows**　If you allow Transhin in Incognito, all Incognito windows share a temporary daily total. Open the panel in an Incognito window to see it. Regular windows count separately. Both use the same limit settings, so combined usage can exceed one daily limit. Closing the last Incognito window clears its usage and reservations. Your provider may still charge for requests already sent.
 
 **Selections and samples**　Selections, page translations, retranslations and new text in the same article share both limits. Samples only use the daily allowance. If a request would exceed a limit, the selection dialog or sample result tells you which one. Check **Usage and performance**, then click **Retry** or **Test translation**. Changing limits or restoring permissions won't resend a blocked request or lift provider restrictions.
 

@@ -92,6 +92,10 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
     )}</p>}
     {usage?.page && counter('page', usage.page, usage.limits.limitPage && usage.limits.pageTokenLimit)}
     {usage && counter('today', usage.today, usage.limits.limitDay && usage.limits.dailyTokenLimit)}
+    {(!panel || usage?.incognito) && <p className="text-muted">{t(
+      'Incognito windows share a temporary total. Regular windows count separately. Combined usage may exceed one daily limit.',
+      '无痕窗口共享临时用量，与普通窗口分开计算。两者合计可能超过一份每日上限。',
+    )}</p>}
     {usage && <p className="text-muted">{estimated ? t(
       'Missing counts are estimated locally. Actual charges may differ.',
       '服务未报告的用量由本机估算，实际费用以服务账单为准。',
