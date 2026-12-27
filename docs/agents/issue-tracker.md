@@ -1,10 +1,10 @@
 # GitHub Issues
 
-Transhin 的规格和任务存放在 `jnyer/transhin` 的 GitHub Issues。使用 `gh` 操作。
+Transhin 的规格和任务存放在 `Yao0o012/transhin` 的 GitHub Issues。旧地址为 `jnyer/transhin`。使用 `gh` 操作。
 
 ## 仓库与任务
 
-- 每次会话首次创建 Issue 前，用 `gh repo view --json nameWithOwner` 确认目标为 `jnyer/transhin`。若不一致，先向用户核实。
+- 每次会话首次创建 Issue 前，用 `gh repo view --json nameWithOwner` 确认目标为 `Yao0o012/transhin`。若不一致，先向用户核实。
 - 发布规格或任务时，用 `gh issue create --title "<标题>" --body-file -` 从标准输入读取正文。
 - 读取任务及讨论时，用 `gh issue view <编号> --json number,title,body,labels,comments`。
 - 用 `gh issue list --state open` 查询待处理任务，按需增加标签筛选。
