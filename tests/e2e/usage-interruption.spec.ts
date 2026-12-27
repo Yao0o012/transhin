@@ -1,4 +1,5 @@
-import { expect, test } from './extension';
+import { expect, test, type Extension } from './extension';
+import { stopWorker, worker } from './worker';
 import { customModel, notes, openSettings, saveModel } from './models';
 import { openArticle, singleParagraph, translationRequest } from './reading';
 import { selectionArticle, selectionButton, selectionRequest } from './selection';
@@ -72,15 +73,10 @@ test('D31 · disconnect, 25-second timeout and success each count at dispatch an
   expect(calls).toHaveLength(3);
 });
 
-test('D31/D42 · a buffered report after navigation cannot settle a different model’s pending request', async ({ extension }) => {
-  const article = await selectionArticle(extension, '<p>First article.</p>');
-  const settings = await openSettings(extension, article);
-  await settings.getByRole('button', { name: 'Add model' }).click();
-  await saveModel(settings, notes);
-  const worker = extension.context.serviceWorkers().find(item => item.url().includes(extension.id))!;
+async function bufferReport(extension: Extension) {
   // Hold only the first decoded HTTP body in this worker. Aborting a fetch
   // before the browser buffers it would discard the late report entirely.
-  const gate = await worker.evaluateHandle(() => {
+  return worker(extension).evaluateHandle(() => {
     const json = Response.prototype.json;
     const buffered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -95,6 +91,60 @@ test('D31/D42 · a buffered report after navigation cannot settle a different mo
     };
     return { buffered: buffered.promise, release: release.resolve };
   });
+}
+
+for (const fault of ['local', 'session'] as const) {
+  test(`D31/D39 · a buffered correction survives a ${fault} outage and worker restart`, async ({ extension }) => {
+    const article = await selectionArticle(extension, '<p>Chapter one.</p>');
+    const gate = await bufferReport(extension);
+    let calls = 0;
+    extension.mockModel(customModel.baseUrl, async () => {
+      calls++;
+      return Response.json({ usage: { total_tokens: 50_000 } });
+    });
+    const panel = await extension.openPopup(article);
+    await panel.getByRole('button', { name: 'Translate this page' }).click();
+    await gate.evaluate(state => state.buffered);
+    await panel.getByRole('button', { name: 'Restore original' }).click();
+    const today = panel.getByRole('region', { name: 'Today' });
+    await expect(today).toContainText('estimated');
+    await expect(today).toContainText('Reserved 0');
+    const failure = await worker(extension).evaluateHandle(fault => {
+      const failed = Promise.withResolvers<void>();
+      const area = chrome.storage[fault];
+      const set = area.set.bind(area);
+      area.set = (async (updates: Record<string, unknown>) => {
+        if (fault === 'local' ? 'usage' in updates : Object.keys(updates).some(name => name.startsWith('usage:'))) {
+          failed.resolve();
+          throw new Error('Storage unavailable');
+        }
+        await set(updates);
+      }) as typeof set;
+      return { observed: failed.promise };
+    }, fault);
+    await gate.evaluate(state => state.release());
+    await failure.evaluate(state => state.observed);
+    await panel.close();
+    await stopWorker(extension);
+    const reopened = await extension.openPopup(article);
+    for (const name of ['Today', 'This page']) {
+      const scope = reopened.getByRole('region', { name });
+      await expect(scope).toContainText('50000 tokens');
+      await expect(scope).toContainText('Reserved 0');
+      await expect(scope).toContainText('Model requests 1');
+    }
+    await reopened.getByRole('button', { name: 'Translate this page' }).click();
+    await expect(reopened.getByRole('alert')).toContainText('Page limit');
+    expect(calls).toBe(1);
+  });
+}
+
+test('D31/D42 · a buffered report after navigation cannot settle a different model’s pending request', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>First article.</p>');
+  const settings = await openSettings(extension, article);
+  await settings.getByRole('button', { name: 'Add model' }).click();
+  await saveModel(settings, notes);
+  const gate = await bufferReport(extension);
   const finish = Promise.withResolvers<void>();
   const sent: string[] = [];
   let first = 0, next = 0;

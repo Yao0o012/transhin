@@ -446,3 +446,34 @@ test.each(['replace', 'delete', 'rename'])('D42 · a saved sample and list reche
   expect(today.reserved).toBe(0);
   expect(today.calls ?? 0).toBe(action === 'rename' ? 1 : 0);
 });
+
+test.each(['local', 'session'] as const)('D38/D39 · a late correction survives failed %s writes and reopens with both balances intact', async area => {
+  const { data, sender } = sampleService('https://model.test/v1');
+  const address = { tabId: 4, documentId: 'document' };
+  Object.assign(chrome, { tabs: { sendMessage: async () => ({ articleId: 0 }), query: async () => [{ id: 4, incognito: false }] } });
+  data.pageTokenLimit = 200;
+  data.dailyTokenLimit = 500;
+  const messages = [{ role: 'user', content: 'Good morning.' }];
+  const store = chrome.storage[area];
+  const write = store.set;
+  const report = { calls: 1, unsplit: 220 };
+  await withUsage(address, false, messages, async attempt => {
+    await attempt.sending();
+    await attempt.sent();
+    await attempt.report({ calls: 1, input: 15, output: 15, estimatedInput: 15, estimatedOutput: 15, projectedOutput: true });
+    store.set = (async () => { throw new Error('Write unavailable'); }) as typeof write;
+    await attempt.report(report);
+    await expect(readUsage(sender)).rejects.toThrow();
+    store.set = write;
+    await attempt.report(report);
+    return 'done';
+  });
+  await expect(withUsage(address, false, messages, async () => 'sent')).resolves.toMatchObject({ limit: { page: true, today: false } });
+  vi.resetModules();
+  const restarted = await import('../usage/service');
+  const popup = { ...sender, url: 'chrome-extension://fixture/popup.html' };
+  const settled = { calls: 1, unsplit: 220, reserved: 0 };
+  for (let i = 0; i < 2; i++) {
+    await expect(restarted.readUsage(popup, address, 1)).resolves.toMatchObject({ today: settled, page: settled });
+  }
+});

@@ -122,3 +122,29 @@ test('D28/D35 · local receipts and dispatch share one daily page, including acr
   await (await restarted.reportPageUsage(address, true))({ selections: 1 });
   await expect(restarted.readUsage(sender)).resolves.toMatchObject({ today: { pages: 2, selections: 2 } });
 });
+
+test('D39/D40 · a private receipt survives a session write outage without spending it twice', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const sender = fixture();
+  const { readUsage, withUsage } = await import('./service');
+  const local = chrome.storage.local;
+  const get = local.get;
+  local.get = (async (keys: string | object) => typeof keys === 'string' ? {} : { ...keys, dailyTokenLimit: 200 }) as typeof get;
+  const session = chrome.storage.session;
+  const set = session.set;
+  const response = await withUsage('sample', true, messages, async allocation => {
+    await allocation.sending();
+    await allocation.sent();
+    session.set = (async () => { throw new Error('Session storage unavailable'); }) as typeof set;
+    await allocation.report({ calls: 1, samples: 1, unsplit: 220 });
+    return '早安';
+  });
+  expect(response).toBe('早安');
+  await expect(readUsage(sender)).rejects.toThrow();
+  session.set = set;
+  await expect(withUsage('sample', true, messages, async () => 'sent')).resolves.toMatchObject({ limit: { today: true } });
+  vi.advanceTimersByTime(26_000);
+  for (let i = 0; i < 2; i++) {
+    await expect(readUsage(sender)).resolves.toMatchObject({ today: { calls: 1, samples: 1, unsplit: 220, reserved: 0 } });
+  }
+});
