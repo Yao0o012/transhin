@@ -1,6 +1,6 @@
 # 系统架构
 
-本文描述 v0.3.0 本地加载版。先读[术语表](../GLOSSARY.md)，划词、动态正文与调度细节见[翻译引擎](architecture/translation-engine.md)。本版实测范围见[验收记录](acceptance-v0.3.0.md)，后续规划见[路线图](../ROADMAP.md)。
+本文描述 v0.4.0 本地加载版。先读[术语表](../GLOSSARY.md)，划词、动态正文与调度细节见[翻译引擎](architecture/translation-engine.md)。本版实测范围见[验收记录](acceptance-v0.4.0.md)，后续规划见[路线图](../ROADMAP.md)。
 
 ## 一次翻译经过哪些地方
 
@@ -8,22 +8,23 @@
 flowchart LR
     O["独立设置页"] -->|"配置、模型列表、试译"| B["扩展后台"]
     C["Chrome 快捷键与右键菜单"] -->|"命令与来源标签页"| B
-    P["工具栏面板"] -->|"读取脱敏模型目录与规则摘要"| B
+    P["工具栏面板"] -->|"读取脱敏目录、规则与用量摘要"| B
     P -->|"向当前文档发命令"| R["内容脚本、整页任务与划词浮窗"]
     R -->|"进度"| P
     R <-->|"提取正文，插入或移除译文"| D["主文档"]
     R <-->|"模型与规则引用、目标语言、段落或选区与结果"| B
-    B <-->|"凭据、默认项、提示词与术语表"| L["扩展本地存储"]
-    B <-->|"按配置版本共享限制"| S["扩展会话存储"]
-    B <-->|"直接发起模型请求"| M["用户指定的模型服务"]
+    B <-->|"配置、规则、普通窗口当日用量与未结预留"| L["扩展本地存储"]
+    B <-->|"账户限制、本页用量、预留与无痕临时统计"| S["扩展会话存储"]
+    B <-->|"普通窗口已接收的译文与释义"| I["扩展 IndexedDB"]
+    B <-->|"模型列表或预留额度后的翻译请求"| M["用户指定的模型服务"]
 ```
 
 ### 入口与职责
 
 | 入口 | 主要模块 | 接手时应知道的约束 |
 | --- | --- | --- |
-| [工具栏面板](../entrypoints/popup/main.tsx) | [页面选择](../ui/ReadingPanel.tsx)、[任务控制](../ui/TaskControls.tsx) | React 根据当前标签页建立文档连接。打开面板可以安装监听器，只有显式启动整页任务才扫描全文。面板关闭不销毁任务。 |
-| [独立设置页](../entrypoints/options/main.tsx) | [模型编辑器](../ui/Models.tsx)、[偏好](../ui/preferences.tsx)、[提示词](../ui/Prompts.tsx)、[用户术语表](../ui/Glossary.tsx) | 持久配置、获取列表与固定短句试译彼此独立。切换语言或外观不改变网页。 |
+| [工具栏面板](../entrypoints/popup/main.tsx) | [页面选择](../ui/ReadingPanel.tsx)、[任务控制](../ui/TaskControls.tsx)、[用量摘要](../ui/UsageSummary.tsx) | React 根据当前标签页建立文档连接。打开面板可以安装监听器，只有显式启动整页任务才扫描全文。面板关闭不销毁任务。 |
+| [独立设置页](../entrypoints/options/main.tsx) | [模型编辑器](../ui/Models.tsx)、[偏好](../ui/preferences.tsx)、[提示词](../ui/Prompts.tsx)、[用户术语表](../ui/Glossary.tsx)、[用量与性能](../ui/TokenLimits.tsx) | 持久配置、获取列表与固定短句试译彼此独立。切换语言或外观不改变网页。 |
 | [内容脚本](../entrypoints/reader.ts) | [任务](../translation/task.ts)、[阅读单元](../translation/document.ts) | 当前文档持有页面选择、任务、队列和插入节点。重复注入用同一隔离环境中的标记避免重复注册。 |
 | [整页快捷键](../translation/commands.ts) | [文档连接](../translation/reader.ts)、[页面选择](../ui/ReadingPanel.tsx) | 自 v0.2.0 起，Chrome 命令使用触发时的活动标签页。已有任务直接恢复。新任务需有可确认的偏好、有效模型及服务访问权，缺失时通过面板引导修复，不重放。 |
 | [划词快捷键与右键菜单](../entrypoints/background.ts) | [文档连接](../translation/reader.ts)、[选区校验](../selection/reader.ts) | 通过临时访问连接触发时的顶层文档，按文章编号发送 `translate-selection`。菜单文字只用于核对选区是否改变，模型输入取自文档内通过检查的实际选区。 |
@@ -33,17 +34,20 @@ flowchart LR
 
 ## 消息与生命周期
 
-接口定义见 [translation/protocol.ts](../translation/protocol.ts) 和 [models/profile.ts](../models/profile.ts)。[扩展页识别](../extension-page.ts)核对扩展 ID、主框架和页面地址，模型、提示词和术语服务分别判断该页可以读取的字段和允许的操作。
+接口定义见 [translation/protocol.ts](../translation/protocol.ts) 和 [models/profile.ts](../models/profile.ts)。[扩展页识别](../extension-page.ts)核对扩展 ID、主框架和页面地址，模型、提示词、术语、缓存和用量服务分别判断该页可以读取的字段和允许的操作。
 
 [文档连接](../translation/reader.ts)先按触发时的标签页 ID 重新向 Chrome 查询，确认仍是同一窗口的活动页、地址未变。这样新无痕窗口的首次命令也能在浏览器应用临时访问后再检查文档。注入前核对地址和文档开始时间，后续命令绑定顶层文档与文章，拒绝转交给新页面。
 
 | 通道 | 方向与用途 | 收到消息后 |
 | --- | --- | --- |
 | `model.*` | 面板或设置页 → 后台，单次消息 | 两者可 `model.read`。仅设置页可 `save`、`delete`、`default`、`list`、`test`。后台检查扩展 ID、页面地址和主框架。 |
-| `model.test`（v0.4.0 开发版） | 设置页 ↔ 后台，每次试译单独连接 | 核对保存的配置与修订号。等待并发名额时回传 `waiting`，关闭试译界面后断开连接，撤回排队或中止传输。 |
+| `model.test` | 设置页 ↔ 后台，每次试译单独连接 | 核对保存的配置与修订号。等待并发名额时回传 `waiting`，关闭试译界面后断开连接，撤回排队或中止传输。 |
 | `status`、`choose`、`start`、`retranslate`、`restore` | 面板或后台 → 当前文档 | 核对活动标签页的顶层文档，按 `tabId + documentId` 注入 `reader.js` 并发送后续命令。自 v0.2.0 起，`status` 还返回文档内的文章编号 `articleId`。后续命令携带此编号，避免服务授权期间换文章后误发。 |
 | `page.verify` | 顶层文档 → 后台 | 面板取得服务许可或整页快捷键发起任务后，后台核对原文档的网页访问、活动标签页、当前有效选择及服务许可。文档再次检查文章编号和临时选择，通过后才创建或替换任务。 |
 | `translate-selection` | 后台 → 顶层文档 | 按当前文章编号交给[划词入口](../selection/reader.ts)复核实时选区。网页小按钮从本地进入同一路径。菜单文本不作为模型输入。 |
+| `cache.summary`、`cache.toggle`、`cache.clear` | 设置页 → 后台 | 读取开关、占用和最近操作状态，切换或清空。后台以 `cache.changed` 提示刷新，不下发缓存正文。 |
+| `usage.read` | 面板或设置页 → 后台 | 读取对应窗口的当日汇总。面板另按当前活动文档读取本页用量，旧响应不能覆盖新值。 |
+| `usage.reused`、`usage.leave` | 顶层文档 → 后台 | 报告当前文章后续接收的副本数量或离开文章。无查询其他文章的接口。 |
 | `batch.limits` | 内容脚本 → 后台 | 每次整页选批读取批量和并发上限，复核发送消息的顶层文档。文档据此控制本页预取，实际发送的共享名额由后台分配。 |
 | `selection.settings` | 内容脚本 → 后台 | 返回本次划词的无密钥模型引用、目标语言、适用术语版本、界面语言和外观。短语与句段增加共用状态、风格和适用提示词引用。尚未迁移时提示打开扩展页。 |
 | `prompt.summary` | 面板或设置页 → 后台 | 读取默认提示词摘要，按需取得选择列表，不含正文。 |
@@ -51,7 +55,7 @@ flowchart LR
 | `glossary.summary` | 面板或设置页 → 后台 | 返回适用目标语言的词条数和版本，包括所有语言的保留原文项。面板不读取词条正文。 |
 | `rules.changed`、`rules.check` | 后台 ↔ 已启用的主文档 | 存储变化后只通知文档复核。整页和划词分别提交原任务的无密钥模型引用、目标、术语版本和适用提示词引用，划词另带共用状态。后台区分仍有效、模型变更与规则失效，不下发目录。 |
 | `progress:<articleId>` | 面板 ↔ 当前文章，面板存活期间的连接 | 重开面板时立即发布现有任务进度。反向传递 `pause`、`resume`、`cancel`。换文章时断开旧连接，仍打开的面板重新读取状态。 |
-| `translation` | 内容脚本 ↔ 后台，每次请求新建一个连接 | 要求同扩展、HTTP(S) 顶层文档和有效标签页。后台按配置版本、权限、限流和激活状态判断。划词排队时回传 `waiting`。实际发送前，沿本次连接回传 `verify`，原文档用 `confirmed` 确认本次输入。断开连接触发中止。 |
+| `translation` | 内容脚本 ↔ 后台，每次请求新建一个连接 | 要求同扩展、HTTP(S) 顶层文档和有效标签页。后台按配置版本、权限、限流和激活状态判断。划词排队时回传 `waiting`。`verify` 与 `confirmed` 核对本次输入，临时复核不等于已发。后台通知查询过的标识，内容脚本回报已接收标识和显示段数。断开连接触发中止。 |
 | `account.stop` | 后台 → 已有内容脚本 | 只携带配置标识、修订号、错误类别和是否来自本页整页翻译。相同版本停止后续请求，原请求所在页按直接响应统计失败段落。不会为此注入新文档。 |
 | `access.removed` | 后台 → 已连接的主文档 | 收到 Chrome 撤权事件时按主机停止对应的划词和整页请求，包括稳定等待与退避。后续授权不会重启旧操作。 |
 | `activate`、`page.access` | 后台 ↔ 已启用的顶层文档 | 标签页激活时复核网页访问权。等待正文稳定、排队、退避和请求在途期间也约每秒检查一次，后台标签页的实际间隔可能更长。明确拒绝立即停用，后台重启导致无答复时仅重查一次，仍无答复就停用。后台按发送方的标签页和文档标识执行无数据脚本，成功后唤醒队列，仍尊重手动暂停和取消。 |
@@ -70,11 +74,14 @@ flowchart LR
 | `chrome.storage.local` 的 `defaultStyle` | 风格标识及偏好修订号，缺省为通用翻译 | [风格选择](../translation/styles.ts)与其他偏好共用 `preferences` 锁。修订号防止并发覆盖。已启动的翻译固定风格，改选只影响下一次操作。 |
 | `chrome.storage.local` 的 `promptCatalog`、`glossary`、`glossaryRevisions` | 提示词和默认引用、术语表、各语言和通用范围的修订计数 | 分别在受信任上下文读写，缺省无提示词、无词条。模型、提示词和词条的修订彼此独立。 |
 | `chrome.storage.session` | [调用限制](../models/availability.ts)按 `restriction:<id>:<revision>` 保存，跨同一会话内的标签页共享 | 硬停止和限流截止时间可同时存在。对应锁保护限制合并。 |
-| `chrome.storage.local` 的 `cloudConcurrency`、`localConcurrency`（v0.4.0 开发版） | [并发设置](../ui/ConcurrencySettings.tsx)分别保存 1–8 路，云端默认 3 路、本机默认 1 路 | [后台](../entrypoints/background.ts)监听变更，更新等待队列的上限。上调后用 `activate` 唤醒活动标签页已注入的主文档，仍由原文档核对权限和任务状态。 |
-| 扩展后台内存（v0.4.0 开发版） | [翻译并发](../models/concurrency.ts)按配置 ID 和修订号维护在途数及等待队列 | 各窗口、标签页和翻译入口共用。传输结束或撤回后释放。后台重启后的校对与恢复属于 [#83](specs/v0.4.0-tickets.md)。 |
+| `chrome.storage.local` 的 `cloudConcurrency`、`localConcurrency` | [并发设置](../ui/ConcurrencySettings.tsx)分别保存 1–8 路，云端默认 3 路、本机默认 1 路 | [后台](../entrypoints/background.ts)监听变更，更新等待队列的上限。上调后用 `activate` 唤醒活动标签页已注入的主文档，仍由原文档核对权限和任务状态。 |
+| 扩展后台内存 | [翻译并发](../models/concurrency.ts)按配置 ID 和修订号维护在途数及等待队列 | 各窗口、标签页和翻译入口共用。传输结束或撤回后释放。重启时按[未结记录](#后台中断和额度存储异常83)恢复可能已发的名额。 |
 | 当前文档内存及网页 | 页面临时配置、整页任务、选区、所在句、占位内容、失败提示与译文 | 取消释放整页去重数据，保留已显示译文。恢复还会关闭划词并清除生成物，保留文档的临时选择。新文档重新初始化，任务内去重随任务结束。 |
-| `chrome.storage.local.cacheEnabled`、`chrome.storage.session.cacheAction`（v0.4.0 开发版） | 缓存开关跨重启保留，缺省开启。会话只记最近一次开关、清空结果或读写错误的状态码 | [设置页](../ui/CacheSettings.tsx)收到无正文的 `cache.changed` 后重读摘要，丢弃过时响应。数据库不可用时仍可关闭缓存，未知占用不显示为零。 |
-| 普通窗口的扩展 IndexedDB（v0.4.0 开发版） | [本地缓存](../cache/database.ts)保存摘要、版本、已接收译文及计量信息 | 由后台访问。设置页通过 [cache.*](../cache/service.ts) 读取摘要、切换开关或确认清空。内容脚本不能按键查询或枚举。无痕跳过。 |
+| `chrome.storage.local.cacheEnabled`、`chrome.storage.session.cacheAction` | 缓存开关跨重启保留，缺省开启。会话只记最近一次开关、清空结果或读写错误的状态码 | [设置页](../ui/CacheSettings.tsx)收到无正文的 `cache.changed` 后重读摘要，丢弃过时响应。数据库不可用时仍可关闭缓存，未知占用不显示为零。 |
+| `chrome.storage.local` 的 `limitPage`、`pageTokenLimit`、`limitDay`、`dailyTokenLimit` | [两项额度](../usage/limits.ts)分别开启，默认单页 50,000、每日 200,000 Token | 关闭保留原值，仍计量。设置与用量分开保存。 |
+| `chrome.storage.local.usage` | 普通窗口按日汇总及未结预留 | [用量服务](../usage/service.ts)以 `usage` 锁核对两项上限并预留。无逐页历史。跨日仅保留未结所需的旧日汇总。 |
+| `chrome.storage.session` 的 `usage`、`usageReservations`、`usage:<tabId>:<documentId>:<articleId>` | 无痕当日汇总、各窗口待结记录和逐文章计数 | 已关闭文章不重建。最后一个无痕窗口关闭时清理该会话的用量和预留。 |
+| 普通窗口的扩展 IndexedDB | [本地缓存](../cache/database.ts)保存摘要、版本、已接收译文及计量信息 | 由后台访问。设置页通过 [cache.*](../cache/service.ts) 读取摘要、切换开关或确认清空。内容脚本不能按键查询或枚举。无痕跳过。 |
 
 [缓存数据库](../cache/database.ts)按写入时间索引清除满 168 小时的条目，命中只刷新最近使用时间。[容量](../cache/entry.ts)按键和值分别序列化后的 UTF-8 总字节数计算，计入长度字段本身。后台首次打开、事务回滚后重新打开或条数变化与预期不符时，按实存条目重建内存中的摘要、最近使用时间和字节数清单，删除结构或计量损坏的条目。同键替换只计算差额，空间不足时按最近使用时间从早到晚删除，单条超出 100,000,000 字节则放弃写入。跨窗口写入依靠同一对象存储的读写事务串行执行，淘汰与写入一起提交或回滚。
 
@@ -111,7 +118,7 @@ flowchart LR
 - **网页翻译**与试译共用非流式 POST `/chat/completions`。后台设置模型 ID 和消息，读取第一条结果。整页按段落 ID 对齐，划词按操作 ID 与模式校验。详见[请求与返回校验](architecture/translation-engine.md#请求与返回校验)。
 - **数据流**只允许选定服务同源地址，远程 HTTPS，回环可用 HTTP。权限、日志、凭据和网页可见性见[数据处理说明](PRIVACY.md)。
 
-## v0.4.0 开发中的翻译用量
+## 翻译用量与额度
 
 [#62](specs/v0.4.0-tickets.md) 在[传输层](../models/transport.ts)解析服务响应后、校验译文前[提取用量](../usage/tokens.ts)。[后台](../usage/service.ts)在预留前向原文档复核文章编号，等候文档回复时不持有用量锁。服务已报告的用量不受该次译文能否显示影响。离开文章后清除对应的会话计数，结算时不会为它重建记录。
 
@@ -122,6 +129,8 @@ flowchart LR
 [#78](specs/v0.4.0-tickets.md) 将同一预留流程用于划词和试译。划词、整页及重译共用原文章与当日的余额。试译使用固定示例，只预留每日额度。拿不到预留时，[划词浮窗](../selection/reader.ts)提示单页、每日或两项受限，[试译结果](../ui/Models.tsx)提示每日受限。读者主动重试后再校验。模型账户的停止记录和等待期限仍单独生效。
 
 [#79](specs/v0.4.0-tickets.md) 区分已用额度不足和其他请求的临时预留。若单看已用量仍能满足两项上限，整页请求在用量锁内登记对相关预留的监听，归还并发名额，面板显示「等待用量结算」。相关预留结算或撤回后，[原文档](../translation/task.ts)重新选择可派发的批次，重核最新额度和请求内容。等待不消耗重试次数，取消会结束监听。划词和试译仍需读者重新发起。[多窗口及单页竞争测试](../tests/e2e/quota-competition.spec.ts)核对模型实收、并发峰值、用量和任务控制。
+
+[#80](specs/v0.4.0-tickets.md) 允许整页按顺序[移除批尾完整组](architecture/translation-engine.md#额度不足时的整组缩批和本地交付)，重新估算可发送的前缀。首组也装不下时，不跳往较低优先级。已用量导致的额度暂停保留进度和本地交付能力，须主动继续。
 
 [#81](specs/v0.4.0-tickets.md) 由后台按[本机日历](../usage/calendar.ts)计算今日和下一次零点，读取、预留和结算时重新核对。最终权限和原文检查如果跨日，传输层在交给 `fetch` 前退回原预留，按新日重新核对。请求及交付结果按发送日统计，完全本地完成的操作按接收日统计。跨日不清除在读文章的用量和预留。受每日预留影响的等待任务到零点会重新核对资格，已经额度暂停的任务仍需读者主动继续。操作面板和设置页保持打开时，也会在零点和重新聚焦时更新摘要。见[跨日和后台重启验证](../tests/e2e/usage-midnight.spec.ts)。
 
@@ -161,6 +170,11 @@ flowchart LR
 
 | 需求或故障 | 先查 | 回归方向 |
 | --- | --- | --- |
+| 旧版升级或多页编辑丢值 | `ui/preferences.tsx`、`ui/useLimitSettings.tsx` | D01–D04，核对实际旧构建、失败重试和冲突 |
+| 重读多发、误用旧译文或清空失效 | `cache/key.ts`、`cache/service.ts`、`cache/database.ts` | D05–D15，核对每处接收、索引与容量 |
+| 分组、并发与重试顺序异常 | `translation/context.ts`、`translation/task.ts`、`models/concurrency.ts` | D16–D27，对照各入口实收、峰值、重绘和退避 |
+| 用量或额度不符 | `usage/service.ts`、`usage/tokens.ts`、`usage/limits.ts` | D28–D39，区分已用与预留、发送日与接收日，覆盖故障恢复 |
+| 无痕隔离、撤权或迟到回放 | `entrypoints/background.ts`、`translation/service.ts`、`usage/service.ts` | D40–D42，比对双窗口、双服务、存储和断开时机 |
 | 规则的生效范围或版本异常 | `translation/protocol.ts`、`translation/rules.ts`、`selection/settings.ts` | C01–C07、C13、C14，区分任务快照和当前选择 |
 | 同文错位、术语或格式异常 | `translation/context.ts`、`glossary/protect.ts`、`translation/formats.ts`、`translation/outputs.ts` | C08–C12、C15–C30，核对实发分组、逐项校验及恢复 |
 | 增加模型、列表格式变化 | `models/providers.ts`、`models/transport.ts`、`ui/Models.tsx` | A02–A04，验证地址、鉴权、手填和权限拒绝 |

@@ -1,6 +1,11 @@
 # 测试与验收指南
 
-当前对照 [v0.3.0 规格 C01–C32](specs/v0.3.0.md)和[审查修复后复测](acceptance-v0.3.0.md#审查修复后复测)。同时回归 [v0.2.0 规格 B01–B25](specs/v0.2.0.md)，上次证据见[v0.2.0 复测](acceptance-v0.2.0.md#审查修复后复测)。回归[首版 A01–A13](specs/v0.1.0.md)时，保留 A06 空页零请求和 A09 旧响应不得错位的断言。另检查当前任务仍等待新正文，改写后稳定的可读版本另计并入队。历史结果见[首版记录](acceptance-v0.1.0.md)。
+对照 [v0.4.0 规格 D01–D42](specs/v0.4.0.md#v040-验收清单)与[本版验收](acceptance-v0.4.0.md)。同时回归 [C01–C32](specs/v0.3.0.md)、[B01–B25](specs/v0.2.0.md)、[A01–A13](specs/v0.1.0.md)。112 项验收场景与自动化用例是不同口径。按[任务与用户故事](specs/v0.4.0-tickets.md#按验收场景查找任务)查找原始条件，历史复测见 [v0.3.0](acceptance-v0.3.0.md#审查修复后复测)、[v0.2.0](acceptance-v0.2.0.md#审查修复后复测)和[首版](acceptance-v0.1.0.md)。
+
+- **C16** 逐项核对 4 个短段的组号 1、1、1、2 及整批只发一次。要测严格串行顺序时，显式选择一路并发。
+- **C23** 任务内等价输入继续复用。恢复后再次主动翻译，缓存开启可命中，停用则重新请求。单段或划词重试跳过读取。
+- **B25、C31** 在普通窗口核对允许缓存的实际字段，再关闭并确认清空，核对后续翻译和重启均无持久译文。另测无痕窗口及最后一个窗口关闭。
+- 保留 A06 空页零请求、A09 按标识对齐、隐藏裁切、凭据回显、退避期间原位替换与网站节点恢复的断言。空页仍等待后续正文，新版本在稳定后才有资格发送。
 
 ## 常用命令
 
@@ -17,20 +22,24 @@ pnpm test:e2e
 
 ## 整版复测
 
-在干净工作区按锁文件安装。下例使用带 `shasum` 的 macOS 环境。先确保本机有 Playwright 配套的 Chromium。独立构建三份旧版，分别走首版偏好迁移、v0.2.0 和 v0.3.0 同路径升级，保留各自的扩展标识。单独验证时可用下方的定向命令。
+在仓库根目录运行。以下命令从已提交的 `HEAD` 解出干净归档，需复测指定提交时替换第一行中的 `HEAD`。下例使用带 `shasum` 的 macOS 环境。先确保本机有 Playwright 配套的 Chromium。独立构建三份旧版，分别走首版偏好迁移、v0.2.0 和 v0.3.0 同路径升级，保留各自的扩展标识。单独验证时可用下方的定向命令。
 
 ```sh
+candidate=$(git rev-parse HEAD)
 set -e
-pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm test
 previous=$(mktemp -d)
+mkdir "$previous/candidate"
+git archive "$candidate" | tar -x -C "$previous/candidate"
 for ref in b76a6ba 517b651 fa63751
 do
   mkdir "$previous/$ref"
   git archive "$ref" | tar -x -C "$previous/$ref"
   (cd "$previous/$ref" && pnpm install --frozen-lockfile && pnpm build)
 done
+cd "$previous/candidate"
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm test
 pnpm build
 cp -R .output/chrome-mv3 "$previous/production"
 pnpm zip
@@ -44,10 +53,10 @@ shasum -a 256 "$archive"
 TRANSHIN_UPGRADE_FROM="$previous/b76a6ba/.output/chrome-mv3" \
 TRANSHIN_UPGRADE_FROM_V020="$previous/517b651/.output/chrome-mv3" \
 TRANSHIN_UPGRADE_FROM_V030="$previous/fa63751/.output/chrome-mv3" \
-pnpm exec playwright test --reporter=list
+pnpm exec playwright test --workers=2 --reporter=list
 ```
 
-保留新包的哈希值、清单、命令、操作系统与浏览器版本、测试数量和例外。两次构建及解压目录都应逐文件一致。用同一 ZIP 的独立副本补做桌面检查。完整依赖已经缓存时，安装命令可加 `--offline`。环境变量省略时，部分用例改为准备旧格式数据或直接重启当前构建，无法证明旧版升级成功。
+上述命令结束后仍在候选归档内，可继续下节对照。保留新包的哈希值、清单、命令、操作系统与浏览器版本、测试数量和例外。两次构建及解压目录都应逐文件一致。用同一 ZIP 的独立副本补做桌面检查。完整依赖已经缓存时，安装命令可加 `--offline`。环境变量省略时，部分用例改为准备旧格式数据或直接重启当前构建，无法证明旧版升级成功。
 
 ## 长文请求与显示对照
 
@@ -57,6 +66,8 @@ pnpm exec playwright test --reporter=list
 TRANSHIN_UPGRADE_FROM_V030="$previous/fa63751/.output/chrome-mv3" \
 pnpm exec playwright test tests/e2e/performance.spec.ts --workers=1 --repeat-each=3 --reporter=list
 ```
+
+[性能用例](../tests/e2e/performance.spec.ts)按浏览器的请求事件核对实际派发顺序，再按批次首个标识对应模拟服务记录，逐批比较**每个**段落、标识与组号。并发连接的收件顺序可能变化。峰值、请求次数、Token 和返回内容按照服务实收计算。另用[视区重排](../tests/e2e/viewport.spec.ts)和[单页并发](../tests/e2e/page-concurrency.spec.ts)挂起首轮并独立放行，核对换位与补位。
 
 ## 从首版升级偏好
 
@@ -69,7 +80,7 @@ TRANSHIN_UPGRADE_FROM=/path/to/v0.1.0/.output/chrome-mv3 pnpm exec playwright te
 
 其中 `Saved preferences` 用例先在旧构建通过设置页保存模型与偏好。第一次重启前，夹具保持隔离个人资料和扩展加载路径不变，在浏览器运行时重新加载当前构建，等新后台激活后再重启。只在浏览器关闭时替换文件，可能留下首版的后台监听。打开面板迁移后再次重启，核对两个文档的临时选择和本机模拟服务收到的请求。另一个用例从整页快捷键触发迁移，遇到服务授权失效时单独授权并再次触发。不要把日常使用的 Chrome 个人资料作为测试目录。
 
-整版验收保留同一环境变量，移除测试文件参数以运行全套。在干净工作区也可用 Git 归档还原旧版，无需依赖任何本地旧产物。
+仅需复测首版升级路径时，保留同一环境变量，移除测试文件参数以运行当前套件。在干净工作区也可用 Git 归档还原旧版，无需依赖任何本地旧产物。
 
 ```sh
 legacy=$(mktemp -d)
@@ -114,6 +125,12 @@ pnpm exec playwright test tests/e2e/upgrade-performance.spec.ts tests/e2e/perfor
 
 | 场景 | 重点检查 | 主要浏览器测试 |
 | --- | --- | --- |
+| D01–D04 | 新装和 v0.3.0 原路径升级、重启后两项授权、偏好与实际接收方。双语键盘校验，多窗口草稿与无空间写入 | [升级](../tests/e2e/upgrade-performance.spec.ts)、[多页编辑](../tests/e2e/performance-settings.spec.ts)、[批量](../tests/e2e/batch.spec.ts)、[并发](../tests/e2e/concurrency-settings.spec.ts)、[额度](../tests/e2e/quota.spec.ts) |
+| D05–D07、D10、D14 | 同源换路径、换模型修订及目标、改提示词、改适用词条、部分命中、无人接收、开关和清空 | [单段与改选](../tests/e2e/cache.spec.ts)、[分组](../tests/e2e/cache-groups.spec.ts)、[缓存设置](../tests/e2e/cache-control.spec.ts) |
+| D16–D20 | 比较 4、10、11 段分组和实发码点，测超长单发、稳定时间边界、三路并发和最新视区优先 | [合批](../tests/e2e/batch.spec.ts)、[相邻正文](../tests/e2e/context.spec.ts)、[跟进正文](../tests/e2e/follow-reading.spec.ts)、[视区顺序](../tests/e2e/viewport.spec.ts)、[单页并发](../tests/e2e/page-concurrency.spec.ts) |
+| D28、D30、D31 | 报告合计、未拆分、估算、按次结算和迟到校正。实收消息与原始输出独立复算 | [用量](../tests/e2e/usage.spec.ts)、[估算](../tests/e2e/usage-estimate.spec.ts)、[传输中断](../tests/e2e/usage-interruption.spec.ts)、[异常值](../usage/tokens.test.ts) |
+| D33–D36 | 两页同时竞争同一额度，核对两项预留、发前跨日、等待结算、暂停后主动继续。用[受控时区](../usage/calendar.test.ts)另测夏令时 | [额度竞争](../tests/e2e/quota-competition.spec.ts)、[跨日](../tests/e2e/usage-midnight.spec.ts) |
+| D38–D41 | 中止后台、重启浏览器、填满存储、无痕窗口关闭后马上重开。核对生效额度、名额、实发次数和全部存储区 | [中断恢复](../tests/e2e/usage-recovery.spec.ts)、[无痕用量](../tests/e2e/usage-incognito.spec.ts)、[双服务](../tests/e2e/privacy-windows.spec.ts) |
 | D05、D09、D10、D14、D24、D28、D29 | 核对面板和设置页的页数、首次显示的段落数、划词成功次数、试译、缓存查询及有效命中。测试隐藏、重挂、副本、局部重查、失败后重试和跨日 | [阅读结果统计](../tests/e2e/usage-reading.spec.ts)、[入口合计](../tests/e2e/usage-actions.spec.ts)、[部分命中](../tests/e2e/cache-groups.spec.ts)、[跨日](../tests/e2e/usage-midnight.spec.ts) |
 | D05、D17、D33、D36 | [向上选取完整组](../translation/context.test.ts)、按实发消息核对一个或两个组的预留、差 1 Token、在途竞争、超长单段与额度暂停后的部分缓存、术语及副本交付 | [整组缩批与本地交付](../tests/e2e/quota-groups.spec.ts) |
 | D01、D03、D32、D33、D36 | [单组额度边界](../usage/limits.test.ts)、中英文设置、关闭重开、实际收件复算及调低上限后超额结算。挂起最后一次权限检查后取消，核对两项预留即时释放。暂停后改写，确认继续仅发最新正文 | [整页额度](../tests/e2e/quota.spec.ts) |
@@ -148,13 +165,14 @@ pnpm exec playwright test tests/e2e/upgrade-performance.spec.ts tests/e2e/perfor
 | B08–B11、B22 | 整页命令、改选后恢复、受限页与模型授权。通过 [Chromium 窗口](../tests/e2e/browserUI.ts)派发按键，在 Chrome 扩展快捷键管理页改键和解绑 | [page-command](../tests/e2e/page-command.spec.ts) |
 | B08、B09、B12 | 划词与整页模型的共用和切换、接收方提示、重启后的自定义语言、删除与改名、已有任务隔离 | [selection-model](../tests/e2e/selection-model.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts) |
 | B13–B15、B19 | 请求在途时滚动、追加评论，核对视区和前方两屏的顺序、译文引起的换位、混排过滤、列表与表格、行内命令、明暗主题和单段重试 | [viewport](../tests/e2e/viewport.spec.ts)、[mixed-reading](../tests/e2e/mixed-reading.spec.ts) |
-| C15–C17、C23 | 观察三段逆序、四段拆分、规整空白前后的字面量、非 BMP 字符和超长单段。验证同一句在不同上文下各自对齐 | [相邻段落](../tests/e2e/context.spec.ts)、[视区排序](../translation/viewport.test.ts) |
+| C15–C17、C23 | 观察三段逆序、四段分两组同批、规整空白前后的字面量、非 BMP 字符和超长单段。验证同一句在不同上文下各自对齐 | [相邻段落](../tests/e2e/context.spec.ts)、[视区排序](../translation/viewport.test.ts) |
 | C17–C19 | 挂起首组，跳转锚点后反向滚动并改变窗口大小，检查各优先范围内的分组、顺序和隐藏边界。用浏览器可控时钟检查每 200 毫秒改写中间段时两侧先分别完成，最后改写满 1,000 毫秒才发送中间段 | [视区与预取](../tests/e2e/viewport.spec.ts)、[流式正文](../tests/e2e/follow-reading.spec.ts)、[语义边界](../tests/e2e/context.spec.ts) |
 | C22、C23 | 用端口、商店上文和重复句核对整组输入、标识与组内位置。暂停时重建副本、移除发起位置、增删前文和清空后重建，对照请求、译文链接、进度及共享重试次数 | [语境与重绘](../tests/e2e/context-reuse.spec.ts)、[单段复用](../tests/e2e/reading-redraw.spec.ts) |
 | C19、C22、C24 | 挂起同组响应后改写、隐藏和恢复正文，核对每个位置的译文、总数及实际请求。关闭面板后删除排队中间段，暂停切页后改命令和样式规则，检查继续、取消、中止连接和恢复原文 | [组内版本与控制](../tests/e2e/group-versions.spec.ts)、[任务控制](../tests/e2e/reading-controls.spec.ts)、[换文章](../tests/e2e/navigation.spec.ts) |
 | C21、C24、C25 | 在可控时钟下核对多段重试间隔、标识和单段恢复。退避期间删除中间段、重绘、切页和滚动，核对等价副本、可见段与后续新段的请求。交错注入跨页限流、账户停止，验证改风格、划词与主动试译 | [多段故障](../tests/e2e/group-outages.spec.ts)、[划词故障](../tests/e2e/selection-outages.spec.ts)、[独立配置与凭据修订](../tests/e2e/outages.spec.ts) |
 | B15、B16、B21–B23 | 空讨论区、关闭面板后新评论、初始流式文字、响应式页面及停止跟进。用可控时钟核对 999 和 1,000 毫秒时哪些单元稳定 | [follow-reading](../tests/e2e/follow-reading.spec.ts)、[稳定时间单测](../translation/stability.test.ts) |
-| B17、B18、B20 | 合成讨论页重建标题和评论，核对共享请求、行内命令差异、各位置计数、重新挂接上限与失败后手动重试 | [reading-redraw](../tests/e2e/reading-redraw.spec.ts) |
+| B17、B18、B20 | 合成讨论页重建标题和评论，核对共享请求、行内命令差异、各位置计数、修复上限与失败后手动重试。恢复原文后先核对两种命令分别命中，再停用缓存核对重新请求与任务内去重 | [reading-redraw](../tests/e2e/reading-redraw.spec.ts) |
+| B09、B11、B22 | 更换密钥后旧任务立即停止。按换密钥之前已排队和停止后才新增两种顺序核对取消数与模型实际收件，随后用整页命令恢复、重译，删除模型后再恢复 | [reading-controls](../tests/e2e/reading-controls.spec.ts) |
 | B11、B15、B17、B20–B23 | 跨面板暂停与切页、多次改写、改选和配置失效。用原生整页快捷键恢复等待稳定、在途、暂停、空闲和取消后的任务，核对请求中止、重绘后的原文和表单 | [reading-controls](../tests/e2e/reading-controls.spec.ts) |
 | B22、B23 | 锚点、换文章、前进后退、刷新和关页。检查退避与在途请求、已显示内容、授权期间的旧命令 | [navigation](../tests/e2e/navigation.spec.ts) |
 | C26、C28 | 核对调序后的强调、删除线、命令和按键，实际复制命令。跨段借用格式时检查纯文本、进度及零补发，命令丢失时只重试该段 | [行内格式](../tests/e2e/inline-formats.spec.ts)、[边界和嵌套校验](../translation/response.test.ts) |
@@ -180,7 +198,7 @@ Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../model
 
 ## 审查修复后的定向复测
 
-用已核对的生产目录，运行下列命令可重查涉及新场景的整份测试文件。其中包含既有的回归用例，总数会多于[验收记录](acceptance-v0.3.0.md#审查修复后复测)中单列的新增项。v0.4.0 整版复测仍需三条实际升级路径和完整套件。
+以下是 v0.3.0 的补修回归集。用已核对的生产目录，运行下列命令可重查涉及新场景的整份测试文件。其中包含既有的回归用例，总数会多于[验收记录](acceptance-v0.3.0.md#审查修复后复测)中单列的新增项。v0.4.0 整版复测仍需三条实际升级路径和完整套件。
 
 ```sh
 pnpm exec vitest run selection/format.test.ts translation/viewport.test.ts glossary/protect.test.ts
@@ -199,7 +217,7 @@ pnpm exec playwright test context.spec.ts context-reuse.spec.ts group-versions.s
 
 ## 普通与无痕窗口的数据边界
 
-v0.4.0 开发版在构建后运行 `pnpm exec playwright test tests/e2e/usage-incognito.spec.ts`。[D38、D40、D41](../tests/e2e/usage-incognito.spec.ts) 在两个无痕窗口交替查词、直译和翻译整页，核对普通缓存的实际键值、模拟服务收件、并发和账户限制、后台重启后的预留与暂停、最后一个窗口关闭后的清理。立即重开以 Chrome 的窗口移除事件为准。另用 [受控时钟](../usage/incognito.test.ts) 验证交给传输层后中断和结算回执丢失的情形。
+构建后运行 `pnpm exec playwright test tests/e2e/usage-incognito.spec.ts`。[D38、D40、D41](../tests/e2e/usage-incognito.spec.ts) 在两个无痕窗口交替查词、直译和翻译整页，核对普通缓存的实际键值、模拟服务收件、并发和账户限制、后台重启后的预留与暂停、最后一个窗口关闭后的清理。立即重开以 Chrome 的窗口移除事件为准。另用 [受控时钟](../usage/incognito.test.ts) 验证交给传输层后中断和结算回执丢失的情形。
 
 运行 `pnpm build` 和 `pnpm exec playwright test tests/e2e/privacy-windows.spec.ts`。[B25 与 C31 用例](../tests/e2e/privacy-windows.spec.ts)在隔离的 Chromium 个人资料中分别启动普通窗口和显式允许扩展运行的无痕窗口。仅使用合成网页、虚构密钥与本机 HTTPS 模拟服务。新窗口可能先于 Playwright 接管开始加载，网页和两个服务的请求均从本机服务端记录。
 
@@ -220,15 +238,17 @@ v0.4.0 开发版在构建后运行 `pnpm exec playwright test tests/e2e/usage-in
 
 ## 桌面 Chrome 补测
 
-记录操作系统、浏览器版本、扩展版本和测试方式。用新建的隔离个人资料和本机模拟模型，避免更改日常浏览配置。对照[本版实测](acceptance-v0.3.0.md)核实下列步骤，分别记录原生事件能否到达扩展和模型实际收到什么。不要直接调用后台处理函数来替代原生入口。
+记录操作系统、浏览器版本、扩展版本和测试方式。用新建的隔离个人资料和本机模拟模型，避免更改日常浏览配置。对照[本版实测](acceptance-v0.4.0.md#桌面-chrome-157)核实下列步骤，分别记录原生事件能否到达扩展和模型实际收到什么。不要直接调用后台处理函数来替代原生入口。
 
 用 `TRANSHIN_TEST_CHROME=1 pnpm exec playwright test tests/e2e/access-removal.spec.ts tests/e2e/authorization.spec.ts` 可在已安装的桌面 Chrome 上重跑权限用例。夹具使用独立临时个人资料、无头模式和本机模拟模型，加载已构建的 `.output/chrome-mv3/`。省略变量时使用 Playwright 配套 Chromium。实验菜单的站点屏蔽与默认界面撤销临时网页访问分别记录。
 
-同路径升级和 C31 双服务重启在常规套件中使用配套 Chromium。本机 Chrome 157 上，传入 `--load-extension` 后，夹具未检测到已加载的扩展。单独补测时仍要核对重启保留的权限，不可重装或重新授权。
+同路径升级和 C31 双服务重启在常规套件中使用配套 Chromium。v0.3.0 在桌面 Chrome 157 上曾遇到传入 `--load-extension` 后夹具未检测到已加载的扩展，复验办法见下节。v0.4.0 用[同一候选 ZIP](acceptance-v0.4.0.md#桌面-chrome-157)核对实际版本、重载、退出和重启。重启时只检查既有条目，不重装、不补授权。
+
+从 v0.3.0 升级时，在 `fa63751` 保存两份配置和两项授权，设置独立划词、技术风格、多行提示词和词条。在原加载目录替换文件，用扩展管理页重新加载，等同 ID 的新后台激活后退出浏览器。重启同一资料，先核对授权、规则、空缓存、零用量和默认设置，再主动整页和划词。核对每个服务实际收到的内容。首版升级要按清单核对新增的 `contextMenus` 固定权限，单独比对用户曾授予的主机。
 
 ### Chrome 157 双服务重启复验
 
-以下是 v0.3.0 候选包和修复包的独立复验方法。先按上文核对 ZIP，再在仓库根目录准备测试副本。只在副本中调整启动与重启准备，不改生产包、用例主体、请求与存储断言。无需旧版扩展或日常浏览器资料。
+以下保留 v0.3.0 候选包和修复包的独立复验方法。重查历史记录时请在相应旧版的归档根目录中准备测试副本并核对旧版 ZIP。当前 [v0.4.0 复测](acceptance-v0.4.0.md#桌面复验方法)使用本版包及本版断言。只在副本中调整启动与重启准备，不改生产包、用例主体、请求与存储断言。无需旧版扩展或日常浏览器资料。
 
 ```sh
 mkdir -p .output

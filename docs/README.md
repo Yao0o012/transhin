@@ -10,7 +10,7 @@
 | 具体决定过什么 | [Q1–Q50](product/decisions.md)保留四轮已确认决策及首版交付范围 | 新决定引用原编号和来源，注明替代或补充的内容，保留历史含义 |
 | 哪些功能已交付，哪些是规划 | [根路线图](../ROADMAP.md)记录版本状态，[跨版本依赖](ROADMAP.md)说明分期关系 | 范围调整或版本实际验收、合入、发布时分别更新 |
 | 术语是什么意思 | [领域术语表](../GLOSSARY.md) | 首次确认或消除歧义时更新定义，不写实现步骤 |
-| 需求、验收与任务依赖 | [GitHub Issues](https://github.com/jnyer/transhin/issues) 的批准规格、最新确认评论和原生关系 | 需求或任务变化时先核对线上记录，归档时注明状态与来源 |
+| 需求、验收与任务依赖 | [GitHub Issues](https://github.com/Yao0o012/transhin/issues) 的批准规格、最新确认评论和原生关系 | 需求或任务变化时先核对线上记录，归档时注明状态与来源 |
 | 系统实际怎样运行 | 对应提交的源码、[工程清单](../package.json)、[扩展配置](../wxt.config.ts)及可复现测试，[架构](ARCHITECTURE.md)和[翻译引擎](architecture/translation-engine.md)负责导航 | 模块职责、消息、持久化、任务语义或请求协议改变时一起维护 |
 | 重要方案为什么这样选 | 下列 ADR 记录动机、约束、取舍及来源 | 难以逆转、缺少背景容易误改且确有取舍的决策成立时 |
 | 用户能看到什么，哪些数据会离开本机 | [使用说明](../README.md)、[数据处理说明](PRIVACY.md)，核对实际请求、存储、权限和界面 | 用户操作、权限、数据范围、接收方或保留方式改变时 |
@@ -32,7 +32,11 @@ ADR 用递增编号和具体英文短名。若改变已有方案，新 ADR 说�
 
 ## 版本规格
 
-v0.4.0 成本与性能见 [GitHub Issue #58](https://github.com/Yao0o012/transhin/issues/58)、[规格快照](specs/v0.4.0.md)和[版本衔接](ROADMAP.md#v040-的规格约定)。[32 个子任务与直接前置](specs/v0.4.0-tickets.md)记录拆分时的 64 条直接阻塞关系。可按 [D01–D42](specs/v0.4.0.md#v040-验收清单) 查找[对应任务与用户故事](specs/v0.4.0-tickets.md#按验收场景查找任务)。尚未实施或验收。
+v0.4.0 成本与性能见 [GitHub Issue #58](https://github.com/Yao0o012/transhin/issues/58)、[规格快照](specs/v0.4.0.md)和[版本衔接](ROADMAP.md#v040-的规格约定)。[32 个子任务与直接前置](specs/v0.4.0-tickets.md)记录拆分时的 64 条直接阻塞关系。可按 [D01–D42](specs/v0.4.0.md#v040-验收清单) 查找[对应任务与用户故事](specs/v0.4.0-tickets.md#按验收场景查找任务)。
+
+- [本地候选验收](acceptance-v0.4.0.md)记录构建与 ZIP 校验、三个旧构建的升级、桌面 Chrome、A 至 D 共 112 项场景和未验证项。核对 C16、C23、B25、C31 的新口径。
+- [性能对照](performance-v0.4.0.md)记录合成材料、请求数、实发段数、并发峰值、用量与耗时。对照[测试指南](TESTING.md#普通与无痕窗口的数据边界)复测缓存和无痕窗口。
+- [翻译用量与额度](ARCHITECTURE.md#翻译用量与额度)说明预留、跨日与中断恢复。[整页译文缓存](architecture/translation-engine.md#整页译文缓存)和[权限与数据](PRIVACY.md)说明本机留存与回放。
 
 v0.3.0 翻译质量见 [GitHub Issue #34](https://github.com/jnyer/transhin/issues/34)、[规格快照](specs/v0.3.0.md)和[版本衔接](ROADMAP.md#v030-的规格约定)。[23 个子任务与直接依赖](specs/v0.3.0-tickets.md)记录拆分时的 GitHub 关系。可按 [C01–C32 查找用户故事和具体任务](specs/v0.3.0-tickets.md#按验收场景查找任务)，核对 [#57](https://github.com/jnyer/transhin/issues/57) 的交付范围。
 
