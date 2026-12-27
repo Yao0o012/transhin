@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { TranslationRequest } from '../translation/protocol';
-import { pageCacheKey } from './key';
+import { literalDigest, pageCacheKey } from './key';
 
 test('D07 · reuse depends on the origin, source and effective translation rules', async () => {
   const url = 'https://reader.test/article';
@@ -32,19 +32,34 @@ test('D07 · reuse depends on the origin, source and effective translation rules
   expect(new Set(keys).size).toBe(keys.length);
 });
 
-test('unsupported inputs never fall back to matching the bare text of one paragraph', async () => {
+test('D08 · commands, breaks and semantic spans belong to the whole context, excluding operation IDs', async () => {
   const paragraph = { id: 'first', text: 'Keep this private.' };
   const input: TranslationRequest = {
     model: { id: 'a', revision: 1, modelId: 'model', provider: 'custom', baseUrl: 'https://model.test/v1' },
     style: 'general', glossaryRevision: '1:0', target: 'Simplified Chinese', paragraphs: [paragraph],
   };
-  const complex: TranslationRequest['paragraphs'][] = [
+  const url = 'http://reader.test';
+  const strong = { id: 'f0', kind: 'strong' as const, start: 0, end: 4 };
+  const code = { id: 'other', text: 'Keep [[CODE_0]] private.' };
+  const key = (first: TranslationRequest['paragraphs'][number], literals = ['run  --local']) =>
+    pageCacheKey(url, { ...input, paragraphs: [first, { ...code, literalDigest: literalDigest(literals) }] }, 1);
+  const original = await key({ ...paragraph, formats: [strong] });
+  expect(original).toMatch(/^[0-9a-f]{64}$/);
+  expect(await key({ ...paragraph, id: 'new', formats: [{ ...strong, id: 'new-format' }] })).toBe(original);
+  const keys = await Promise.all([
+    original, key(paragraph), key({ ...paragraph, breaks: [4] }), key({ ...paragraph, breaks: [5] }),
+    key({ ...paragraph, formats: [{ ...strong, kind: 'em' }] }),
+    key({ ...paragraph, formats: [{ ...strong, start: 5, end: 9 }] }),
+    key({ ...paragraph, formats: [strong] }, ['run --local']),
+  ]);
+  for (const entry of keys) expect(entry).toMatch(/^[0-9a-f]{64}$/);
+  expect(new Set(keys).size).toBe(keys.length);
+
+  // Missing literal digests still disqualify the entire group.
+  for (const paragraphs of [
     [paragraph, { id: 'other', text: 'Keep [[CODE_0]] private.' }],
-    [{ ...paragraph, formats: [{ id: 'f0', kind: 'em', start: 0, end: 4 }] }],
-    [{ ...paragraph, breaks: [4] }],
     [{ ...paragraph, text: 'Keep [[CODE_0]] private.' }],
-  ];
-  for (const paragraphs of complex) {
+  ]) {
     expect(await pageCacheKey('https://reader.test', { ...input, paragraphs })).toBeUndefined();
   }
 });

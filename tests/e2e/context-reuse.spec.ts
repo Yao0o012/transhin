@@ -64,8 +64,8 @@ test('C23 · a paused discussion shares in-flight context by group and position,
   await panel.getByRole('button', { name: 'Translate this page' }).click();
   await expect(panel.getByText('9 completed')).toBeVisible();
   await expect(paragraphs).toHaveText([...ports, ...shops, ...ports]);
-  // The shop group is plain text. Its earlier, accepted context is a cache hit.
-  expect(sent).toEqual([connection, business, connection]);
+  // Both the linked context and the plain group can now be replayed.
+  expect(sent).toEqual([connection, business]);
   await expect(links).toHaveCount(2);
   await expect(links.first()).toHaveAttribute('href', 'https://reader.test/first');
   await expect(links.last()).toHaveAttribute('href', 'https://reader.test/second');

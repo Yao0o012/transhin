@@ -10,12 +10,14 @@ export async function pageCacheKey(url: string, input: TranslationRequest, index
   const item = paragraphs[index];
   if (!item) return;
   const group = paragraphs.filter(p => p.group === item.group);
-  if (group.some(p => p.breaks?.length || p.formats?.length || p.text.match(codeMarkers))) return;
+  if (group.some(p => !p.literalDigest && p.text.match(codeMarkers))) return;
   return digest([
-    'cache:1', 'page:1', new URL(url).origin, 'auto', target,
+    'cache:1', 'page:2', new URL(url).origin, 'auto', target,
     model.id, model.revision, model.provider, model.baseUrl, model.modelId,
     style, prompt?.id, prompt?.revision, glossaryRevision,
-    group.map(p => p.text), group.indexOf(item),
+    group.map(p => [
+      p.text, p.literalDigest, p.breaks, p.formats?.map(({ kind, start, end }) => [kind, start, end]),
+    ]), group.indexOf(item),
   ]);
 }
 

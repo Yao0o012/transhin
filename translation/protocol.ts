@@ -25,7 +25,7 @@ export type TranslationRequest = PageSelection & {
   manual?: boolean;
   // Batch-local group numbers already checked with the same exact context.
   missedGroups?: number[];
-  paragraphs: (Paragraph & { breaks?: number[]; group?: number })[];
+  paragraphs: (Paragraph & { breaks?: number[]; group?: number; literalDigest?: string })[];
 };
 // The port is unique to this request and the originating document.
 export type DispatchVerification = { verify: true; limits?: BatchLimits; provisional?: true };
