@@ -1,5 +1,9 @@
 # Transhin v0.4.0 本地加载版验收
 
+[审查修复后复测](#审查修复后复测)另列修复后的包和结果。[两份审查及处理对照](reviews/v0.4.0.md)以 `396d1c9` 为受审提交。下方首轮的验收判断、两项失败及修正后复跑均保留在原有受测提交下。
+
+## 首轮验收
+
 2026-12-27，按 [#90](https://github.com/Yao0o012/transhin/issues/90) 和 [#58 的交付要求](specs/v0.4.0.md#性能对照与交付要求)复测。基线为 v0.3.0 `fa63751`，本次受测代码为集成提交 `0767f03`。本记录只覆盖本地候选包。修正提交 `44a5538` 和 `baadb98` 更新测试与观察方法，生产代码未变。后续审查、修复、合入 `main`、任务关闭和正式发布分别核对。
 
 **结合原始全套和修正后的定向复测，112 项场景中有 107 项通过、5 项部分验证。** A 组 13/13、B 组 22/25、C 组 30/32、D 组 42/42 通过。B02、B10、B11、C13、C32 的[入口与平台缺口](#平台和入口缺口)仍在。
@@ -337,3 +341,59 @@ TRANSHIN_TEST_CHROME=1 pnpm exec playwright test --workers=1 --reporter=list \
 - **受控实验**　隔离浏览器使用合成手册、讨论页、技术页和动态回复。本机模拟模型逐次记录实收、断开、峰值和约定用量。仅验证扩展行为、已观察的请求、存储和日志。复杂裁切无法确认完全可见时可能保守漏译。未做浏览器磁盘或系统日志取证。
 - **真实网页**　本次未访问真实网站或私密资料。首版网页抽样、既往候选或审查修复结果均未算入本次统计。
 - **真实服务**　未使用真实凭据、付费调用或真实供应商接口。长文计时和估算不能证明真实服务的速度、费用或翻译质量。
+
+## 审查修复后复测
+
+### 首轮修复包
+
+2026-12-27，`454b73100163466cc9dc02e2b0070f2587a26371` 包含[审查后的 14 个提交](reviews/v0.4.0.md#修复对照)。受测系统、Node.js、pnpm、TypeScript、WXT、Vitest、Playwright 和配套 Chromium 版本与[首轮记录](#候选包与复测命令)相同。以下数量均独立于首轮候选和修复过程中的定向复测。
+
+- **构建**　从 Git 导出 245 个文件，按原锁文件离线安装，复用 181 个包、零下载。安装前后锁文件的 SHA-256 均为 `18f72b9627349f4ac75dbc0b7392f5116ff28fe323f45d53a302cd5898b56dcf`。类型检查通过，Vitest 24 个文件、164/164 通过，无跳过。生产构建和 ZIP 构建通过。
+- **受测包**　`transhin-0.4.0-chrome.zip` 为 202,822 字节，SHA-256 为 `3889238b7677d45878f4ba3d07d297373c583f3ef2f0943b49fd2a217e3f09c2`。压缩校验通过，解压后 19 个文件共 543,035 字节，与两次构建的生产目录逐文件一致。MV3、0.4.0，包含 5 个图标和许可证。固定权限仍为 `storage`、`activeTab`、`scripting`、`contextMenus`，HTTP(S) 主机权限可选。
+- **独立性能对照**　[两版各三轮](performance-v0.4.0.md#审查修复后复测) 6/6 通过。冷读 34 段实发从 12 批减至 9 批，原样重读全命中零请求，只改一节时 1 批 3 段。首条出现时间有早有晚。未用模拟结果推算真实模型的速度、价格或翻译质量。
+- **回执恢复**　[六种受控时序](reviews/v0.4.0.md#回执恢复的边界)另行模拟会话写入持续失败。后台仍在时可恢复可靠回执。后台先退出时，无痕首笔及尚未暂存的普通窗口迟到更正在此提交上都可能只剩估算。浏览器用例中已成功暂存、仅日或页汇总写入失败的情况与此分开核对。
+
+复现时使用[整版复测](TESTING.md#整版复测)的三份旧包，分别由 `b76a6ba`、`517b651`、`fa63751` 按各自锁文件重建。以下命令从仓库根目录运行，`previous` 指向这三个提交目录的父目录。独立对照使用不同输出目录，实际运行与全套并行。
+
+```sh
+set -e
+set -o pipefail
+export TRANSHIN_UPGRADE_FROM="$previous/b76a6ba/.output/chrome-mv3"
+export TRANSHIN_UPGRADE_FROM_V020="$previous/517b651/.output/chrome-mv3"
+export TRANSHIN_UPGRADE_FROM_V030="$previous/fa63751/.output/chrome-mv3"
+suite=$(mktemp -d)
+mkdir "$suite/archive"
+git archive 454b731 | tar -x -C "$suite/archive"
+cd "$suite/archive"
+pnpm install --offline --frozen-lockfile
+pnpm typecheck
+pnpm test
+pnpm build
+cp -R .output/chrome-mv3 "$suite/production"
+pnpm zip
+archive=.output/transhin-0.4.0-chrome.zip
+unzip -t "$archive"
+unzip -q "$archive" -d "$suite/unpacked"
+diff -qr "$suite/production" "$suite/unpacked"
+diff -qr .output/chrome-mv3 "$suite/unpacked"
+node -e "const m=require('./.output/chrome-mv3/manifest.json'); require('node:assert/strict').deepEqual([m.manifest_version,m.version],[3,'0.4.0'])"
+shasum -a 256 "$archive" pnpm-lock.yaml
+pnpm exec playwright test --workers=2 --reporter=list
+```
+
+以下命令在同一归档目录内分别运行，使用相同的升级变量。全套一旦失败，上面的 `set -e` 会退出脚本，请保留原始结果。
+
+```sh
+pnpm exec playwright test tests/e2e/performance.spec.ts --workers=1 --repeat-each=3 \
+  --reporter=list --output="$suite/performance-results"
+pnpm exec playwright test tests/e2e/cache-groups.spec.ts:228 --workers=1 --repeat-each=3 \
+  --reporter=list --output="$suite/d10-recheck-results"
+pnpm exec playwright test tests/e2e/cache-groups.spec.ts:228 tests/e2e/cache-retention.spec.ts:243 \
+  --workers=2 --repeat-each=3 --reporter=list --output="$suite/d10-pair-results"
+```
+
+### 首轮修复包的浏览器复测
+
+使用两个工作进程启动 82 个文件共 570 项 Playwright 测试，保留三代旧版升级变量。第 62 项 `cache-groups.spec.ts:228`（D10）在[授权准备](../tests/e2e/permission.ts)中止。等待 5 秒后原生授权框的按钮数为 0，预期为 2。尚未进入正文消失后仅允许可见副本确认缓存的断言。同包同用例单进程独立复跑 3/3 通过，23.086 秒。另从同一提交解出独立副本并使用原 ZIP，搭配当时并行的 D13 两进程复跑三轮，6/6 通过，25.444 秒。复跑结果单列，不覆盖首次失败。
+
+另外用临时脚本复用原测试的设置、保存和授权操作，单独观察授权框 10 次，均可加载模型。每次都能观察到受信任点击、焦点及用户激活，点击后 306–370 毫秒首次观察均为 1 个弹框、2 个按钮。没有复现首次失败，无法确定当时未找到按钮的原因。此组探测未计入整版用例。
