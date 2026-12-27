@@ -20,6 +20,7 @@ type Dispatch = {
   submitted?: () => void;
   sent?: () => Promise<void>;
   report?: (tokens: UsageTotals) => Promise<void>;
+  endProjection?: () => Promise<void>;
 };
 
 type ChatMessage = { role: 'user' | 'system'; content: string };
@@ -94,14 +95,17 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
     if (projection && dispatch.report) {
       const content = Array.isArray(reply?.data?.choices) ? reply.data.choices[0]?.message?.content : undefined;
       const report = dispatch.report;
-      await report({ ...settleTokens(reply?.data?.usage, projection, content), calls: 1 });
+      const tokens = settleTokens(reply?.data?.usage, projection, content);
+      await report({ ...tokens, calls: 1 });
       if (!reply && transport.aborted) {
         // A body already buffered when we cancelled may finish decoding.
         // Only its reliable usage can amend this attempt, never its text.
         void reading.then(({ data }) => {
           const tokens = reportedTokens(data?.usage);
           if (tokens) return report({ ...tokens, calls: 1 });
-        }).catch(() => {});
+        }).finally(dispatch.endProjection).catch(() => {});
+      } else if (tokens.projectedOutput) {
+        await dispatch.endProjection?.().catch(() => {});
       }
     }
   }

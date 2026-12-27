@@ -98,6 +98,7 @@ test('D38 · stop during a page request and a queued sample, resume only a new s
   await expect(page!).toContainText('Model requests 1');
   for (const scope of scopes(after)) await expect(scope).toContainText('Reserved 0');
   await expect(after.getByText(/Estimates for these requests may be high/)).toBeVisible();
+  await expect(after.getByText(/Statistics may be incomplete/i)).toBeVisible();
   expect(sent).toEqual(['Orphaned marker.', 'sample']);
 });
 

@@ -135,8 +135,8 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
       '服务未报告的用量由本机估算，实际费用以服务账单为准。',
     ) : t('Service-reported usage', '服务报告用量')}</p>}
     {(usage?.page?.projectedOutput || usage?.today.projectedOutput) && <p className="text-muted">{t(
-      'Some replies had no text or output count. Estimates for these requests may be high.',
-      '部分请求未收到输出文本或输出用量，按发送前的预估计入，结果可能偏高。',
+      'Some replies had no text or output count. Estimates for these requests may be high. Statistics may be incomplete.',
+      '部分请求未收到输出文本或输出用量，按发送前的预估计入，结果可能偏高。统计可能不完整。',
     )}</p>}
     {!panel && <p className="mt-2 text-muted">{t(
       'Unsplit tokens count toward the total. Sent requests can still be billed if you leave the page or the translation fails.',

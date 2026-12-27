@@ -93,7 +93,7 @@ async function bufferReport(extension: Extension) {
   });
 }
 
-for (const fault of ['local', 'session'] as const) {
+for (const fault of ['local', 'session', 'session staging'] as const) {
   test(`D31/D39 · a buffered correction survives a ${fault} outage and worker restart`, async ({ extension }) => {
     const article = await selectionArticle(extension, '<p>Chapter one.</p>');
     const gate = await bufferReport(extension);
@@ -111,10 +111,13 @@ for (const fault of ['local', 'session'] as const) {
     await expect(today).toContainText('Reserved 0');
     const failure = await worker(extension).evaluateHandle(fault => {
       const failed = Promise.withResolvers<void>();
-      const area = chrome.storage[fault];
+      const area = chrome.storage[fault === 'local' ? 'local' : 'session'];
       const set = area.set.bind(area);
       area.set = (async (updates: Record<string, unknown>) => {
-        if (fault === 'local' ? 'usage' in updates : Object.keys(updates).some(name => name.startsWith('usage:'))) {
+        const fail = fault === 'local' ? 'usage' in updates
+          : fault === 'session staging' ? !!updates.usageCorrection
+          : Object.keys(updates).some(name => name.startsWith('usage:'));
+        if (fail) {
           failed.resolve();
           throw new Error('Storage unavailable');
         }
@@ -124,6 +127,12 @@ for (const fault of ['local', 'session'] as const) {
     }, fault);
     await gate.evaluate(state => state.release());
     await failure.evaluate(state => state.observed);
+    // Finish the ongoing usage transaction before simulating worker loss.
+    // No successful session write can slip in between here and the restart.
+    if (fault === 'session staging') {
+      const durable = await panel.evaluate(() => navigator.locks.request('usage', () => chrome.storage.local.get('usage')));
+      expect(JSON.stringify(durable)).not.toMatch(/Chapter one|reader\.test|usage:|tabId|documentId/);
+    }
     await panel.close();
     await stopWorker(extension);
     const reopened = await extension.openPopup(article);

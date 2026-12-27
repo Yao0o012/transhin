@@ -34,6 +34,7 @@ function sampleService(baseUrl: string, permitted = async () => true) {
         onChanged: { addListener() {}, removeListener() {} },
         get: async (key: string) => ({ [key]: structuredClone(session[key]) }),
         set: async (values: Record<string, unknown>) => { Object.assign(session, values); },
+        remove: async (name: string) => { delete session[name]; },
       },
     },
   });
