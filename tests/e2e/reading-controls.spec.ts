@@ -127,53 +127,76 @@ test('B11/B17/B20/B21 · repeated tab changes preserve a manual pause and only t
   expect(sent).toEqual(['First.', 'Second.', 'Final.']);
 });
 
-test('B09/B11/B22 · the page shortcut restores after a changed revision stops new comments and after model deletion', async ({ extension }) => {
-  const article = await openArticle(extension, '<p>Opening.</p>');
-  const sent: string[][] = [];
-  mockTranslations(extension, ({ paragraphs, target }, request) => {
-    const { id, text } = singleParagraph(paragraphs);
-    sent.push([request.headers.get('authorization')!, target, text]);
-    return [{ id, text: '译 ' + text }];
+for (const timing of ['queued', 'later'] as const) {
+  test(`B09/B11/B22 · the page shortcut restores after a revision change with a ${timing} comment and after model deletion`, async ({ extension }) => {
+    const article = await openArticle(extension, '<p>Opening.</p>');
+    const sent: string[][] = [];
+    mockTranslations(extension, ({ paragraphs, target }, request) => {
+      const { id, text } = singleParagraph(paragraphs);
+      sent.push([request.headers.get('authorization')!, target, text]);
+      return [{ id, text: '译 ' + text }];
+    });
+    const initial = await extension.openPopup(article);
+    await initial.getByRole('button', { name: 'Translate this page' }).click();
+    await extension.answerPermission(true);
+    await expect(initial.getByText('1 completed')).toBeVisible();
+    await initial.getByRole('combobox', { name: 'Target language' }).selectOption('Japanese');
+    const addComment = () => article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<article><p>Comment.</p></article>'));
+    if (timing === 'queued') {
+      await initial.getByRole('button', { name: 'Pause' }).click();
+      await addComment();
+      await expect(initial.getByText('1 pending')).toBeVisible();
+    }
+    await initial.close();
+
+    const replacement = { ...customModel, apiKey: 'synthetic-replacement' };
+    const settings = await openSettings(extension, article);
+    await saveModel(settings, replacement);
+    await settings.close();
+    const stopped = await extension.openPopup(article);
+    await expect(stopped.getByRole('heading', { name: 'Stopped' })).toBeVisible();
+    await expect(stopped.getByRole('alert')).toContainText('The model settings changed.');
+    if (timing === 'later') {
+      await addComment();
+      // Give the new comment a full stability interval after the task has stopped.
+      await new Promise(resolve => setTimeout(resolve, 1200));
+    }
+    await expect(stopped.getByText('1 completed')).toBeVisible();
+    await expect(stopped.getByText('0 failed')).toBeVisible();
+    await expect(article.locator('p')).toHaveText(['Opening.译 Opening.', 'Comment.']);
+    if (timing === 'queued') {
+      await expect(stopped.getByText('1 / 2')).toBeVisible();
+      await expect(stopped.getByText('1 cancelled')).toBeVisible();
+    } else {
+      await expect(stopped.getByText('1 / 1')).toBeVisible();
+      await expect(stopped.getByText('0 cancelled')).toBeVisible();
+    }
+    await expect(stopped.getByRole('button', { name: 'Retranslate' })).toBeEnabled();
+    // The next shortcut checks the exact arrival order at the replacement account.
+    await stopped.evaluate(() => chrome.storage.local.set({ cloudConcurrency: 1 }));
+    await stopped.close();
+    await extension.shortcut('Y');
+    await expect(article.locator('p')).toHaveText(['Opening.', 'Comment.']);
+    expect(sent).toEqual([['Bearer synthetic-reading-key', 'Simplified Chinese', 'Opening.']]);
+
+    await extension.shortcut('Y');
+    await expect(article.locator('p')).toHaveText(['Opening.译 Opening.', 'Comment.译 Comment.']);
+    const editor = await openSettings(extension, article);
+    editor.once('dialog', dialog => dialog.accept());
+    await editor.getByRole('button', { name: 'Delete Reading' }).click();
+    await expect(editor.getByLabel('Display name')).toHaveValue('');
+    await editor.close();
+    await extension.shortcut('Y');
+    await expect(article.locator('p')).toHaveText(['Opening.', 'Comment.']);
+    const restored = await extension.openPopup(article);
+    await expect(restored.getByRole('button', { name: 'Set up a model' })).toBeVisible();
+    expect(sent).toEqual([
+      ['Bearer synthetic-reading-key', 'Simplified Chinese', 'Opening.'],
+      ['Bearer synthetic-replacement', 'Japanese', 'Opening.'],
+      ['Bearer synthetic-replacement', 'Japanese', 'Comment.'],
+    ]);
   });
-  const initial = await extension.openPopup(article);
-  await initial.getByRole('button', { name: 'Translate this page' }).click();
-  await extension.answerPermission(true);
-  await expect(initial.getByText('1 completed')).toBeVisible();
-  await initial.getByRole('combobox', { name: 'Target language' }).selectOption('Japanese');
-  await initial.close();
-
-  const replacement = { ...customModel, apiKey: 'synthetic-replacement' };
-  const settings = await openSettings(extension, article);
-  await saveModel(settings, replacement);
-  await settings.close();
-  await article.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<article><p>Comment.</p></article>'));
-  const stopped = await extension.openPopup(article);
-  await expect(stopped.getByRole('heading', { name: 'Stopped' })).toBeVisible();
-  await expect(stopped.getByText('1 completed')).toBeVisible();
-  await expect(stopped.getByText('1 cancelled')).toBeVisible();
-  await expect(stopped.getByRole('button', { name: 'Retranslate' })).toBeEnabled();
-  await stopped.close();
-  await extension.shortcut('Y');
-  await expect(article.locator('p')).toHaveText(['Opening.', 'Comment.']);
-  expect(sent).toEqual([['Bearer synthetic-reading-key', 'Simplified Chinese', 'Opening.']]);
-
-  await extension.shortcut('Y');
-  await expect(article.locator('p')).toHaveText(['Opening.译 Opening.', 'Comment.译 Comment.']);
-  const editor = await openSettings(extension, article);
-  editor.once('dialog', dialog => dialog.accept());
-  await editor.getByRole('button', { name: 'Delete Reading' }).click();
-  await expect(editor.getByLabel('Display name')).toHaveValue('');
-  await editor.close();
-  await extension.shortcut('Y');
-  await expect(article.locator('p')).toHaveText(['Opening.', 'Comment.']);
-  const restored = await extension.openPopup(article);
-  await expect(restored.getByRole('button', { name: 'Set up a model' })).toBeVisible();
-  expect(sent).toEqual([
-    ['Bearer synthetic-reading-key', 'Simplified Chinese', 'Opening.'],
-    ['Bearer synthetic-replacement', 'Japanese', 'Opening.'],
-    ['Bearer synthetic-replacement', 'Japanese', 'Comment.'],
-  ]);
-});
+}
 
 test('B11/B15/B22 · new comments use the original account and target until retranslation aborts the old request', async ({ extension }) => {
   const article = await openArticle(extension, '<p>Original.</p>');

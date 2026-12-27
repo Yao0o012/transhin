@@ -1,3 +1,4 @@
+import { cacheEntries } from './cache';
 import { expect, test } from './extension';
 import { customModel } from './models';
 import { serial, mockTranslations, openArticle, translated, translationRequest, singleParagraph } from './reading';
@@ -28,15 +29,45 @@ test('B18 · identical queued and later comments share a result but keep indepen
   await expect(popup.getByText('4 / 4')).toBeVisible();
   await expect(popup.getByText('3 completed')).toBeVisible();
   await expect(popup.getByText('1 skipped')).toBeVisible();
-  await expect(comments).toHaveText(['Run two here.命令 2 two', first, first]);
+  const originals = ['Run two here.', 'Run one here.', 'Run one here.'];
+  const accepted = ['Run two here.命令 2 two', first, first];
+  await expect(comments).toHaveText(accepted);
   expect(sent).toEqual(['Run [[CODE_0]] here.', 'Run [[CODE_0]] here.']);
+  await expect.poll(async () => (await cacheEntries(popup)).map(entry => entry.value.text).sort())
+    .toEqual([1, 2].map(n => JSON.stringify({ text: '命令 ' + n + ' [[CODE_0]]' })));
 
+  // The two commands have distinct cache keys despite identical text on the wire.
+  const usage = popup.getByRole('region', { name: 'This page', exact: true });
+  await expect(usage).toContainText('Cache hits 0 · Queries 2');
   await popup.getByRole('button', { name: 'Restore original' }).click();
-  await expect(comments).toHaveText(['Run two here.', 'Run one here.', 'Run one here.']);
+  await expect(comments).toHaveText(originals);
   await popup.getByRole('button', { name: 'Translate this page' }).click();
   await expect(popup.getByText('3 completed')).toBeVisible();
+  await expect(comments).toHaveText(accepted);
+  await expect(usage).toContainText('Cache hits 2 · Queries 4');
+  expect(sent).toHaveLength(2);
+  await expect.poll(async () => (await cacheEntries(popup)).filter(({ value }) => value.used > value.written)).toHaveLength(2);
+  const cached = await cacheEntries(popup);
+  await popup.getByRole('button', { name: 'Restore original' }).click();
+  await expect(comments).toHaveText(originals);
+  await popup.close();
+
+  // Disable persistent reuse. Use one slot to keep the service receipt order deterministic.
+  const settings = await extension.context.newPage();
+  await settings.goto(`chrome-extension://${extension.id}/options.html#usage`);
+  await settings.getByRole('checkbox', { name: 'Local translation cache' }).uncheck();
+  await expect(settings.getByText('Cache turned off.')).toBeVisible();
+  await settings.getByLabel('Cloud requests').fill('1');
+  await settings.getByLabel('Cloud requests').press('Enter');
+  await expect(settings.getByText('Concurrency settings saved')).toBeVisible();
+  await settings.close();
+  const fresh = await extension.openPopup(article);
+  await fresh.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(fresh.getByText('3 completed')).toBeVisible();
   await expect(comments).toHaveText(['Run two here.命令 3 two', 'Run one here.命令 4 one', 'Run one here.命令 4 one']);
-  expect(sent).toHaveLength(4);
+  expect(sent).toEqual(Array(4).fill('Run [[CODE_0]] here.'));
+  await expect(fresh.getByRole('region', { name: 'This page', exact: true })).toContainText('Cache hits 2 · Queries 4');
+  expect(await cacheEntries(fresh)).toEqual(cached);
 });
 
 test('B17/B18 · an in-flight response still belongs to its original request when only a new recipient remains readable', async ({ extension }) => {
