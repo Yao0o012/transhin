@@ -77,6 +77,26 @@ async function observe(article: Page) {
 const phases = ['cold', 'reread', 'changed', 'disabled'] as const;
 type Phase = typeof phases[number];
 
+// Concurrent connections can reach the model in a different order. Check
+// priority at browser dispatch, matching every received batch including IDs.
+function observeDispatch(extension: Extension) {
+  const sent: Paragraph[][] = [];
+  extension.context.on('request', request => {
+    if (request.method() === 'POST' && request.url() === customModel.baseUrl + '/chat/completions') {
+      sent.push(JSON.parse(request.postDataJSON().messages[1].content).paragraphs);
+    }
+  });
+  return (received: Paragraph[][]) => {
+    const dispatched = sent.splice(0);
+    const byId = new Map(received.map(batch => [batch[0]!.id, batch]));
+    expect(byId.size).toBe(received.length);
+    expect(dispatched).toHaveLength(received.length);
+    expect(new Set(dispatched.map(batch => batch[0]!.id)).size).toBe(dispatched.length);
+    expect(dispatched.map(batch => byId.get(batch[0]!.id))).toEqual(dispatched);
+    return dispatched;
+  };
+}
+
 function checkDispatch(batches: Paragraph[][], baseline: boolean, phase: Phase, source: string[][]) {
   const opening = baseline ? [first.slice(0, 3), first.slice(3, 6), first.slice(6, 9), first.slice(9)] : [first];
   // After jumping to G, H and I are ahead, then F and E are nearer than the repeated C.
@@ -101,6 +121,7 @@ for (const build of previous ? [previous, ''] : ['']) {
       expect(first.map(text => text.length)).toEqual(Array(10).fill(100));
       const article = await selectionArticle(extension, articleHtml(sections));
       await article.setViewportSize({ width: 1200, height: 800 });
+      const readDispatches = observeDispatch(extension);
       for (const phase of phases) {
         if (phase !== 'cold') await article.goto('https://reader.test/' + phase);
         if (!build && phase === 'disabled') {
@@ -139,7 +160,7 @@ for (const build of previous ? [previous, ''] : ['']) {
         expect(times.screen).toBeGreaterThanOrEqual(times.first);
         expect(times.full).toBeGreaterThanOrEqual(times.screen);
         expect(await article.evaluate(() => scrollY)).toBe(4800);
-        checkDispatch(batches, !!build, phase, source);
+        checkDispatch(readDispatches(batches), !!build, phase, source);
         expect(metrics.peak).toBe(build ? 1 : { cold: 3, reread: 0, changed: 1, disabled: 3 }[phase]);
         if (!build) {
           const page = panel.getByRole('region', { name: 'This page', exact: true });
@@ -175,7 +196,7 @@ for (const build of previous ? [previous, ''] : ['']) {
             node.textContent = text;
           }), revised);
           await expect(article.locator('p')).toHaveText(source.flat().map(text => text + '译' + text));
-          expect(rewrite.batches.map(items => items.map(item => item.text))).toEqual([[revised]]);
+          expect(readDispatches(rewrite.batches).map(items => items.map(item => item.text))).toEqual([[revised]]);
           expect(rewrite.metrics.peak).toBe(1);
           if (previous) console.log(JSON.stringify({
             version, run: info.repeatEachIndex + 1, phase: 'dynamic',
