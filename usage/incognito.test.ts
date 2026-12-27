@@ -31,12 +31,12 @@ test('D38/D40 · an interrupted Incognito handoff holds the slot until timeout, 
   const sender = fixture();
   const sent = Promise.withResolvers<void>();
   const stop = Promise.withResolvers<string>();
-  const request = withUsage('sample', true, messages, async allocation => {
+  const request = withUsage({ address: 'sample', incognito: true, messages, modelRevisionKey: 'local' }, async allocation => {
     await allocation.sending();
     sent.resolve();
     // The worker stops before the asynchronous sent acknowledgement.
     return stop.promise;
-  }, undefined, 'local');
+  });
   try {
     await sent.promise;
     vi.resetModules();
@@ -60,7 +60,7 @@ test('D38/D40 · losing the callback after a private daily write cannot charge t
     await set(changes);
     if ('usage' in changes) throw new Error('Worker interrupted');
   }) as typeof set;
-  await withUsage('sample', true, messages, async allocation => {
+  await withUsage({ address: 'sample', incognito: true, messages }, async allocation => {
     await allocation.sending();
     await allocation.sent();
     await allocation.report({ calls: 1, unsplit: 17 });
@@ -74,7 +74,7 @@ test('D38/D40 · losing the callback after a private daily write cannot charge t
 
 test('D40 · a popup on an inaccessible tab reads its own window even when focus moves', async () => {
   const sender = fixture();
-  await withUsage('sample', true, messages, async allocation => {
+  await withUsage({ address: 'sample', incognito: true, messages }, async allocation => {
     await allocation.sending();
     await allocation.sent();
     await allocation.report({ calls: 1, unsplit: 17 });
@@ -104,7 +104,7 @@ test('D28/D35 · local receipts and dispatch share one daily page, including acr
   await Promise.all([
     report({ paragraphs: 3, hits: 2 }),
     report({ selections: 1 }),
-    withUsage(address, true, messages, async allocation => {
+    withUsage({ address, incognito: true, messages }, async allocation => {
       await allocation.sending();
       await allocation.sent();
       await expect(readUsage(sender)).resolves.toMatchObject({ today: { pages: 1, calls: 1, reserved: 30 } });
@@ -132,7 +132,7 @@ test('D39/D40 · a private receipt survives a session write outage without spend
   local.get = (async (keys: string | object) => typeof keys === 'string' ? {} : { ...keys, dailyTokenLimit: 200 }) as typeof get;
   const session = chrome.storage.session;
   const set = session.set;
-  const response = await withUsage('sample', true, messages, async allocation => {
+  const response = await withUsage({ address: 'sample', incognito: true, messages }, async allocation => {
     await allocation.sending();
     await allocation.sent();
     session.set = (async () => { throw new Error('Session storage unavailable'); }) as typeof set;
@@ -142,7 +142,7 @@ test('D39/D40 · a private receipt survives a session write outage without spend
   expect(response).toBe('早安');
   await expect(readUsage(sender)).rejects.toThrow();
   session.set = set;
-  await expect(withUsage('sample', true, messages, async () => 'sent')).resolves.toMatchObject({ limit: { today: true } });
+  await expect(withUsage({ address: 'sample', incognito: true, messages }, async () => 'sent')).resolves.toMatchObject({ limit: { today: true } });
   vi.advanceTimersByTime(26_000);
   for (let i = 0; i < 2; i++) {
     await expect(readUsage(sender)).resolves.toMatchObject({ today: { calls: 1, samples: 1, unsplit: 220, reserved: 0 } });

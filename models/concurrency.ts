@@ -61,7 +61,7 @@ export type SlotOptions = {
   prefetch?: boolean;
 };
 
-export async function withTranslationSlot<T>(model: ModelRef, run: (queued: boolean, slot: string) => Promise<T>, options: SlotOptions = {}): Promise<T> {
+export async function withTranslationSlot<T>(model: ModelRef, run: (queued: boolean, modelRevisionKey: string) => Promise<T>, options: SlotOptions = {}): Promise<T> {
   const { signal, waiting } = options;
   signal?.throwIfAborted();
   const key = model.id + ':' + model.revision;

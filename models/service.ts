@@ -110,7 +110,7 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
   if (block.waitUntil) return { error: 'rate' };
   const operation = watchSample(stored, block.stop?.token);
   const signal = options.signal ? AbortSignal.any([options.signal, operation.signal]) : operation.signal;
-  return withTranslationSlot<ProbeResult>(stored, async (queued, slot) => {
+  return withTranslationSlot<ProbeResult>(stored, async (queued, modelRevisionKey) => {
     if (queued) {
       const current = await loadModels();
       if (!current.profiles.some(item => sameModel(item, stored))) return { error: 'changed' };
@@ -123,12 +123,12 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
       { role: 'user' as const, content: 'Good morning.' },
     ];
     try {
-      const text = await withUsage('sample', incognito, messages, allocation => chat(stored, messages, {
+      const text = await withUsage({ address: 'sample', incognito, messages, modelRevisionKey }, allocation => chat(stored, messages, {
         signal,
         beforeSend: () => checkSavedConnection(stored, block.stop?.token),
         ...allocation,
         report: tokens => allocation.report({ ...tokens, samples: 1 }),
-      }), undefined, slot);
+      }));
       signal.throwIfAborted();
       if (typeof text !== 'string') return { error: 'dailyLimit' };
       if (block.stop) await clearRestriction(stored, block.stop.token);

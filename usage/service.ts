@@ -303,9 +303,9 @@ async function reservations() {
 
 // The current worker owns its active slots in memory. Only another worker's
 // unresolved handoffs need an extra slot until the original deadline.
-export function interruptedSlots(slot: string) {
+export function interruptedSlots(modelRevisionKey: string) {
   return navigator.locks.request('usage', async () => (await reservations()).flatMap(item =>
-    item.slot === slot && item.deadline && !live.has(item.id) ? [item.deadline] : [])).catch(unavailable);
+    item.slot === modelRevisionKey && item.deadline && !live.has(item.id) ? [item.deadline] : [])).catch(unavailable);
 }
 
 async function snapshot(incognito: boolean, pending: Reservation[], article?: Article): Promise<Usage> {
@@ -345,12 +345,17 @@ function unavailable(): never {
   throw new UsageUnavailable();
 }
 
-export async function withUsage(
-  address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
-  dispatch: (allocation: Allocation) => Promise<string>, waitSignal?: AbortSignal, slot?: string,
-) {
+type UsageRequest = {
+  address: DocumentAddress | 'sample';
+  incognito: boolean;
+  messages: Parameters<typeof estimateTokens>[0];
+  waitSignal?: AbortSignal;
+  modelRevisionKey?: string;
+};
+
+export async function withUsage(request: UsageRequest, dispatch: (allocation: Allocation) => Promise<string>) {
   for (;;) {
-    const allocation = await reserveUsage(address, incognito, messages, waitSignal, slot);
+    const allocation = await reserveUsage(request);
     if (allocation.limit) {
       return allocation.settlement ? { settlement: allocation.settlement } : { limit: allocation.limit };
     }
@@ -393,10 +398,7 @@ function waitForSettlement(blockers: Reservation[], signal: AbortSignal, resetAt
   });
 }
 
-async function reserveUsage(
-  address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
-  waitSignal?: AbortSignal, slot?: string,
-) {
+async function reserveUsage({ address, incognito, messages, waitSignal, modelRevisionKey }: UsageRequest) {
   const session = privateSession;
   const article = address === 'sample' ? undefined
     : usageArticle(address, await send(address, { type: 'status' }));
@@ -415,7 +417,7 @@ async function reserveUsage(
       return { limit, settlement: waitForSettlement(blockers, waitSignal, resetAt) };
     }
     const entry: Reservation = {
-      id: crypto.randomUUID(), day: usage.calendar.day, slot, amount: input + output,
+      id: crypto.randomUUID(), day: usage.calendar.day, slot: modelRevisionKey, amount: input + output,
       incognito, page: article && key(article), sample: article ? undefined : true,
     };
     const changes: Record<string, unknown> = { usageReservations: [...pending, entry] };

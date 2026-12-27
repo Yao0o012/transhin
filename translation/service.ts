@@ -220,7 +220,7 @@ async function translate(
   }
   if (localOnly) return { localMiss: true };
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const value = await withTranslationSlot<string | TranslationReply | { settlement: Promise<void> }>(profile, async (_, slot) => {
+  const value = await withTranslationSlot<string | TranslationReply | { settlement: Promise<void> }>(profile, async (_, modelRevisionKey) => {
     // A cache miss can outlive the original selection even on a free slot.
     // Reject stale work before it can compete for another page's tokens.
     const admitted = await awaitDispatchCheck(signal, checkDispatch);
@@ -245,10 +245,10 @@ async function translate(
     // Only the last whole group needs to wait for competing reservations.
     const waitSignal = !('operation' in input) && !input.paragraphs.some(p => (p.group ?? 1) > 1)
       ? signal : undefined;
-    return withUsage(address, sender.tab.incognito, messages, allocation => {
+    return withUsage({ address, incognito: sender.tab.incognito, messages, waitSignal, modelRevisionKey }, allocation => {
       sentDay = allocation.day;
       return chat(profile, messages, { signal, beforeSend: confirm, ...allocation });
-    }, waitSignal, slot).catch(async error => {
+    }).catch(async error => {
       if (error instanceof DispatchRefused) return error.reply;
       if (error instanceof BlockedRequest && error.retryAt) return { waitUntil: error.retryAt };
       await recordFailure(profile, error, { retries, pageTab });

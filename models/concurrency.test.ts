@@ -263,7 +263,7 @@ test('D38 · duplicate end notifications during settlement apply one correction 
   const { probe, calls, usage } = sampleService('https://model.test/v1');
   const held = probe();
   await setImmediate();
-  await withUsage('sample', false, [{ role: 'user', content: 'Hello.' }], async attempt => {
+  await withUsage({ address: 'sample', incognito: false, messages: [{ role: 'user', content: 'Hello.' }] }, async attempt => {
     await attempt.sent();
     const estimate = {
       calls: 1, samples: 1, input: 12, output: 12, estimatedInput: 12, estimatedOutput: 12, projectedOutput: true,
@@ -352,7 +352,9 @@ test('D34/D38 · a batch waiting on another profile wakes at the interrupted res
   vi.resetModules();
   const restarted = await import('../usage/service');
   const signal = new AbortController().signal;
-  const dispatch = () => restarted.withUsage('sample', false, [{ role: 'user', content: 'Waiting' }], async () => 'sent', signal);
+  const dispatch = () => restarted.withUsage({
+    address: 'sample', incognito: false, waitSignal: signal, messages: [{ role: 'user', content: 'Waiting' }],
+  }, async () => 'sent');
   const result = await dispatch();
   if (typeof result === 'string' || !result.settlement) throw new Error('Expected an unsettled reservation');
   let awake = false;
@@ -457,7 +459,7 @@ test.each(['local', 'session'] as const)('D38/D39 · a late correction survives 
   const store = chrome.storage[area];
   const write = store.set;
   const report = { calls: 1, unsplit: 220 };
-  await withUsage(address, false, messages, async attempt => {
+  await withUsage({ address, incognito: false, messages }, async attempt => {
     await attempt.sending();
     await attempt.sent();
     await attempt.report({ calls: 1, input: 15, output: 15, estimatedInput: 15, estimatedOutput: 15, projectedOutput: true });
@@ -468,7 +470,7 @@ test.each(['local', 'session'] as const)('D38/D39 · a late correction survives 
     await attempt.report(report);
     return 'done';
   });
-  await expect(withUsage(address, false, messages, async () => 'sent')).resolves.toMatchObject({ limit: { page: true, today: false } });
+  await expect(withUsage({ address, incognito: false, messages }, async () => 'sent')).resolves.toMatchObject({ limit: { page: true, today: false } });
   vi.resetModules();
   const restarted = await import('../usage/service');
   const popup = { ...sender, url: 'chrome-extension://fixture/popup.html' };
