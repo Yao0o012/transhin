@@ -35,7 +35,7 @@ ADR 用递增编号和具体英文短名。若改变已有方案，新 ADR 说�
 v0.4.0 成本与性能见 [GitHub Issue #58](https://github.com/Yao0o012/transhin/issues/58)、[规格快照](specs/v0.4.0.md)和[版本衔接](ROADMAP.md#v040-的规格约定)。[32 个子任务与直接前置](specs/v0.4.0-tickets.md)记录拆分时的 64 条直接阻塞关系。可按 [D01–D42](specs/v0.4.0.md#v040-验收清单) 查找[对应任务与用户故事](specs/v0.4.0-tickets.md#按验收场景查找任务)。
 
 - [审查与修复](reviews/v0.4.0.md)保留对 `fa63751..396d1c9` 的 [Standards 15 项](reviews/v0.4.0.md#standards)和 [Spec 9 项](reviews/v0.4.0.md#spec)，按各自编号追溯提交、验证及[回执恢复边界](reviews/v0.4.0.md#回执恢复的边界)。
-- [验收记录](acceptance-v0.4.0.md)分别列出[首轮候选](acceptance-v0.4.0.md#首轮验收)、[首轮修复包](acceptance-v0.4.0.md#首轮修复包)和[补修包](acceptance-v0.4.0.md#补修包)的结果。核对构建与 ZIP、三个旧版升级、桌面 Chrome、A 至 D 共 112 项场景和未验证项。C16、C23、B25、C31 按新口径判断。
+- [验收记录](acceptance-v0.4.0.md)分别列出[首轮候选](acceptance-v0.4.0.md#首轮验收)、[首轮修复包](acceptance-v0.4.0.md#首轮修复包)、[补修包](acceptance-v0.4.0.md#补修包)和[授权修订后的全套](acceptance-v0.4.0.md#授权修订后整版复测)的结果。核对构建与 ZIP、三个旧版升级、桌面 Chrome、A 至 D 共 112 项场景和未验证项。C16、C23、B25、C31 按新口径判断。
 - [性能对照](performance-v0.4.0.md#补修包复测)记录合成材料、请求数、实发段数、并发峰值、用量与耗时。对照[测试指南](TESTING.md#普通与无痕窗口的数据边界)复测缓存和无痕窗口。
 - [翻译用量与额度](ARCHITECTURE.md#翻译用量与额度)说明预留、跨日与中断恢复。[整页译文缓存](architecture/translation-engine.md#整页译文缓存)和[权限与数据](PRIVACY.md)说明本机留存与回放。
 

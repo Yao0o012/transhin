@@ -16,7 +16,7 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-克隆后默认在 `main`，本次本地交付时仍为 v0.3.0 的 `fa63751`。v0.4.0 尚未推送。请在持有 `integration/v0.4.0` 的本地仓库，从[验收记录](acceptance-v0.4.0.md#补修包)选取受测提交，按[整版复测](TESTING.md#整版复测)单独归档构建。
+克隆后默认在 `main`，本次本地交付时仍为 v0.3.0 的 `fa63751`。v0.4.0 尚未推送。请在持有 `integration/v0.4.0` 的本地仓库，从[验收记录](acceptance-v0.4.0.md#授权修订后整版复测)选取受测提交，按[整版复测](TESTING.md#整版复测)单独归档构建。
 
 [package.json](../package.json) 要求 Node.js 24.x 与 pnpm 11.25.0。生产构建在 `.output/chrome-mv3/`。在桌面 Chrome 打开 `chrome://extensions/`，启用开发者模式，加载该目录。修改后重新构建，在扩展管理页重新加载并刷新文章页。
 

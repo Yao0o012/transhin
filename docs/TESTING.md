@@ -208,6 +208,7 @@ pnpm exec vitest run models/concurrency.test.ts usage/incognito.test.ts usage/re
 ```
 
 - [试译与并发](../tests/e2e/concurrency.spec.ts)在主机权限检查期间分别换密钥和下调并发，核对未发请求的预留退回、队列及收件数。撤权后再授权不自动重发。同一修订出现新的鉴权或额度错误时，已发试译不能展示旧成功。
+- [重译测试](../tests/e2e/reading-controls.spec.ts)先保留原任务与在途评论，核对新主机授权前没有中止，再检查获权和旧连接中止。[授权操作](../tests/e2e/permission.ts)保留 750 毫秒等待，核对允许按钮可用，点击后确认弹窗消失。另见[授权复测](acceptance-v0.4.0.md#授权测试修订)中手动构造的过早点击和实际超时的区别。
 - [额度](../tests/e2e/quota.spec.ts)先等到非零预留，再调低上限，核对两项预留都归零、实际收件为零。[站点屏蔽](../tests/e2e/access-removal.spec.ts)还要核对原文档的时间原点、页数和单页额度。
 - [无痕会话单测](../usage/incognito.test.ts)在后台存活时拒绝会话写入再恢复。[恢复单测](../usage/recovery.test.ts)对照普通与无痕用量、两次中断、跨日、重复通知和后台退出。若所有可用存储持续不可写且后台退出，参见[回执恢复的边界](reviews/v0.4.0.md#回执恢复的边界)。
 - [浏览器中断测试](../tests/e2e/usage-interruption.spec.ts)分别阻断普通日汇总、会话文章或迟到校正的首次写入。最后一种要等本地备份成功再重启后台。复查本页和今日均为 50,000 Token、1 次调用、0 预留，继续翻译受上限拦截。另见[补修包的复测命令](acceptance-v0.4.0.md#补修包的复测命令)。
@@ -258,7 +259,7 @@ pnpm exec playwright test context.spec.ts context-reuse.spec.ts group-versions.s
 
 用 `TRANSHIN_TEST_CHROME=1 pnpm exec playwright test tests/e2e/access-removal.spec.ts tests/e2e/authorization.spec.ts` 可在已安装的桌面 Chrome 上重跑权限用例。夹具使用独立临时个人资料、无头模式和本机模拟模型，加载已构建的 `.output/chrome-mv3/`。省略变量时使用 Playwright 配套 Chromium。实验菜单的站点屏蔽与默认界面撤销临时网页访问分别记录。
 
-同路径升级和 C31 双服务重启在常规套件中使用配套 Chromium。v0.3.0 在桌面 Chrome 157 上曾遇到传入 `--load-extension` 后夹具未检测到已加载的扩展，复验办法见下节。v0.4.0 各轮用[对应受测 ZIP](acceptance-v0.4.0.md#补修包)核对实际版本、重载、退出和重启。重启时只检查既有条目，不重装、不补授权。
+同路径升级和 C31 双服务重启在常规套件中使用配套 Chromium。v0.3.0 在桌面 Chrome 157 上曾遇到传入 `--load-extension` 后夹具未检测到已加载的扩展，复验办法见下节。v0.4.0 各轮用[对应受测 ZIP](acceptance-v0.4.0.md#授权修订后整版复测)核对实际版本、重载、退出和重启。重启时只检查既有条目，不重装、不补授权。
 
 从 v0.3.0 升级时，在 `fa63751` 保存两份配置和两项授权，设置独立划词、技术风格、多行提示词和词条。在原加载目录替换文件，用扩展管理页重新加载，等同 ID 的新后台激活后退出浏览器。重启同一资料，先核对授权、规则、空缓存、零用量和默认设置，再主动整页和划词。核对每个服务实际收到的内容。首版升级要按清单核对新增的 `contextMenus` 固定权限，单独比对用户曾授予的主机。
 

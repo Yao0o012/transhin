@@ -6,7 +6,7 @@
 
 [文档索引 / Docs](docs/README.md) · [路线图 / Roadmap](ROADMAP.md) · [开发与贡献 / Contributing](docs/DEVELOPMENT.md) · [Agent 接手指南](AGENTS.md)
 
-**本地版本**　v0.4.0 在本地 `integration/v0.4.0` 分支，尚未推送或正式发布。`main` 仍为 v0.3.0。请使用本次交付的 ZIP，或在持有该分支的仓库构建。可查阅[受测包与校验值](docs/acceptance-v0.4.0.md#补修包)、[审查与修复](docs/reviews/v0.4.0.md)和[长文对照](docs/performance-v0.4.0.md#补修包复测)。
+**本地版本**　v0.4.0 在本地 `integration/v0.4.0` 分支，尚未推送或正式发布。`main` 仍为 v0.3.0。请使用本次交付的 ZIP，或在持有该分支的仓库构建。可查阅[受测包与校验值](docs/acceptance-v0.4.0.md#授权修订后整版复测)、[审查与修复](docs/reviews/v0.4.0.md)和[长文对照](docs/performance-v0.4.0.md#补修包复测)。
 
 ## 安装
 
@@ -114,7 +114,7 @@
 
 Use your own model in desktop Chrome to look up words in context and read translations below the original paragraphs, with links, emphasis and your preferred terms. Version 0.4.0 batches requests, translates in parallel and can reuse local translations. Open the panel to check usage for this page and today. See the [test results and limitations](docs/acceptance-v0.4.0.md).
 
-**Local build**　Version 0.4.0 is on the local `integration/v0.4.0` branch. It has yet to be pushed or released. The `main` branch still contains v0.3.0. Use the supplied ZIP or build from a checkout of the local branch. See the [tested ZIP and checksum](docs/acceptance-v0.4.0.md#补修包), [review and fixes](docs/reviews/v0.4.0.md) and [long-article comparison](docs/performance-v0.4.0.md#补修包复测).
+**Local build**　Version 0.4.0 is on the local `integration/v0.4.0` branch. It has yet to be pushed or released. The `main` branch still contains v0.3.0. Use the supplied ZIP or build from a checkout of the local branch. See the [tested ZIP and checksum](docs/acceptance-v0.4.0.md#授权修订后整版复测), [review and fixes](docs/reviews/v0.4.0.md) and [long-article comparison](docs/performance-v0.4.0.md#补修包复测).
 
 ### Install
 
