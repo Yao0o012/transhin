@@ -1,6 +1,6 @@
 # Transhin v0.4.0 本地加载版验收
 
-[审查修复后复测](#审查修复后复测)另列修复后的包和结果。[两份审查及处理对照](reviews/v0.4.0.md)以 `396d1c9` 为受审提交。下方首轮的验收判断、两项失败及修正后复跑均保留在原有受测提交下。
+本次本地交付对应[补修包 `de83977`](#补修包)。[首轮修复包 `454b731`](#首轮修复包)和下方[首轮候选 `0767f03`](#首轮验收)分别保留原始失败与复测记录。[两份审查及处理对照](reviews/v0.4.0.md)以 `396d1c9` 为受审提交。
 
 ## 首轮验收
 
@@ -381,19 +381,100 @@ shasum -a 256 "$archive" pnpm-lock.yaml
 pnpm exec playwright test --workers=2 --reporter=list
 ```
 
-以下命令在同一归档目录内分别运行，使用相同的升级变量。全套一旦失败，上面的 `set -e` 会退出脚本，请保留原始结果。
+独立性能对照和 D10 单进程复跑从受测归档执行。两进程配对和第 372 项复跑另用同一提交的独立副本，解压受测 ZIP。各段保留相同的 `suite` 和升级变量。全套一旦失败，上面的 `set -e` 会退出脚本，请保留原始结果。
 
 ```sh
 pnpm exec playwright test tests/e2e/performance.spec.ts --workers=1 --repeat-each=3 \
   --reporter=list --output="$suite/performance-results"
 pnpm exec playwright test tests/e2e/cache-groups.spec.ts:228 --workers=1 --repeat-each=3 \
   --reporter=list --output="$suite/d10-recheck-results"
+# 以下从仓库根目录另起
+mkdir "$suite/d10-probe"
+git archive 454b731 | tar -x -C "$suite/d10-probe"
+cd "$suite/d10-probe"
+pnpm install --offline --frozen-lockfile
+mkdir .output
+unzip -q "$suite/archive/.output/transhin-0.4.0-chrome.zip" -d .output/chrome-mv3
+diff -qr .output/chrome-mv3 "$suite/unpacked"
 pnpm exec playwright test tests/e2e/cache-groups.spec.ts:228 tests/e2e/cache-retention.spec.ts:243 \
   --workers=2 --repeat-each=3 --reporter=list --output="$suite/d10-pair-results"
+pnpm exec playwright test tests/e2e/reading-controls.spec.ts:201 --workers=1 --repeat-each=3 \
+  --reporter=list --output="$suite/controls-recheck-results"
 ```
 
 ### 首轮修复包的浏览器复测
 
-使用两个工作进程启动 82 个文件共 570 项 Playwright 测试，保留三代旧版升级变量。第 62 项 `cache-groups.spec.ts:228`（D10）在[授权准备](../tests/e2e/permission.ts)中止。等待 5 秒后原生授权框的按钮数为 0，预期为 2。尚未进入正文消失后仅允许可见副本确认缓存的断言。同包同用例单进程独立复跑 3/3 通过，23.086 秒。另从同一提交解出独立副本并使用原 ZIP，搭配当时并行的 D13 两进程复跑三轮，6/6 通过，25.444 秒。复跑结果单列，不覆盖首次失败。
+**首轮修复包的全套未通过。** 2026-12-27 15:43:27–16:12:11（UTC+08:00），耗时 1,723.820 秒。两个工作进程、82 个文件、570 项都有结果，568 通过、2 失败、0 跳过、0 未运行、0 自动重试，退出码 1。三代实际构建升级及首次快捷键均通过，`privacy-windows` 11/11，套件内性能对照 2/2。首轮候选曾涉及的两种评论时机和重绘重读均已通过，以下两项超时发生在其他位置。
+
+**第 62 项** `cache-groups.spec.ts:228`（D10）在[授权准备](../tests/e2e/permission.ts)中止。等待 5 秒后原生授权框的按钮数为 0，预期为 2。尚未进入正文消失后仅允许可见副本确认缓存的断言。同包同用例单进程独立复跑 3/3 通过，23.086 秒。另从同一提交解出独立副本并使用原 ZIP，搭配当时并行的 D13 两进程复跑三轮，6/6 通过，25.444 秒。复跑结果单列，不覆盖首次失败。
 
 另外用临时脚本复用原测试的设置、保存和授权操作，单独观察授权框 10 次，均可加载模型。每次都能观察到受信任点击、焦点及用户激活，点击后 306–370 毫秒首次观察均为 1 个弹框、2 个按钮。没有复现首次失败，无法确定当时未找到按钮的原因。此组探测未计入整版用例。
+
+**第 372 项** `reading-controls.spec.ts:201`（B11、B15、B22）中，旧目标与旧模型收到原段及评论，评论保持在途。点击重译并执行授权操作后，第 236 行等了 5 秒仍未观察到旧评论请求中止。原段的旧译文还在，评论尚无译文。后续重译、快捷键恢复和新收件未验证。同包独立复跑 3/3 通过，30.962 秒。
+
+另做三次授权对照，共 43.630 秒。正常操作时，取得新授权后 12 毫秒观察到旧连接关闭。仅在独立对照省去第二次授权点击前的 750 毫秒等待时，5 秒后弹窗仍在、未获权，旧译文与连接保留。随后正常授权，22 毫秒后连接关闭，两段重译与恢复通过。主动拒绝也会保留旧译文和连接，同时显示拒绝提示。首次现场没有弹窗和实际授权状态的观测，无法确定根因。三次对照均未计入全套。
+
+**材料核对**　复跑后核对两份各 245 个源文件的目录、ZIP 及三代旧版和本次两份构建、解压件合计 111 个文件，哈希均未变。扫描源文件、产物、日志、失败现场和独立探测，现场的 4 处鉴权和 1 处凭据字面量逐行对应测试中的虚构样本。产物中的测试域名均为内部连接名或试译消息。未发现真实凭据或私密正文。
+
+**桌面 Chrome 157**　用同一份 `454b731` ZIP 在 macOS 无头复验。首轮 100/100，零失败、跳过、重跑。原脚本 74 项，比首轮候选多一项同文档已用完 50,000 Token 时屏蔽站点再解除的检查。另加双设置与估算 7 项、修复与阅读 19 项。按执行方式分为原夹具 78 项、管理页装载适配 16 项、临时探测 6 项。实际三代升级、双无痕窗口、双服务互换与同文档额度均复验通过。核对 94 个原夹具目录文件和生产包，扫描 23 个桌面日志、结果及报告，未命中指定敏感特征。原生菜单点选及[五项部分验证](#平台和入口缺口)仍留缺口。
+
+### 补修包
+
+2026-12-27，受测代码为 `de839778f35cfe9799e7d0f575df060cce76d119`。相对 `454b731` 补上[普通窗口迟到的可靠用量恢复](reviews/v0.4.0.md#回执恢复的边界)及统计可能不完整的提示。沿用[首轮环境](#候选包与复测命令)，隔离浏览器资料，只用合成内容、虚构配置和本机 HTTP(S) 模拟服务。
+
+- **来源和构建**　Git 归档 246 个文件共 2,582,425 字节，逐个核对 Git 对象。按锁文件离线安装，复用 181 个包、下载 0，锁文件哈希与首轮相同。三代实际旧版的 54 个文件哈希与前两轮一致。类型检查通过，Vitest 25 个文件 174/174 通过，无跳过。生产构建和 ZIP 构建通过。
+- **受测包**　`transhin-0.4.0-chrome.zip` 为 203,202 字节，SHA-256 为 `1dccaaab995c3f9cb486d627b9d34acc4f166c066548d33a4d5dc7e51f51e8f7`。压缩校验通过，解压 19 个文件共 544,664 字节，无重名，与两次生产目录逐文件逐字节一致。清单 MV3、0.4.0，后台、面板、设置和 5 个图标入口均已核对。固定权限仍为 `storage`、`activeTab`、`scripting`、`contextMenus`，HTTP(S) 主机权限可选。
+- **独立性能对照**　[三轮 6/6](performance-v0.4.0.md#补修包复测)通过。冷读、原样重读、只改一节的请求数从每次 12 批降至 9、0、1 批。冷读整页中位耗时由 2,982 降至 1,670 毫秒，首条可见由 1,179 增至 1,216 毫秒。
+
+#### 补修包的桌面复验
+
+macOS 27.3.1 arm64，桌面 Google Chrome 157.0.8103.40，无头模式。用同一 ZIP 的副本，逐文件核对 94 个原夹具目录文件。按[桌面复验方法](#桌面复验方法)用单工作进程分组，首轮 **117/117 通过，0 失败、0 跳过、0 中断、0 重跑**。其中原夹具 94 项、管理页装载适配 17 项、独立探测 6 项。按测试标题核对上一轮 100 项均在内，另加中断 7 项、恢复 8 项、跨日和断线估算各 1 项。两份中断及恢复测试的 10 + 8 项全部覆盖。核对前后生产包及解压目录一致，32 个桌面日志、结果和报告等文件未命中指定敏感特征。
+
+- **D31、D35、D38–D41**　首次暂存迟到校正时阻断会话写入，等本地后备写入完成后再关后台。普通日账内未见合成原文、主机、文章用量键、标签页或文档标识。重启后本页和今日均为 50,000 Token、1 次调用、0 预留，继续整页受单页上限拦截。分别阻断日账或文章写入的两项结果相同。页面在途且试译排队时中断，旧排队请求没有重发。按估算结清后看到估算可能偏高、统计可能不完整两项提示。换文章和模型后，旧调用 50、新调用 17、今日共 67 Token，预留为 0。
+- **D01、D02、B08、C01**　首装核对默认值、空缓存和零用量，授权后只加载列表。首版实际升级覆盖面板及首次整页、划词快捷键。v0.2.0 保留两账户及目标。v0.3.0 同路径升级并重启后保留 ID、两项模型授权、独立划词、偏好、风格、提示词和术语，未补授权，升级本身零请求。主动整页和划词各调用原服务 1 次。
+- **C31、D40、D41**　两个无痕窗口合计 62 Token，普通窗口仍为 31 Token、3 次调用，3 条缓存及使用时间不变。最后一窗关闭后重开未恢复旧无痕用量。普通、无痕及普通窗口交换两服务职责各跑一轮。每轮整页接收方 7 次、独立划词接收方 8 次，合计 2 次列表 GET、13 次翻译 POST。普通窗口重读不增加请求，停用保留 9 条缓存，清空后重载和重启仍为空。
+- **设置、派发和阅读**　同一配置降至单路时，未发预留降至 92 Token，3 次试译顺序完成。双设置窗口分别保留不同字段修改，同字段冲突时保留另一份草稿。撤权中止在途与排队试译，重新授权不补发。原文档已用尽单页额度，屏蔽站点再解除后主动划词仍受限。操作编号回显的 4 种选区结果都未缓存。配置变更后排队及后来新增的评论可恢复，相同占位文本的两条命令能分别还原。
+- **入口观察**　英文、简中界面各触发可信右击，均零翻译请求。右击前、按下及松开后各观察到 604 个 UI 节点，未看到菜单视图及对应标签。临时访问在调用前、仅右击后、调用工具栏后和跨站后分别为拒绝、拒绝、允许和拒绝。仅验证窗口内合成的快捷键、改键及解绑。未重做有界面探测，未点选原生菜单。
+
+#### 补修包的复测命令
+
+从仓库根目录设置与[首轮修复包](#首轮修复包)相同的三个升级变量。旧版目录的重建方法见[整版复测](TESTING.md#整版复测)。以下命令保留独立的性能结果目录。查看计划和实际运行都显式禁用重试。
+
+```sh
+set -e
+set -o pipefail
+d=$(mktemp -d)
+mkdir "$d/archive"
+git archive de83977 | tar -x -C "$d/archive"
+cd "$d/archive"
+pnpm install --offline --frozen-lockfile
+pnpm typecheck
+pnpm test
+pnpm build
+cp -R .output/chrome-mv3 "$d/production"
+pnpm zip
+archive=.output/transhin-0.4.0-chrome.zip
+unzip -t "$archive"
+unzip -q "$archive" -d "$d/unpacked"
+node -e "const m=require('./.output/chrome-mv3/manifest.json'); require('node:assert/strict').deepEqual([m.manifest_version,m.version],[3,'0.4.0'])"
+diff -qr "$d/production" "$d/unpacked"
+diff -qr .output/chrome-mv3 "$d/unpacked"
+shasum -a 256 "$archive" pnpm-lock.yaml
+pnpm exec playwright test tests/e2e/performance.spec.ts --workers=1 --repeat-each=3 \
+  --retries=0 --reporter=list --output="$d/performance-results"
+pnpm exec playwright test --list --workers=2 --retries=0
+pnpm exec playwright test --workers=2 --retries=0 --reporter=list
+```
+
+桌面 Chrome 使用另一份隔离归档和同一 ZIP 解压件，沿用三个升级变量。以下是补修后可用原夹具直接执行的筛选。需要管理页装载、重载及完整浏览器重启的用例在副本按[桌面补测说明](TESTING.md#桌面-chrome-补测)单独准备，仍用一个工作进程。临时的 6 项观察未收入仓库。
+
+```sh
+export TRANSHIN_TEST_CHROME=1
+pnpm exec playwright test usage-interruption.spec.ts --grep 'buffered correction survives' \
+  --workers=1 --reporter=list
+pnpm exec playwright test usage-recovery.spec.ts usage-interruption.spec.ts \
+  --grep-invert 'full browser restart|buffered correction survives|a buffered report after navigation' \
+  --workers=1 --reporter=list
+pnpm exec playwright test usage-estimate.spec.ts usage-midnight.spec.ts \
+  --grep 'a past-day response|a disconnect and a timeout' --workers=1 --reporter=list
+```
