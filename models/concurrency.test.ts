@@ -521,3 +521,44 @@ test('D21 · lowering concurrency releases unsent reservations and admits them o
   await expect(Promise.all(requests)).resolves.toEqual([{ text: '早安' }, { text: '早安' }, { text: '早安' }]);
   await expect(usage()).resolves.toMatchObject({ today: { reserved: 0, calls: 3 } });
 });
+
+test.each(['one bucket', 'combined'])('D30/D39 · %s overflow blocks today but survives a restart and resets tomorrow', async kind => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2030, 0, 1, 12));
+  const { calls, probe, sender, data } = sampleService('https://model.test/v1');
+  const first = kind === 'one bucket' ? { total_tokens: 1 } : { prompt_tokens: 1, completion_tokens: 0 };
+  for (const [index, usage] of [first, { total_tokens: Number.MAX_SAFE_INTEGER }].entries()) {
+    const response = probe();
+    await setImmediate();
+    calls[index]!(Response.json({ usage, choices: [{ message: { content: '早安' } }] }));
+    await expect(response).resolves.toEqual({ text: '早安' });
+  }
+  const stored = JSON.stringify(data.usage);
+  expect(stored).not.toContain('9007199254740992');
+  vi.resetModules();
+  const restarted = await import('../usage/service');
+  const request = { address: 'sample', incognito: false, messages: [{ role: 'user', content: 'Hello' }] } as const;
+  await expect(restarted.withUsage(request, async () => 'sent')).rejects.toBeInstanceOf(restarted.UsageUnavailable);
+  vi.setSystemTime(new Date(2030, 0, 2, 12));
+  await expect(restarted.readUsage(sender)).resolves.toMatchObject({ today: { reserved: 0 } });
+  await expect(restarted.withUsage(request, async () => 'sent')).resolves.toBe('sent');
+  expect(calls).toHaveLength(2);
+});
+
+test.each([
+  ['limitDay', 'false'], ['dailyTokenLimit', 'wrong'], ['dailyTokenLimit', 0],
+  ['dailyTokenLimit', -3], ['dailyTokenLimit', 1.5], ['dailyTokenLimit', Number.MAX_SAFE_INTEGER + 1],
+] as const)('D39 · a damaged %s (%s) cannot bypass limits and can be repaired', async (key, value) => {
+  const { data, probe, calls } = sampleService('https://model.test/v1');
+  data[key] = value;
+  const blocked = probe();
+  await setImmediate();
+  expect(calls).toHaveLength(0);
+  await expect(blocked).resolves.toEqual({ error: 'usageStorage' });
+  delete data[key];
+  const allowed = probe();
+  await setImmediate();
+  expect(calls).toHaveLength(1);
+  calls[0]!();
+  await expect(allowed).resolves.toEqual({ text: '早安' });
+});

@@ -42,10 +42,16 @@ type Journal = DailyUsage & { corrected?: string; prior?: DailyUsage[]; pending?
 
 // Absence on first use is valid. A malformed record must never silently
 // yield zero credit used, or overwrite the reader's previous totals.
+function safeTotals(tokens: UsageTotals) {
+  return Number.isSafeInteger(usedTokens(tokens)) && Object.entries(tokens).every(([name, value]) => {
+    if (name === 'overflow') return value === true;
+    if (name === 'projectedOutput') return typeof value === 'boolean';
+    return Number.isSafeInteger(value) && Number(value) >= 0;
+  });
+}
+
 function checkedTotals(tokens: UsageTotals): UsageTotals {
-  if (!tokens || typeof tokens !== 'object' || Array.isArray(tokens)
-    || Object.entries(tokens).some(([name, value]) => name === 'projectedOutput'
-      ? typeof value !== 'boolean' : !Number.isSafeInteger(value) || Number(value) < 0)) unavailable();
+  if (!tokens || typeof tokens !== 'object' || Array.isArray(tokens) || !safeTotals(tokens)) unavailable();
   return tokens;
 }
 
@@ -125,7 +131,7 @@ async function pageUsage(article: Article): Promise<PageUsage> {
 }
 
 function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
-  if (replace && !current.projectedCalls) return current;
+  if (current.overflow || (replace && !current.projectedCalls)) return current;
   const result: UsageTotals = { ...current };
   for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'pages', 'paragraphs', 'queries', 'hits', 'selections', 'samples'] as const) {
     if (next[part] === undefined && replace?.[part] === undefined) continue;
@@ -152,7 +158,9 @@ function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
     delete result.projectedCalls;
     delete result.projectedOutput;
   }
-  return result;
+  // Retain the last safe values, but never use them to admit work again
+  // in this article or on this day. A new scope starts independently.
+  return safeTotals(result) ? result : { ...current, overflow: true as const };
 }
 
 // Track only outstanding renderer checks. A tab or article can disappear
@@ -309,9 +317,10 @@ export function interruptedSlots(modelRevisionKey: string) {
 }
 
 async function snapshot(incognito: boolean, pending: Reservation[], article?: Article): Promise<Usage> {
-  const limits = await loadTokenLimits();
+  const limits = await loadTokenLimits(!!article);
   const page = article && { ...await pageUsage(article), reserved: 0 };
   const { tokens, calendar } = await daily(incognito, pending);
+  if (page?.overflow || tokens.overflow) unavailable();
   const today = { ...tokens, reserved: 0 };
   let refreshAt = calendar.resetAt;
   function include(scope: ScopeUsage, entry: Reservation) {

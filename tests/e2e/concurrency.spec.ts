@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
-import { delayPermission, worker } from './worker';
+import { delayPermission, stopWorker, worker } from './worker';
 import { customModel, saveModel } from './models';
 import { completion, singleParagraph, translated, translationRequest } from './reading';
 import { allowModel, selectionButton, selectionRequest, selectionResult } from './selection';
@@ -673,4 +673,44 @@ test('D19/D22 · a queued article uses the latest batch limits when it gets a sh
   await expect(article.locator('p')).toHaveText(texts.map(text => text + '译' + text));
   expect(await reservations.evaluate(ids => ids.size)).toBe(3);
   expect(calls).toHaveLength(4);
+});
+
+test('D30/D39 · an overflowing day cannot poison the next day after a worker restart', async ({ extension }) => {
+  const { settings, calls } = await heldModel(extension);
+  for (const [index, total] of [1, Number.MAX_SAFE_INTEGER].entries()) {
+    await testSample(settings);
+    await expect.poll(() => calls.length).toBe(index + 1);
+    calls[index]!.finish(Response.json({ usage: { total_tokens: total }, choices: [{ message: { content: '早安' } }] }));
+    await expect(settings.getByText('早安')).toBeVisible();
+  }
+  await stopWorker(extension);
+  await testSample(settings);
+  await expect(settings.getByRole('alert')).toContainText('Statistics may be incomplete');
+  expect(calls).toHaveLength(2);
+  await worker(extension).evaluate(() => {
+    const tomorrow = new Date().setHours(36, 0, 0, 0);
+    Date.now = () => tomorrow;
+  });
+  await testSample(settings);
+  await expect.poll(() => calls.length).toBe(3);
+  calls[2]!.finish(completion('新的一天'));
+  await expect(settings.getByText('新的一天')).toBeVisible();
+});
+
+test('D39 · a damaged daily switch and value block samples until repaired from Settings', async ({ extension }) => {
+  const { settings, calls } = await heldModel(extension);
+  await settings.evaluate(() => chrome.storage.local.set({ limitDay: 0, dailyTokenLimit: 'broken' }));
+  await testSample(settings);
+  await expect(settings.getByRole('alert')).toContainText('Statistics may be incomplete');
+  const editor = await newWindow(settings, settings.url() + '#usage');
+  await expect(editor.getByRole('alert')).toContainText('A saved limit is invalid');
+  await expect(editor.getByLabel('Limit each day')).toBeChecked();
+  await editor.getByLabel('Tokens per day').fill('92');
+  await editor.getByRole('button', { name: 'Save token limits' }).click();
+  await expect(editor.getByText('Token limits saved')).toBeVisible();
+  expect(calls).toHaveLength(0);
+  await testSample(settings);
+  await expect.poll(() => calls.length).toBe(1);
+  calls[0]!.finish(completion('早安'));
+  await expect(settings.getByText('早安')).toBeVisible();
 });

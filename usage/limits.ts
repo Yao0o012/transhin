@@ -9,8 +9,32 @@ export const defaultTokenLimits = {
 
 export type TokenLimits = typeof defaultTokenLimits;
 
-export function loadTokenLimits() {
-  return chrome.storage.local.get<TokenLimits>(defaultTokenLimits);
+function positiveLimit(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+// Chrome applies the defaults only to missing fields. Preserve present but
+// invalid values as empty fields so Settings can repair them explicitly.
+export async function loadTokenDraft() {
+  const raw = await chrome.storage.local.get<TokenLimits>(defaultTokenLimits);
+  return {
+    limitPage: typeof raw.limitPage === 'boolean' ? raw.limitPage : null,
+    pageTokenLimit: positiveLimit(raw.pageTokenLimit),
+    limitDay: typeof raw.limitDay === 'boolean' ? raw.limitDay : null,
+    dailyTokenLimit: positiveLimit(raw.dailyTokenLimit),
+  };
+}
+
+export async function loadTokenLimits(forPage: boolean): Promise<TokenLimits> {
+  const { limitDay, dailyTokenLimit, limitPage, pageTokenLimit } = await loadTokenDraft();
+  if (limitDay === null || dailyTokenLimit === null || (forPage && (limitPage === null || pageTokenLimit === null))) {
+    throw new Error('Invalid token limits');
+  }
+  return {
+    limitDay, dailyTokenLimit,
+    limitPage: limitPage ?? defaultTokenLimits.limitPage,
+    pageTokenLimit: pageTokenLimit ?? defaultTokenLimits.pageTokenLimit,
+  };
 }
 
 export type ScopeUsage = UsageTotals & { reserved: number };

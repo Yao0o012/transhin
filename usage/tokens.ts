@@ -9,6 +9,7 @@ export type Tokens = {
 };
 
 export type UsageTotals = Tokens & {
+  overflow?: true;
   calls?: number;
   pages?: number;
   paragraphs?: number;

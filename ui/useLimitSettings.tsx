@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { usePreferences } from './preferences';
 
-export function useLimitSettings<T extends Record<string, number | boolean>>(
+export function useLimitSettings<T extends Record<string, number | boolean | null>>(
   load: () => Promise<T>,
   defaults: T,
   storageKeys?: Record<keyof T, string>,
