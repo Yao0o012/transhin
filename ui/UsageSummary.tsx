@@ -49,7 +49,7 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
   function counter(scope: 'page' | 'today', tokens: ScopeUsage, limit: number | false) {
     const label = scope === 'page' ? t('This page', '本页') : t('Today', '今日');
     const { input, output, unsplit, estimatedInput, estimatedOutput, reserved } = tokens;
-    const { calls = 0, selections = 0, samples = 0 } = tokens;
+    const { pages = 0, calls = 0, selections = 0, samples = 0 } = tokens;
     const total = usedTokens(tokens);
     const details = [];
     if (input !== undefined && output !== undefined) {
@@ -68,6 +68,7 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
       </p>}
       {details.length > 0 && <p className="w-full text-muted tabular-nums">{details.join(' · ')}</p>}
       <p className="w-full text-muted tabular-nums">
+        {scope === 'today' && t(`Pages ${pages} · `, `页面 ${pages} 页 · `)}
         {t(`Model requests ${calls}`, `模型请求 ${calls} 次`)} · {t(`Successful selections ${selections}`, `划词成功 ${selections} 次`)}
         {scope === 'today' && t(` · Test translations ${samples}`, ` · 试译 ${samples} 次`)}
       </p>

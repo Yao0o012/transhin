@@ -103,6 +103,7 @@ test('D28 · reading, a word lookup and a test translation share today’s total
   await expect(page).not.toContainText('Test translations');
   for (const view of [settings, reopened]) {
     const today = summary(view, 'Today');
+    await expect(today).toContainText('Pages 1');
     await expect(today).toContainText('187 tokens');
     await expect(today).toContainText('Input 150');
     await expect(today).toContainText('Output 37');
