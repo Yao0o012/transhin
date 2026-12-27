@@ -7,7 +7,7 @@ import { checkTokenLimits, loadTokenLimits, type ScopeUsage, type TokenLimits } 
 import { estimateTokens, settleTokens, type UsageTotals } from './tokens';
 
 type Article = DocumentAddress & { articleId: number };
-export type Usage = { page?: ScopeUsage; today: ScopeUsage; limits: TokenLimits; refreshAt: number; calendar: ReturnType<typeof usageCalendar> };
+export type Usage = { incognito: boolean; page?: ScopeUsage; today: ScopeUsage; limits: TokenLimits; refreshAt: number; calendar: ReturnType<typeof usageCalendar> };
 
 type Reservation = {
   id: string;
@@ -24,6 +24,9 @@ type Reservation = {
 
 const zero: UsageTotals = {};
 const live = new Set<string>();
+// A worker restart drops all callbacks. Within a worker, closing the last
+// private window must also invalidate buffered responses and receipts.
+let privateSession = Symbol();
 
 function store(incognito: boolean) {
   return incognito ? chrome.storage.session : chrome.storage.local;
@@ -68,7 +71,11 @@ async function readJournal(area: chrome.storage.StorageArea) {
 
 // Under the usage lock, keep only today's totals and aggregates needed by
 // still open calls. A receipt uses its original send date, even after sleep.
-async function daily(incognito: boolean, pending: Reservation[], report?: DailyUsage, replace?: UsageTotals, savePending = false) {
+async function daily(
+  incognito: boolean, pending: Reservation[], report?: DailyUsage,
+  { replace, savePending, sessionUpdate }: { replace?: UsageTotals; savePending?: boolean; sessionUpdate?: Record<string, unknown> } = {},
+) {
+  if (incognito) await trackPrivateWindows();
   const area = store(incognito);
   const usage = await readJournal(area);
   const calendar = usageCalendar();
@@ -90,7 +97,9 @@ async function daily(incognito: boolean, pending: Reservation[], report?: DailyU
     // Page identifiers and incognito records never enter local storage.
     const attempts = incognito ? [] : pending.filter(item => !item.incognito)
       .map(({ id, day, amount, deadline, sample, slot }) => ({ id, day, amount, deadline, sample, slot }));
-    await area.set({ usage: { day: calendar.day, tokens, ...(prior.length && { prior }), ...(attempts.length && { pending: attempts }) } });
+    const next = { day: calendar.day, tokens, ...(prior.length && { prior }), ...(attempts.length && { pending: attempts }) };
+    if (incognito && sessionUpdate) sessionUpdate.usage = next;
+    else await area.set({ usage: next });
   }
   return { tokens, calendar };
 }
@@ -137,21 +146,25 @@ function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
 }
 
 export async function reportPageUsage(address: DocumentAddress, incognito: boolean) {
+  const session = privateSession;
   const { articleId } = await send(address, { type: 'status' });
   const article = { ...address, articleId };
   return async (tokens: UsageTotals, sentDay?: number) => {
     const day = sentDay ?? usageCalendar().day;
     await navigator.locks.request('usage', async () => {
+      if (incognito && session !== privateSession) return;
       const pending = await reservations();
       const page = sentDay === undefined && tokens.selections ? await pageUsage(article) : undefined;
       const first = page && page.pageDay !== day;
-      await daily(incognito, pending, { day, tokens: first ? { ...tokens, pages: 1 } : tokens });
-      if (first) await chrome.storage.session.set({ [key(article)]: { ...page, pageDay: day } });
+      const sessionUpdate = first ? { [key(article)]: { ...page, pageDay: day } } : undefined;
+      await daily(incognito, pending, { day, tokens: first ? { ...tokens, pages: 1 } : tokens }, { sessionUpdate });
+      if (sessionUpdate) await chrome.storage.session.set(sessionUpdate);
     });
     // A suspended renderer must not hold the lock for all windows.
     const active = await send(address, { type: 'status' }).catch(() => undefined);
+    if (active?.articleId !== articleId) return;
     await navigator.locks.request('usage', async () => {
-      if (active?.articleId !== articleId) return;
+      if (incognito && session !== privateSession) return;
       await chrome.storage.session.set({ [key(article)]: add(await pageUsage(article), tokens) });
     });
   };
@@ -161,7 +174,9 @@ async function complete(pending: Reservation[], entry: Reservation, tokens?: Usa
   const index = pending.findIndex(item => item.id === entry.id);
   if (index >= 0) pending.splice(index, 1);
   const update: Record<string, unknown> = { usageReservations: pending };
-  if (!settled) await daily(entry.incognito, pending, tokens && { day: entry.day, tokens }, replace, !entry.incognito);
+  if (!settled) await daily(entry.incognito, pending, tokens && { day: entry.day, tokens }, {
+    replace, savePending: !entry.incognito, sessionUpdate: update,
+  });
   if (entry.page && tokens) {
     // Never recreate a closed article or wait for a renderer under the lock.
     const page = (await chrome.storage.session.get<Record<string, UsageTotals>>(entry.page))[entry.page];
@@ -207,7 +222,10 @@ async function reservations() {
       await complete(pending, item, item.receipt ?? undefined, undefined, settled);
       continue;
     }
-    if (item.incognito || (item.deadline && item.deadline > Date.now())) continue;
+    if (item.deadline && item.deadline > Date.now()) {
+      item.sent = true;
+      continue;
+    }
     const half = item.amount / 2;
     const tokens = item.deadline ? {
       ...settleTokens(undefined, { input: half, output: half }), calls: 1, ...(item.sample && { samples: 1 }),
@@ -243,7 +261,7 @@ async function snapshot(incognito: boolean, pending: Reservation[], article?: Ar
     if (calendar.day === entry.day) include(today, entry);
     if (page && entry.page === key(article)) include(page, entry);
   }
-  return { page, today, limits, calendar, refreshAt };
+  return { incognito, page, today, limits, calendar, refreshAt };
 }
 
 type Allocation = {
@@ -314,10 +332,12 @@ async function reserveUsage(
   address: DocumentAddress | 'sample', incognito: boolean, messages: Parameters<typeof estimateTokens>[0],
   waitSignal?: AbortSignal, slot?: string,
 ) {
+  const session = privateSession;
   const article = address === 'sample' ? undefined
     : { ...address, articleId: (await send(address, { type: 'status' })).articleId };
   const { input, output } = estimateTokens(messages);
   return navigator.locks.request('usage', async () => {
+    if (incognito && session !== privateSession) unavailable();
     const pending = await reservations();
     const usage = await snapshot(incognito, pending, article);
     const limit = checkTokenLimits(usage.limits, usage, input + output);
@@ -336,7 +356,7 @@ async function reserveUsage(
     const changes: Record<string, unknown> = { usageReservations: [...pending, entry] };
     if (article && entry.page) changes[entry.page] = await pageUsage(article);
     await chrome.storage.session.set(changes);
-    if (!incognito) await daily(false, [...pending, entry], undefined, undefined, true);
+    if (!incognito) await daily(false, [...pending, entry], undefined, { savePending: true });
     live.add(entry.id);
     let finished = false;
     // Only this allocation retains its own estimate, never the response or
@@ -345,6 +365,7 @@ async function reserveUsage(
     const settle = async (tokens?: UsageTotals) => {
       if (finished && !tokens) return;
       await navigator.locks.request('usage', async () => {
+        if (incognito && session !== privateSession) return;
         // A correction may arrive while the estimate is being committed.
         const replace = estimate;
         if (finished && (!replace || !tokens || tokens.estimatedInput || tokens.estimatedOutput)) return;
@@ -382,7 +403,8 @@ async function reserveUsage(
         const attempt = all.find(item => item.id === entry.id);
         if (!attempt) throw new Error('Missing reservation');
         attempt.deadline = Date.now() + transportTimeout;
-        if (!incognito) await daily(false, all, undefined, undefined, true);
+        if (incognito) await chrome.storage.session.set({ usageReservations: all });
+        else await daily(false, all, undefined, { savePending: true });
       }).catch(unavailable),
       sent: () => {
         const deadline = Date.now() + transportTimeout;
@@ -398,7 +420,8 @@ async function reserveUsage(
           const first = page && page.pageDay !== entry.day;
           if (entry.page && first) changes[entry.page] = { ...page, pageDay: entry.day };
           if (first || (changed && !incognito)) {
-            await daily(incognito, all, first ? { day: entry.day, tokens: { pages: 1 } } : undefined, undefined, true);
+            await daily(incognito, all, first ? { day: entry.day, tokens: { pages: 1 } } : undefined,
+              { savePending: true, sessionUpdate: changes });
           }
           await chrome.storage.session.set(changes);
         });
@@ -413,7 +436,7 @@ async function reserveUsage(
 export async function readUsage(sender: chrome.runtime.MessageSender, address?: DocumentAddress, windowId?: number) {
   const view = extensionPage(sender);
   if (!view) return;
-  if (view === 'options' || !address) {
+  if (view === 'options') {
     const incognito = sender.tab?.incognito ?? (await chrome.windows.getLastFocused()).incognito;
     return navigator.locks.request('usage', async () => snapshot(incognito, await reservations()));
   }
@@ -421,7 +444,9 @@ export async function readUsage(sender: chrome.runtime.MessageSender, address?: 
   // window may belong to a different article or browsing mode.
   if (sender.tab || windowId === undefined || !Number.isSafeInteger(windowId) || windowId < 0) return;
   const [tab] = await chrome.tabs.query({ active: true, windowId });
-  if (!tab || tab.id !== address.tabId) return;
+  if (!tab) return;
+  if (!address) return navigator.locks.request('usage', async () => snapshot(tab.incognito, await reservations()));
+  if (tab.id !== address.tabId) return;
   const active = await send(address, { type: 'status' });
   const article = active && { ...address, articleId: active.articleId };
   return navigator.locks.request('usage', async () => snapshot(tab.incognito, await reservations(), article));
@@ -437,5 +462,37 @@ export function closeTab(tabId: number) {
     const prefix = `usage:${tabId}:`;
     const keys = (await chrome.storage.session.getKeys()).filter(name => name.startsWith(prefix));
     if (keys.length) await chrome.storage.session.remove(keys);
+  });
+}
+
+// Chrome may wake the worker only after another Incognito window has
+// opened. Replaying create/remove events against the previous membership
+// preserves the instant the last window closed. Seed once, since windows
+// can predate the reader granting the extension Incognito access.
+async function privateWindows() {
+  const { usagePrivateWindows } = await chrome.storage.session.get<{ usagePrivateWindows?: number[] }>('usagePrivateWindows');
+  return usagePrivateWindows;
+}
+
+async function trackPrivateWindows() {
+  if (await privateWindows()) return;
+  const windows = await chrome.windows.getAll();
+  const ids = windows.flatMap(window => window.incognito && window.id !== undefined ? [window.id] : []);
+  if (!ids.length) unavailable();
+  await chrome.storage.session.set({ usagePrivateWindows: ids });
+}
+
+export function updatePrivateWindows(id: number, created: boolean) {
+  return navigator.locks.request('usage', async () => {
+    const windows = await privateWindows();
+    if (!windows || windows.includes(id) === created) return;
+    const remaining = created ? [...windows, id] : windows.filter(value => value !== id);
+    if (remaining.length) return chrome.storage.session.set({ usagePrivateWindows: remaining });
+    privateSession = Symbol();
+    const pending = await sessionReservations();
+    const regular = pending.filter(item => !item.incognito);
+    for (const item of pending) if (item.incognito) live.delete(item.id);
+    if (regular.length !== pending.length) await chrome.storage.session.set({ usageReservations: regular });
+    await chrome.storage.session.remove(['usage', 'usagePrivateWindows']);
   });
 }
