@@ -1,12 +1,12 @@
-import { useLimitSettings } from './useLimitSettings';
-import { defaultConcurrency, loadConcurrency, validConcurrency } from '../models/concurrency-limits';
+import { LimitInput, useLimitSettings } from './useLimitSettings';
+import { defaultConcurrency, loadConcurrency, maxConcurrency } from '../models/concurrency-limits';
 import { usePreferences } from './preferences';
 
 const fields = ['cloud', 'local'] as const;
 
 export function ConcurrencySettings() {
   const { t } = usePreferences();
-  const { limits, invalid, setInvalid, state, edit, save, conflict } = useLimitSettings(loadConcurrency, defaultConcurrency, { cloud: 'cloudConcurrency', local: 'localConcurrency' });
+  const { limits, invalid, readInteger, state, edit, save, conflict } = useLimitSettings(loadConcurrency, defaultConcurrency, { cloud: 'cloudConcurrency', local: 'localConcurrency' });
   if (!limits) return state === 'failed' ? <p role="alert">{t('Could not load concurrency settings.', '无法读取并发设置。')}</p> : null;
   const { cloud, local } = limits;
   return (
@@ -14,13 +14,9 @@ export function ConcurrencySettings() {
       event.preventDefault();
       const next = { ...limits };
       for (const name of fields) {
-        const input = event.currentTarget.elements.namedItem(name) as HTMLInputElement;
-        if (!/^\d+$/.test(input.value) || !validConcurrency(input.valueAsNumber)) {
-          setInvalid(name);
-          input.focus();
-          return;
-        }
-        next[name] = input.valueAsNumber;
+        const value = readInteger(event.currentTarget, name);
+        if (value === undefined) return;
+        next[name] = value;
       }
       void save(event.currentTarget, next);
     }}>
@@ -35,16 +31,14 @@ export function ConcurrencySettings() {
           <div key={name} className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <label htmlFor={name}>{name === 'cloud' ? t('Cloud requests', '云端并发数') : t('Local requests', '本机并发数')}</label>
-              <span id={name + '-range'} className="ml-2 text-muted">{t('1–8 at a time', '1–8 路')}</span>
+              <span id={name + '-range'} className="ml-2 text-muted">{t(`1–${maxConcurrency} at a time`, `1–${maxConcurrency} 路`)}</span>
             </div>
-            <input id={name} name={name} type="number" required min={1} max={8}
-              key={limits[name]} defaultValue={limits[name]} aria-invalid={invalid === name}
-              aria-describedby={invalid === name ? 'concurrency-error' : name + '-range'}
-              className="min-h-10 w-28 rounded-xl border border-line bg-surface px-3" />
+            <LimitInput name={name} max={maxConcurrency} value={limits[name]} invalid={invalid === name}
+              error="concurrency-error" range={name + '-range'} />
           </div>
         ))}
         {invalid && <p role="alert" id="concurrency-error">{t(
-          'Enter a whole number of concurrent requests from 1 to 8.', '请输入 1 到 8 之间的整数，单位为路。',
+          `Enter a whole number of concurrent requests from 1 to ${maxConcurrency}.`, `请输入 1 到 ${maxConcurrency} 之间的整数，单位为路。`,
         )}</p>}
         <div className="flex flex-wrap items-center gap-4">
           <button className="primary">{t('Save concurrency settings', '保存并发设置')}</button>

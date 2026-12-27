@@ -1,4 +1,4 @@
-import { useLimitSettings } from './useLimitSettings';
+import { LimitInput, useLimitSettings } from './useLimitSettings';
 import { defaultTokenLimits, loadTokenDraft } from '../usage/limits';
 import { usePreferences } from './preferences';
 
@@ -9,7 +9,7 @@ const fields = [
 
 export function TokenLimitSettings() {
   const { t } = usePreferences();
-  const { limits, invalid, setInvalid, state, edit, save, conflict } = useLimitSettings(loadTokenDraft, defaultTokenLimits);
+  const { limits, invalid, readInteger, state, edit, save, conflict } = useLimitSettings(loadTokenDraft, defaultTokenLimits);
   if (!limits) return state === 'failed' ? <p role="alert">{t('Could not load token limits.', '无法读取额度设置。')}</p> : null;
   return <form className="panel space-y-4 p-6" noValidate onChange={edit}
     onSubmit={event => {
@@ -18,13 +18,9 @@ export function TokenLimitSettings() {
       const next = { ...limits };
       for (const [toggle, name] of fields) {
         next[toggle] = (form.elements.namedItem(toggle) as HTMLInputElement).checked;
-        const input = form.elements.namedItem(name) as HTMLInputElement;
-        if (!/^\d+$/.test(input.value) || !Number.isSafeInteger(input.valueAsNumber) || input.valueAsNumber < 1) {
-          setInvalid(name);
-          input.focus();
-          return;
-        }
-        next[name] = input.valueAsNumber;
+        const value = readInteger(event.currentTarget, name);
+        if (value === undefined) return;
+        next[name] = value;
       }
       void save(form, next);
     }}>
@@ -32,6 +28,10 @@ export function TokenLimitSettings() {
     <p className="text-muted">{t(
       'Limits include input and output. Turning a limit off keeps its value and continues counting. Requests already sent can exceed the limit.',
       '额度包括输入和输出。关闭后保留原值并继续计量。已发送请求的实际用量可能超出上限。',
+    )}</p>
+    <p className="text-muted">{t(
+      'For input, we encode the full message array as compact JSON, count its UTF-8 bytes, divide by 3 and round up. We reserve the same amount for output. When the request ends, we use the reported counts. For missing counts we estimate input as above and measure raw model output the same way. With no text or output count, we keep the original output estimate, which can overstate usage.',
+      '输入按完整消息数组的紧凑 JSON 计算，将 UTF-8 字节数除以 3 后向上取整。输出预留相同数量。请求结束时按服务报告结算，缺少的输入按上述方法估算，缺少的输出按模型原始输出文本同法估算。没有输出文本和输出用量时沿用输出预估，可能高估用量。',
     )}</p>
     {Object.values(limits).includes(null) && <p role="alert">{t(
       'A saved limit is invalid. Review and save both limits or restore defaults.',
@@ -46,10 +46,8 @@ export function TokenLimitSettings() {
           </label>
           <label className="flex flex-wrap items-center gap-2">
             {name === 'pageTokenLimit' ? t('Tokens per page', '单页 Token 数') : t('Tokens per day', '每日 Token 数')}
-            <input type="number" required min={1} max={Number.MAX_SAFE_INTEGER} name={name}
-              key={limits[name]} defaultValue={limits[name] ?? ''}
-              aria-invalid={invalid === name} aria-describedby={invalid === name ? 'limit-error' : undefined}
-              className="min-h-10 w-52 rounded-xl border border-line bg-surface px-3" />
+            <LimitInput name={name} max={Number.MAX_SAFE_INTEGER} value={limits[name]} invalid={invalid === name}
+              error="limit-error" />
           </label>
         </div>
       ))}

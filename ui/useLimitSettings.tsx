@@ -14,6 +14,17 @@ export function useLimitSettings<T extends Record<string, number | boolean | nul
     void load().then(setLimits, () => setState('failed'));
   }, [load]);
 
+  function readInteger(form: HTMLFormElement, name: keyof T & string) {
+    const input = form.elements.namedItem(name) as HTMLInputElement;
+    // The range and unit are supplied by each form. Reject exponential
+    // notation even if the browser considers it a valid number.
+    if (input.validity.valid && /^\d+$/.test(input.value) && Number.isSafeInteger(input.valueAsNumber)) {
+      return input.valueAsNumber;
+    }
+    setInvalid(name);
+    input.focus();
+  }
+
   function edit() {
     setInvalid(undefined);
     setState(undefined);
@@ -68,5 +79,14 @@ export function useLimitSettings<T extends Record<string, number | boolean | nul
     </button>
   </div>;
 
-  return { limits, invalid, setInvalid, state, edit, save, conflict };
+  return { limits, invalid, readInteger, state, edit, save, conflict };
+}
+
+export function LimitInput({ name, max, value, invalid, error, range }: {
+  name: string; max: number; value: number | null; invalid: boolean; error: string; range?: string;
+}) {
+  return <input id={name} name={name} type="number" required min={1} max={max}
+    key={value} defaultValue={value ?? ''} aria-invalid={invalid}
+    aria-describedby={invalid ? error : range}
+    className={`min-h-10 ${range ? 'w-28' : 'w-52'} rounded-xl border border-line bg-surface px-3`} />;
 }

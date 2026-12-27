@@ -1,25 +1,21 @@
-import { useLimitSettings } from './useLimitSettings';
-import { defaultBatchLimits, loadBatchLimits, validBatchLimit } from '../translation/batch';
+import { LimitInput, useLimitSettings } from './useLimitSettings';
+import { defaultBatchLimits, loadBatchLimits } from '../translation/batch';
 import { usePreferences } from './preferences';
 
 const fields = ['batchParagraphs', 'batchCodePoints'] as const;
 
 export function BatchSettings() {
   const { t } = usePreferences();
-  const { limits, invalid, setInvalid, state, edit, save, conflict } = useLimitSettings(loadBatchLimits, defaultBatchLimits);
+  const { limits, invalid, readInteger, state, edit, save, conflict } = useLimitSettings(loadBatchLimits, defaultBatchLimits);
   if (!limits) return state === 'failed' ? <p role="alert">{t('Could not load batch settings.', '无法读取批量设置。')}</p> : null;
   return (
     <form className="panel space-y-4 p-6" noValidate onChange={edit} onSubmit={event => {
       event.preventDefault();
       const next = { ...limits };
       for (const name of fields) {
-        const input = event.currentTarget.elements.namedItem(name) as HTMLInputElement;
-        if (!/^\d+$/.test(input.value) || !validBatchLimit(name, input.valueAsNumber)) {
-          setInvalid(name);
-          input.focus();
-          return;
-        }
-        next[name] = input.valueAsNumber;
+        const value = readInteger(event.currentTarget, name);
+        if (value === undefined) return;
+        next[name] = value;
       }
       void save(event.currentTarget, next);
     }}>
@@ -36,10 +32,8 @@ export function BatchSettings() {
                 : t('Unicode code points per batch', '每批 Unicode 码点数')}</label>
               <span id={name + '-range'} className="ml-2 text-muted">1–{defaultBatchLimits[name]}</span>
             </div>
-            <input id={name} name={name} type="number" required min={1} max={defaultBatchLimits[name]}
-              key={limits[name]} defaultValue={limits[name]} aria-invalid={invalid === name}
-              aria-describedby={invalid === name ? 'batch-error' : name + '-range'}
-              className="min-h-10 w-28 rounded-xl border border-line bg-surface px-3" />
+            <LimitInput name={name} max={defaultBatchLimits[name]} value={limits[name]} invalid={invalid === name}
+              error="batch-error" range={name + '-range'} />
           </div>
         ))}
         {invalid && <p role="alert" id="batch-error">{t(

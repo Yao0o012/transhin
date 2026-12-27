@@ -1,8 +1,9 @@
+export const maxConcurrency = 8;
 export const defaultConcurrency = { cloud: 3, local: 1 };
 export type Concurrency = typeof defaultConcurrency;
 
 export function validConcurrency(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 8;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= maxConcurrency;
 }
 
 export async function loadConcurrency(): Promise<Concurrency> {

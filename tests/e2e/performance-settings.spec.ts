@@ -264,3 +264,15 @@ test('D04 · simultaneous saves of the same field accept one draft and preserve 
   await expect(loser.getByLabel('Local requests')).toHaveValue(saved[0] ? '2' : '7');
   expect(extension.requests).toEqual([]);
 });
+
+test('D01/D30 · readers can check reservation and settlement estimates before the first request', async ({ extension }) => {
+  const page = await settings(extension);
+  await expect(page.getByText(/full message array.*UTF-8 bytes.*divide by 3.*round up/i)).toBeVisible();
+  await expect(page.getByText(/same amount for output.*raw model output/i)).toBeVisible();
+  await page.getByRole('link', { name: 'Preferences' }).click();
+  await page.getByLabel('Interface language').selectOption('zh-CN');
+  await page.getByRole('link', { name: '用量与性能' }).click();
+  await expect(page.getByText(/完整消息数组.*UTF-8 字节数.*除以 3.*向上取整/)).toBeVisible();
+  await expect(page.getByText(/输出预留相同数量.*模型原始输出/)).toBeVisible();
+  expect(extension.requests).toEqual([]);
+});
