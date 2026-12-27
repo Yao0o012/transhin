@@ -25,19 +25,33 @@ async function report(action: CacheAction) {
   changed();
 }
 
-// null distinguishes a failed read from a healthy miss. Skip that slot's
-// subsequent write without discarding valid neighbours in the same batch.
-async function read(key: string, valid: (text: string) => boolean, signal: AbortSignal) {
-  // The database may still be opening or its result waiting for delivery,
-  // neither of which can be cancelled by aborting an active transaction.
-  const invalidated = Promise.withResolvers<null>();
-  const cancel = () => invalidated.resolve(null);
+type Lookup<T> =
+  | { status: 'skipped' | 'miss' | 'failed' }
+  | { status: 'hit'; value: T; written: number };
+
+// A corrupt record is evicted and can be replaced. An unavailable database
+// disqualifies only this slot from writing, leaving its neighbours intact.
+async function read<T>(
+  key: string, skip: boolean, decode: (text: string) => T | undefined, signal: AbortSignal,
+): Promise<Lookup<T>> {
+  if (skip) return { status: 'skipped' };
+  const invalidated = Promise.withResolvers<Lookup<T>>();
+  const cancel = () => invalidated.resolve({ status: 'failed' });
   signal.addEventListener('abort', cancel);
+  function validate(text: string) {
+    try {
+      return decode(text);
+    } catch {
+      return undefined;
+    }
+  }
   try {
-    return await Promise.race([readTranslation(key, valid, signal, changed), invalidated.promise]);
+    const lookup = readTranslation(key, validate, signal, changed).then((record): Lookup<T> =>
+      record ? { status: 'hit', ...record } : { status: 'miss' });
+    return await Promise.race([lookup, invalidated.promise]);
   } catch {
     if (!signal.aborted) await report('readFailed');
-    return null;
+    return { status: 'failed' };
   } finally {
     signal.removeEventListener('abort', cancel);
   }
@@ -116,24 +130,15 @@ export async function openPageCache(
     const { id, group } = source;
     const key = keys[index];
     if (!key) return;
-    // A corrupt slot must be evicted without losing its healthy neighbours.
-    let hit: Paragraph | undefined;
-    const skip = input.manual || input.missedGroups?.includes(group ?? 1);
+    const skip = !!input.manual || !!input.missedGroups?.includes(group ?? 1);
     if (!skip) queried.push(id);
-    const record = skip ? undefined : await read(key, text => {
-      try {
-        const item = decodePage(source, text);
-        if (!item || !cacheable(item.text)) return false;
-        const reply = parse(JSON.stringify({ translations: [item] }));
-        if (!('translations' in reply)) return false;
-        hit = reply.translations.find(item => item.id === id);
-        return !!hit;
-      } catch {
-        return false;
-      }
+    const record = await read(key, skip, text => {
+      const item = decodePage(source, text);
+      if (!item || !cacheable(item.text)) return;
+      const reply = parse(JSON.stringify({ translations: [item] }));
+      if ('translations' in reply) return reply.translations.find(item => item.id === id);
     }, signal);
-    if (record === null) return;
-    return { id, key, record, source, hit };
+    if (record.status !== 'failed') return { id, key, record, source };
   });
   if (queried.length) onQuery(queried);
   const items = await Promise.all(reads);
@@ -141,12 +146,12 @@ export async function openPageCache(
   const entries = items.filter(item => item !== undefined);
   if (!entries.length) return;
   return {
-    hits: entries.flatMap(({ hit }) => hit ?? []),
+    hits: entries.flatMap(({ record }) => record.status === 'hit' ? record.value : []),
     current: () => !signal.aborted,
     async onHit(accepted: string[]) {
       if (signal.aborted) return;
       for (const { id, key, record } of entries) {
-        if (record && accepted.includes(id)) await update(signal, () => touchTranslation(key, record.written, signal, changed));
+        if (record.status === 'hit' && accepted.includes(id)) await update(signal, () => touchTranslation(key, record.written, signal, changed));
       }
     },
     async write(translations: Paragraph[], accepted: string[]) {
@@ -173,24 +178,17 @@ export async function openSelectionCache(
   const key = await selectionCacheKey(url, input);
   if (!key || signal.aborted) return;
   const { id, mode } = input.operation;
-  let hit: TranslationReply | undefined;
   if (!input.manual) onQuery([id]);
-  const record = input.manual ? undefined : await read(key, text => {
-    try {
-      const reply = parse(JSON.stringify({ ...JSON.parse(text), id, mode }));
-      if (!('result' in reply && 'cacheText' in reply && reply.cacheText === text)) return false;
-      hit = reply;
-      return true;
-    } catch {
-      return false;
-    }
+  const record = await read(key, !!input.manual, text => {
+    const reply = parse(JSON.stringify({ ...JSON.parse(text), id, mode }));
+    if ('result' in reply && 'cacheText' in reply && reply.cacheText === text) return reply;
   }, signal);
-  if (record === null || signal.aborted) return;
+  if (record.status === 'failed' || signal.aborted) return;
   return {
-    hit,
+    hit: record.status === 'hit' ? record.value : undefined,
     current: () => !signal.aborted,
     async onHit() {
-      if (record && !signal.aborted) await update(signal, () => touchTranslation(key, record.written, signal, changed));
+      if (record.status === 'hit' && !signal.aborted) await update(signal, () => touchTranslation(key, record.written, signal, changed));
     },
     async write(text: string) {
       if (signal.aborted) return;

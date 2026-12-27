@@ -115,16 +115,18 @@ export function cacheUsage(onCleanup: () => void) {
   }, undefined, onCleanup);
 }
 
-export function readTranslation(key: string, valid: (text: string) => boolean, signal: AbortSignal, onCleanup: () => void) {
+export function readTranslation<T>(
+  key: string, decode: (text: string) => T | undefined, signal: AbortSignal, onCleanup: () => void,
+) {
   return transaction(async ({ store, remove }) => {
     const record: unknown = await result(store.get(key));
     signal.throwIfAborted();
     if (record === undefined) return;
-    if (!validEntry(key, record) || Date.now() - record.written >= lifetime || !valid(record.text)) {
-      remove(key);
-      return;
+    if (validEntry(key, record) && Date.now() - record.written < lifetime) {
+      const value = decode(record.text);
+      if (value !== undefined) return { value, written: record.written };
     }
-    return record;
+    remove(key);
   }, signal, onCleanup);
 }
 
