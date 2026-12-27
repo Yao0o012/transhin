@@ -1,27 +1,7 @@
-import { expect, test, type Extension } from './extension';
+import { expect, test } from './extension';
 import { mockTranslations, serial } from './reading';
 import { selectionArticle } from './selection';
-
-// Hold only the browser's reply to the first permission check after a
-// reservation. No production scheduling or translation code is replaced.
-async function delayPermission(extension: Extension) {
-  const worker = extension.context.serviceWorkers().find(worker => worker.url().includes(extension.id))!;
-  const release = await worker.evaluateHandle(() => {
-    const permit = Promise.withResolvers<void>();
-    const contains = chrome.permissions.contains.bind(chrome.permissions);
-    chrome.permissions.contains = (async (permissions: chrome.permissions.Permissions) => {
-      const permitted = await contains(permissions);
-      const { usageReservations } = await chrome.storage.session.get<{ usageReservations?: unknown[] }>('usageReservations');
-      if (usageReservations?.length) {
-        chrome.permissions.contains = contains;
-        await permit.promise;
-      }
-      return permitted;
-    }) as typeof chrome.permissions.contains;
-    return permit.resolve;
-  });
-  return () => release.evaluate(resume => resume());
-}
+import { delayPermission } from './worker';
 
 test('D19/D42 · changing batch limits during the final permission check withdraws the old reservation', async ({ extension }) => {
   const article = await selectionArticle(extension, '<p>One.</p><p>Two.</p>', serial.model);

@@ -41,6 +41,10 @@ export function CacheSettings() {
       'Translations can contain sensitive text. Only regular windows use this cache. Turning it off keeps unexpired entries.',
       '译文可能含敏感内容。仅普通窗口使用此缓存。关闭后保留尚未过期的记录。',
     )}</p>
+    <p className="text-muted">{t(
+      'Entries expire 7 days after saving. The 100,000,000-byte limit counts the UTF-8 size of serialized keys and values. Disk usage may differ. The browser may remove entries earlier.',
+      '译文自写入起保留 7 天。上限为 100,000,000 字节，按键和值序列化后的 UTF-8 大小计算。实际磁盘占用可能不同，浏览器可能提前回收。',
+    )}</p>
     <div className="flex flex-wrap items-center justify-between gap-2">
       {summary?.usage && <p role="status">{t(
         `${summary.usage.count} ${summary.usage.count === 1 ? 'entry' : 'entries'} · ${summary.usage.bytes} bytes`,

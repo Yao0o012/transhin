@@ -109,6 +109,7 @@ pnpm exec playwright test tests/e2e/upgrade-performance.spec.ts tests/e2e/perfor
 | D05、D17、D33、D36 | [向上选取完整组](../translation/context.test.ts)、按实发消息核对一个或两个组的预留、差 1 Token、在途竞争、超长单段与额度暂停后的部分缓存、术语及副本交付 | [整组缩批与本地交付](../tests/e2e/quota-groups.spec.ts) |
 | D01、D03、D32、D33、D36 | [单组额度边界](../usage/limits.test.ts)、中英文设置、关闭重开、实际收件复算及调低上限后超额结算。挂起最后一次权限检查后取消，核对两项预留即时释放。暂停后改写，确认继续仅发最新正文 | [整页额度](../tests/e2e/quota.spec.ts) |
 | D28、D30、D32、D34、D37 | 同篇换模型、重译及追加正文。划词和试译轮流占用预留，核对真实收件、缺失用量估算及拒绝后不补发。另测服务限流、余额、鉴权及主动重试 | [划词、试译和重译额度](../tests/e2e/quota-actions.spec.ts) |
+| D12、D13、D15 | [UTF-8 计量与淘汰边界](../cache/entry.test.ts)、后台受控时间、重启、填满 100 MB、双窗口同键替换和并行写入、写入失败回滚与实际收件 | [期限和空间](../tests/e2e/cache-retention.spec.ts)、[停用与清空](../tests/e2e/cache-control.spec.ts)、[单段缓存](../tests/e2e/cache.spec.ts) |
 | D07、D09、D10、D40、D41 | [单词匹配范围](../cache/word-key.test.ts)、同句不同位置、切换界面语言后重查和复制、跨标签页手动重试、迟到结果及无痕隔离 | [单词释义缓存](../tests/e2e/cache-word.spec.ts) |
 | D07、D09、D10、D40、D41 | [完整选区与规则匹配](../cache/direct-key.test.ts)、重启后跨段复用、HTTP 与 HTTPS 命令修改、双服务权限、手动重试和无痕隔离 | [选区直译缓存](../tests/e2e/cache-direct.spec.ts) |
 | C05、C07、C13、C14 | 规则修改提示、暂停、等待新正文、在途连接中止和退避期间的账户限制。用隔离 Chromium 停止后台工作线程，验证恢复后的划词重试及[旧版本核对](../translation/rules.test.ts) | [规则变更](../tests/e2e/rule-changes.spec.ts) |
@@ -124,6 +125,7 @@ pnpm exec playwright test tests/e2e/upgrade-performance.spec.ts tests/e2e/perfor
 | A09、B17、B20 | 非法项、占位符与重试。改写、替换、隐藏、折叠、删除或 CSS 尺寸过渡后核对请求、已处理数和译文对应关系。v0.2.0 允许稳定且可读的新版本单独发送，过期版本计为跳过 | [retry](../tests/e2e/retry.spec.ts)、[reading](../tests/e2e/reading.spec.ts)、[reading-versions](../tests/e2e/reading-versions.spec.ts) 与下列结果对齐单测 |
 | A10–A12 | 任务去重、重译、切页、暂停、超时与限流、账户停止、取消及恢复 | [controls](../tests/e2e/controls.spec.ts)、[page-selection](../tests/e2e/page-selection.spec.ts)、[outages](../tests/e2e/outages.spec.ts) |
 | A13 | 不能注入或拒绝服务授权时无正文外发 | [reading](../tests/e2e/reading.spec.ts) |
+| D10、D18、D19、D26、D27、D31、D42 | 延迟真实 IndexedDB、模型主机和原文档访问检查，核对两端实收、页面、浮窗、预留、命中和最近使用时间。换密钥与改名分测。站点屏蔽、跨站导航与模型撤权分开记录，均不能证明单独撤销当前文档的临时权限 | [缓存与派发](../tests/e2e/dispatch-validity.spec.ts)、[重选](../tests/e2e/dispatch-reselection.spec.ts)、[终止与退避](../tests/e2e/dispatch-stop.spec.ts)、[发送方](../translation/service.test.ts) |
 | C14、C24、C32 | 授权期间切换文章、标签、默认模型和提示词，屏蔽站点，在途与退避时分别撤权、单独授权及重定向。合成网页用同步请求暂时占用主线程，派发前换密钥、改选划词账户或触发账户限流，核对两个服务的实收内容及中止状态 | [授权和派发](../tests/e2e/authorization.spec.ts)、[换文章](../tests/e2e/navigation.spec.ts) |
 | B10、B15 | 模型授权与网页临时权限分离，当前文档站点屏蔽、浏览器扩展详情撤权、等待稳定和划词请求途中撤权、重新授权、两个服务分别停止 | [access-removal](../tests/e2e/access-removal.spec.ts) |
 | B25、C31、C32 | 在独立的临时 Chromium 个人资料中开启开发者模式和「在无痕模式下启用」，核对普通和无痕窗口的实际请求、控制台及重启前后的存储。另测拒绝重定向 | [privacy-windows](../tests/e2e/privacy-windows.spec.ts) |

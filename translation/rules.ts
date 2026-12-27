@@ -1,4 +1,7 @@
 import { glossaryFor, type SavedGlossary } from '../glossary/service';
+import { sameModel } from '../models/profile';
+import { loadModels } from '../models/service';
+import { loadPreferences } from '../preferences';
 import { samePrompt, type PromptCatalog } from '../prompts/catalog';
 import type { PageSelection } from './protocol';
 
@@ -26,6 +29,18 @@ export async function loadRules(refs: RuleRefs, includeTerms = true) {
 
 export async function currentRules(refs: RuleRefs) {
   return !!await loadRules(refs, false);
+}
+
+// The document owns the snapshot. Compare only its original references,
+// never the defaults or page choices intended for a future task.
+export type OperationRefs = RuleRefs & Pick<PageSelection, 'model'> & { shared?: boolean };
+export async function checkSnapshot(refs: OperationRefs) {
+  const [saved, valid, preferences] = await Promise.all([
+    loadModels(), currentRules(refs), refs.shared === undefined ? undefined : loadPreferences(),
+  ]);
+  if (refs.shared !== undefined && preferences?.selectionProfileId !== (refs.shared ? '' : refs.model.id)) return 'changed';
+  if (!saved.profiles.some(item => sameModel(item, refs.model))) return 'changed';
+  return valid ? 'valid' : 'rules';
 }
 
 // Invalidate paused and idle tasks too. Never broadcast a catalog to tabs.

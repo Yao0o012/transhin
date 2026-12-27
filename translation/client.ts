@@ -1,10 +1,10 @@
 import { backoff } from '../models/failure';
-import type { RuleRefs } from './rules';
+import type { checkSnapshot, OperationRefs } from './rules';
 import type { SelectionRequest } from '../selection/format';
 import type { DispatchCheck, DispatchVerification, Receipt, TranslationReply, TranslationRequest } from './protocol';
 
-export function checkRules({ prompt, target, glossaryRevision }: RuleRefs): Promise<boolean> {
-  return chrome.runtime.sendMessage({ type: 'rules.check', prompt, target, glossaryRevision }).catch(() => false);
+export function checkRules({ model, prompt, target, glossaryRevision, shared }: OperationRefs): ReturnType<typeof checkSnapshot> {
+  return chrome.runtime.sendMessage({ type: 'rules.check', model, prompt, target, glossaryRevision, shared }).catch(() => 'rules');
 }
 
 export function request(
