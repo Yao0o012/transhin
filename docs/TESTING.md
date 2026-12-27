@@ -49,6 +49,15 @@ pnpm exec playwright test --reporter=list
 
 保留新包的哈希值、清单、命令、操作系统与浏览器版本、测试数量和例外。两次构建及解压目录都应逐文件一致。用同一 ZIP 的独立副本补做桌面检查。完整依赖已经缓存时，安装命令可加 `--offline`。环境变量省略时，部分用例改为准备旧格式数据或直接重启当前构建，无法证明旧版升级成功。
 
+## 长文请求与显示对照
+
+保留整版复测生成的旧构建目录和候选生产目录。用单个工作进程分别启动两个版本，每轮使用新的隔离资料。省略旧构建变量时只运行候选断言。见[测量口径、逐轮数据及额度对照](performance-v0.4.0.md)。
+
+```sh
+TRANSHIN_UPGRADE_FROM_V030="$previous/fa63751/.output/chrome-mv3" \
+pnpm exec playwright test tests/e2e/performance.spec.ts --workers=1 --repeat-each=3 --reporter=list
+```
+
 ## 从首版升级偏好
 
 [B08 偏好回归](../tests/e2e/upgrade-preferences.spec.ts)默认用首版扩展页面存储格式准备升级数据，并用当前生产构建复测重启和多页选择。要验证从实际首版构建升级，先在独立目录从 `b76a6ba` 构建 v0.1.0，再在当前版本运行以下命令，把变量换成该首版产物的绝对路径。
