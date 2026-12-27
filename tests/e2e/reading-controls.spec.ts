@@ -231,9 +231,14 @@ test('B11/B15/B22 · new comments use the original account and target until retr
     ['https://model.test/proxy/v1/chat/completions', 'example-chat', 'Simplified Chinese', 'Comment.'],
   ]);
   await expect(panel.getByText('1 / 2')).toBeVisible();
+  const notesAccess = () => panel.evaluate(() => chrome.permissions.contains({ origins: ['https://notes.test/*'] }));
   await panel.getByRole('button', { name: 'Retranslate' }).click();
+  expect(await notesAccess()).toBe(false);
+  expect(late?.aborted).toBe(false);
   await extension.answerPermission(true);
-  await expect.poll(() => late?.aborted).toBe(true);
+  await expect.poll(async () => ({
+    granted: await notesAccess(), aborted: late?.aborted,
+  })).toEqual({ granted: true, aborted: true });
   release.resolve();
   await expect(panel.getByText('2 completed')).toBeVisible();
   await expect(panel.getByText('Waiting for new text')).toBeVisible();

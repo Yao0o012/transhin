@@ -8,8 +8,11 @@ export function descendants(node: View): View[] {
   return [node, ...(node.children ?? []).flatMap(descendants)];
 }
 
+type MatchedRule = { rule: { style: { cssProperties: { name: string; value: string }[] } } };
+
 type Send = {
   (method: 'DOM.getDocument'): Promise<{ root: View }>;
+  (method: 'CSS.getMatchedStylesForNode', params: { nodeId: number }): Promise<{ matchedCSSRules: MatchedRule[] }>;
   (method: 'DOM.dispatchKeyEvent' | 'DOM.dispatchMouseEvent', params: object): Promise<void>;
 };
 
