@@ -117,7 +117,7 @@ async function pageUsage(article: Article): Promise<PageUsage> {
 function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
   if (replace && !current.projectedCalls) return current;
   const result: UsageTotals = { ...current };
-  for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'pages', 'selections', 'samples'] as const) {
+  for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'pages', 'paragraphs', 'selections', 'samples'] as const) {
     if (next[part] === undefined && replace?.[part] === undefined) continue;
     const total = (result[part] ?? 0) - (replace?.[part] ?? 0) + (next[part] ?? 0);
     if (!total && (part === 'estimatedInput' || part === 'estimatedOutput')) delete result[part];
@@ -145,16 +145,17 @@ function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
   return result;
 }
 
-export async function reportPageUsage(address: DocumentAddress, incognito: boolean) {
+export async function reportPageUsage(address: DocumentAddress, incognito: boolean, expectedArticle?: number) {
   const session = privateSession;
   const { articleId } = await send(address, { type: 'status' });
+  if (expectedArticle !== undefined && articleId !== expectedArticle) throw new Error('Article changed');
   const article = { ...address, articleId };
   return async (tokens: UsageTotals, sentDay?: number) => {
     const day = sentDay ?? usageCalendar().day;
     await navigator.locks.request('usage', async () => {
       if (incognito && session !== privateSession) return;
       const pending = await reservations();
-      const page = sentDay === undefined && tokens.selections ? await pageUsage(article) : undefined;
+      const page = sentDay === undefined && (tokens.selections || tokens.paragraphs) ? await pageUsage(article) : undefined;
       const first = page && page.pageDay !== day;
       const sessionUpdate = first ? { [key(article)]: { ...page, pageDay: day } } : undefined;
       await daily(incognito, pending, { day, tokens: first ? { ...tokens, pages: 1 } : tokens }, { sessionUpdate });

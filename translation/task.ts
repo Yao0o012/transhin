@@ -38,6 +38,7 @@ type Version = {
   work: Work;
   position: ReturnType<typeof positionOf>;
   returning: boolean;
+  counted?: true;
   output?: HTMLElement;
   failed?: boolean;
   repairs: number;
@@ -75,6 +76,7 @@ export class ReadingTask {
     private language: InterfaceLanguage,
     readonly selection: PageSelection,
     private publish: () => void,
+    private articleId: number,
   ) {}
 
   get progress(): TaskProgress {
@@ -301,7 +303,7 @@ export class ReadingTask {
     }
     if (reusable.size) {
       // Re-select any unconfirmed positions around the new gaps.
-      this.finish(reusable);
+      this.reportReuse(this.finish(reusable).count);
       return;
     }
     if (inheritedRetry) {
@@ -504,11 +506,11 @@ export class ReadingTask {
       const result = settled.get(sender);
       if (result) settled.set(recipient, result);
     }
-    const displayed = this.finish(settled, localIds || cacheHit ? undefined : retries);
+    const { displayed, count } = this.finish(settled, localIds || cacheHit ? undefined : retries);
     reply.acknowledge?.(paragraphs.flatMap(({ id }, i) => {
       const work = settled.get(pending[i]!);
       return work && displayed.has(work) ? [id] : [];
-    }));
+    }), count);
     if (!localIds && !pending[0]!.manual) {
       for (const [key, members] of byContext) {
         const outcomes = new Map<number, Work>();
@@ -587,6 +589,7 @@ export class ReadingTask {
     const remaining: ReadingUnit[] = [];
     const accepted = new Set<Work>();
     const displayed = new Set<Work>();
+    let count = 0;
     let missedChange = false;
     for (const unit of this.queue) {
       const version = this.active.get(unit)!;
@@ -607,7 +610,7 @@ export class ReadingTask {
         work.accepted = true;
         version.work = work;
         if (work.translation) {
-          this.display(unit, work.translation);
+          this.display(unit, work.translation, () => count++);
           if (version.output) displayed.add(work);
         } else this.showRetry(unit);
       }
@@ -628,7 +631,7 @@ export class ReadingTask {
     // revealing the same text later would leave it marked as admitted.
     if (missedChange) this.rescan?.();
     this.publish();
-    return displayed;
+    return { displayed, count };
   }
 
   stop(code: 'auth' | 'quota' | 'permission' | 'rules') {
@@ -637,13 +640,24 @@ export class ReadingTask {
     this.cancel();
   }
 
-  private display(unit: ReadingUnit, translation: Paragraph) {
+  // A later copy has no live request port. Send just the number of new
+  // positions. A redraw of an already displayed version is never a new read.
+  private reportReuse(paragraphs: number) {
+    if (!paragraphs) return;
+    void chrome.runtime.sendMessage({ type: 'usage.reused', articleId: this.articleId, paragraphs }).catch(() => {});
+  }
+
+  private display(unit: ReadingUnit, translation: Paragraph, receive = () => this.reportReuse(1)) {
     const version = this.active.get(unit)!;
     const source = version.linkUpdates > maxRepairs ? { ...unit, links: undefined } : unit;
     const output = render(source, translation.text, translation.formats);
     if (!output) return this.showRetry(unit);
     version.output = output;
     this.track(output);
+    if (!version.counted) {
+      version.counted = true;
+      receive();
+    }
   }
 
   private track(output: HTMLElement, retryFor?: ReadingUnit) {

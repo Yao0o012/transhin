@@ -204,7 +204,7 @@ export default defineUnlistedScript(() => {
           stopPage();
         }
         if (!task) {
-          const current = new ReadingTask(message.language, message.selection, publish);
+          const current = new ReadingTask(message.language, message.selection, publish, articleId);
           task = current;
           try {
             if (!await current.run() && task === current) task = undefined;

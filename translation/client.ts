@@ -8,7 +8,7 @@ export function checkRules({ prompt, target, glossaryRevision }: RuleRefs): Prom
 }
 
 export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, verify: (check: DispatchVerification) => boolean, retries = 0, onWait?: (queued: boolean) => void) {
-  return new Promise<TranslationReply & { acknowledge?: (accepted: string[]) => void }>(resolve => {
+  return new Promise<TranslationReply & { acknowledge?: (accepted: string[], paragraphs?: number) => void }>(resolve => {
     const port = chrome.runtime.connect({ name: 'translation' });
     function finish(reply: TranslationReply) {
       signal.removeEventListener('abort', cancel);
@@ -30,10 +30,10 @@ export function request(input: TranslationRequest | SelectionRequest, signal: Ab
       if (!message.receiptRequired) return finish(message);
       // Keep the original connection only until the document reports
       // which items were actually displayed, including equivalent copies.
-      resolve({ ...message, acknowledge(accepted) {
+      resolve({ ...message, acknowledge(accepted, paragraphs) {
         signal.removeEventListener('abort', cancel);
         try {
-          if (!signal.aborted) port.postMessage({ accepted } satisfies Receipt);
+          if (!signal.aborted) port.postMessage({ accepted, paragraphs } satisfies Receipt);
         } catch {
           // A disconnected worker cannot store the result. Keep the translation.
         } finally {

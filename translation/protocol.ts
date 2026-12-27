@@ -32,7 +32,8 @@ export type TranslationRequest = PageSelection & {
 // The port is unique to this request and the originating document.
 export type DispatchVerification = { verify: true; limits?: BatchLimits; provisional?: true };
 export type DispatchCheck = DispatchVerification | { waiting: boolean };
-export type Receipt = { accepted: string[] };
+// Several live positions can display the same accepted item.
+export type Receipt = { accepted: string[]; paragraphs?: number };
 export type TranslationReply =
   | { withdrawn: true }
   | { localMiss: true }

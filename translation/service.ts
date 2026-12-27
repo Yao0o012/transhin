@@ -101,7 +101,7 @@ export async function hasPageAccess(sender: Reader) {
   return frame?.documentId === documentId && frame.frameId === 0 && frame.result === true;
 }
 
-type Delivery = TranslationReply & { onReceipt?: (accepted: string[]) => Promise<void> };
+type Delivery = TranslationReply & { onReceipt?: (receipt: Receipt) => Promise<void> };
 
 async function translate(
   input: DispatchRequest, sender: Reader, signal: AbortSignal,
@@ -148,15 +148,21 @@ async function translate(
   const checked = await checkDispatch();
   if (!('tab' in checked)) return checked;
   const { tab } = checked;
-  const lookup = 'operation' in input
-    ? { id: input.operation.id, report: await reportPageUsage(address, sender.tab.incognito) }
-    : undefined;
+  const report = await reportPageUsage(address, sender.tab.incognito);
   let sentDay: number | undefined;
-  function deliver(reply: TranslationReply, save?: () => Promise<void>): Delivery {
-    if (!lookup || !('result' in reply)) return reply;
-    return { result: reply.result, async onReceipt(accepted) {
-      if (!accepted.includes(lookup.id)) return;
-      await Promise.all([lookup.report({ selections: 1 }, sentDay), save?.()]);
+  function deliver(reply: TranslationReply, save?: (accepted: string[]) => Promise<void>): Delivery {
+    if ('translations' in reply) {
+      if (!reply.translations.length) return reply;
+      return { ...reply, async onReceipt({ accepted, paragraphs }) {
+        const displayed = reply.translations.filter(item => accepted.includes(item.id));
+        if (!displayed.length || !paragraphs || paragraphs < 1 || !Number.isSafeInteger(paragraphs)) return;
+        await Promise.all([report({ paragraphs }, sentDay), save?.(accepted)]);
+      } };
+    }
+    if (!('operation' in input) || !('result' in reply)) return reply;
+    return { result: reply.result, async onReceipt({ accepted }) {
+      if (!accepted.includes(input.operation.id)) return;
+      await Promise.all([report({ selections: 1 }, sentDay), save?.(accepted)]);
     } };
   }
   const localOnly = !('operation' in input) && input.localOnly;
@@ -200,7 +206,7 @@ async function translate(
     const error = await deliveryError();
     if (error) return { error };
     await beforeSend();
-    if (cache.current()) return { translations: cache.hits, cacheHit: true, onReceipt: cache.onHit };
+    if (cache.current()) return deliver({ translations: cache.hits, cacheHit: true }, cache.onHit);
   }
   if (localOnly) return { localMiss: true };
   if (block.waitUntil) return { waitUntil: block.waitUntil };
@@ -265,8 +271,7 @@ async function translate(
   }
   if (!('protectedItems' in reply)) return deliver(reply);
   const { translations, protectedItems } = reply;
-  if (!cache || !translations.length) return { translations };
-  return { translations, onReceipt: accepted => cache.write(protectedItems, accepted) };
+  return deliver({ translations }, accepted => cache?.write(protectedItems, accepted) ?? Promise.resolve());
 }
 
 export type Reader = chrome.runtime.MessageSender & { tab: chrome.tabs.Tab & { id: number }; documentId: string };
@@ -329,7 +334,7 @@ export function handleTranslation(port: chrome.runtime.Port) {
         if (onReceipt) {
           const acknowledge = (receipt: Receipt) => {
             port.onMessage.removeListener(acknowledge);
-            if (Array.isArray(receipt?.accepted)) void onReceipt(receipt.accepted).catch(() => {});
+            if (Array.isArray(receipt?.accepted)) void onReceipt(receipt).catch(() => {});
           };
           port.onMessage.addListener(acknowledge);
           port.postMessage({ ...reply, receiptRequired: true });

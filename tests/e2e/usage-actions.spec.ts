@@ -96,6 +96,7 @@ test('D28 · reading, a word lookup and a test translation share today’s total
   const reopened = await extension.openPopup(article);
   await expect(reopened.getByText('3 completed')).toBeVisible();
   const page = summary(reopened, 'This page');
+  await expect(page).toContainText('Paragraphs 6');
   await expect(page).toContainText('175 tokens');
   await expect(page).toContainText('Input 140');
   await expect(page).toContainText('Output 35');
@@ -104,6 +105,7 @@ test('D28 · reading, a word lookup and a test translation share today’s total
   for (const view of [settings, reopened]) {
     const today = summary(view, 'Today');
     await expect(today).toContainText('Pages 1');
+    await expect(today).toContainText('Paragraphs 6');
     await expect(today).toContainText('187 tokens');
     await expect(today).toContainText('Input 150');
     await expect(today).toContainText('Output 37');

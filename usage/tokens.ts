@@ -11,6 +11,7 @@ export type Tokens = {
 export type UsageTotals = Tokens & {
   calls?: number;
   pages?: number;
+  paragraphs?: number;
   selections?: number;
   samples?: number;
   projectedCalls?: number;
