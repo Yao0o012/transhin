@@ -14,7 +14,7 @@ import { accessFor, sameModel } from '../models/profile';
 import { isStyle, writingInstructions } from './styles';
 import { alignTranslations } from './response';
 import { loadModels } from '../models/service';
-import { chat, ModelError } from '../models/transport';
+import { awaitDispatchCheck, chat, ModelError } from '../models/transport';
 import type { Receipt, DispatchCheck, DispatchVerification, Paragraph, TranslationReply, TranslationRequest } from './protocol';
 
 function paragraphMessages({ target, paragraphs, style }: TranslationRequest, prompt?: string) {
@@ -177,22 +177,22 @@ async function translate(
   const block = await restriction(profile);
   if (block.stop) return { error: block.stop.code };
   async function deliveryError() {
+    if (!await chrome.permissions.contains(accessFor(model.baseUrl))) return 'permission';
     await checkPage();
-    const [permitted, status] = await Promise.all([
-      chrome.permissions.contains(accessFor(model.baseUrl)), checkSnapshot(refs),
-    ]);
-    if (!permitted) return 'permission';
+    const status = await checkSnapshot(refs);
     if (status !== 'valid') return status;
   }
-  const canCache = tab.incognito === false && sender.tab.incognito === false
-    && await chrome.permissions.contains(accessFor(profile.baseUrl));
+  // A missing grant blocks both cache access and network admission, even
+  // when quota is exhausted or this window has no persistent cache.
+  if (!await chrome.permissions.contains(accessFor(profile.baseUrl))) return { error: 'permission' };
+  const canCache = tab.incognito === false && sender.tab.incognito === false;
   const selectionCache = canCache && 'operation' in input
     ? await openSelectionCache(sender.url!, input, parse).catch(() => undefined) : undefined;
   if (selectionCache?.hit && 'operation' in input) {
-    if (!await currentLookup(input)) return { error: 'changed' };
     const error = await deliveryError();
     if (error) return { error };
-    await beforeSend();
+    if (!await currentLookup(input)) return { error: 'changed' };
+    await beforeSend({ verify: true, provisional: true });
     if (selectionCache.current()) return deliver(selectionCache.hit, selectionCache.onHit);
   }
   const cache = canCache && 'page' in prepared && prepared.page
@@ -200,32 +200,32 @@ async function translate(
   if (cache?.hits.length) {
     const error = await deliveryError();
     if (error) return { error };
-    await beforeSend();
+    // A cache read did not dispatch a request. Keep the batch withdrawable
+    // and let the live document reject a changed context before delivery.
+    await beforeSend({ verify: true, provisional: true, limits: await loadBatchLimits() });
     if (cache.current()) return { translations: cache.hits, cacheHit: true, onReceipt: cache.onHit };
   }
   if (localOnly) return { localMiss: true };
   if (block.waitUntil) return { waitUntil: block.waitUntil };
-  const value = await withTranslationSlot<string | TranslationReply | { settlement: Promise<void> }>(profile, async (queued, slot) => {
-    if (queued) {
-      const current = await checkDispatch();
-      if (!('tab' in current)) return current;
-      const latest = await restriction(profile);
-      if (latest.stop) return { error: latest.stop.code };
-      if (latest.waitUntil) return { waitUntil: latest.waitUntil };
-    }
-    // Cache reads and slot waits can both outlive the initial selection.
-    // Verify the actual page batch before reserving any tokens.
+  const value = await withTranslationSlot<string | TranslationReply | { settlement: Promise<void> }>(profile, async (_, slot) => {
+    // A cache miss can outlive the original selection even on a free slot.
+    // Reject stale work before it can compete for another page's tokens.
+    const admitted = await awaitDispatchCheck(signal, checkDispatch);
+    if (!('tab' in admitted)) return admitted;
+    const latest = await restriction(profile);
+    if (latest.stop) return { error: latest.stop.code };
+    if (latest.waitUntil) return { waitUntil: latest.waitUntil };
     const prefetch = !('operation' in input) && !input.manual;
     if (prefetch) await beforeSend({ verify: true, provisional: true, limits: await loadBatchLimits() });
     const confirm = async () => {
+      // Probe the document before taking the last snapshot of the batch
+      // limits and account state. A busy page can delay Chrome's reply.
+      const current = await checkDispatch();
+      if (!('tab' in current)) throw new DispatchRefused(current);
       const [limits] = await Promise.all([
         prefetch ? loadBatchLimits() : undefined,
         checkAvailability(profile),
       ]);
-      // A cache miss, reservation or permission prompt can outlive the
-      // original profile and rules even if the network slot was free.
-      const current = await checkDispatch();
-      if (!('tab' in current)) throw new DispatchRefused(current);
       await beforeSend({ verify: true, limits });
     };
     // A multi-group refusal first yields to a smaller priority prefix.
@@ -274,8 +274,13 @@ async function translate(
 export type Reader = chrome.runtime.MessageSender & { tab: chrome.tabs.Tab & { id: number }; documentId: string };
 
 export function isReader(sender?: chrome.runtime.MessageSender): sender is Reader {
-  return sender?.id === chrome.runtime.id && sender.frameId === 0 && !!sender.documentId
-    && sender.tab?.id != null && /^https?:\/\//.test(sender.url ?? '');
+  if (sender?.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.documentId || sender.tab?.id == null) return false;
+  const source = URL.parse(sender.url ?? '');
+  if (!source || (source.protocol !== 'http:' && source.protocol !== 'https:')) return false;
+  // Chrome may omit the tab URL. A reported origin must agree with
+  // the top-level sender before we use it as a cache namespace.
+  return (!sender.origin || sender.origin === source.origin)
+    && (!sender.tab.url || URL.parse(sender.tab.url)?.origin === source.origin);
 }
 
 export function handleTranslation(port: chrome.runtime.Port) {
