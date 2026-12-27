@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './extension';
 import { customModel, openSettings } from './models';
+import { delayPermission } from './worker';
+import { selectionArticle } from './selection';
 import { openArticle, singleParagraph, translationRequest } from './reading';
 
 function scopes(panel: Page) {
@@ -289,4 +291,26 @@ test('D33 · cancelling during the final permission check refunds both reservati
   await panel.getByRole('button', { name: 'Restore original' }).click();
   await expect(panel.getByRole('button', { name: 'Translate this page' })).toBeVisible();
   expect(sent).toEqual([]);
+});
+
+test('D32/D33 · lowering the page limit during permission checks refunds the unsent batch', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>Before lowering the page limit.</p>');
+  const sent: number[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    sent.push((await translationRequest(request)).paragraphs.length);
+    return Response.json({ usage: { total_tokens: 340 } });
+  });
+  const release = await delayPermission(extension);
+  const panel = await extension.openPopup(article);
+  await panel.getByRole('button', { name: 'Translate this page' }).click();
+  await expect(scopes(panel)[0]!).toContainText(/Reserved [1-9]/);
+  await panel.evaluate(() => chrome.storage.local.set({ pageTokenLimit: 1 }));
+  await expect(scopes(panel)[0]!).toContainText('Limit 1 · Available 0');
+  await release();
+  await expect(panel.getByRole('alert')).toContainText('Page limit');
+  for (const scope of scopes(panel)) {
+    await expect(scope).toContainText('Reserved 0');
+    await expect(scope).toContainText('Model requests 0');
+  }
+  expect(sent).toHaveLength(0);
 });

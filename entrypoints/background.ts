@@ -1,4 +1,4 @@
-import { closeTab, leaveArticle, readUsage, reportPageUsage, updatePrivateWindows } from '../usage/service';
+import { closeTab, leaveArticle, readUsage, reportPageUsage, updatePrivateWindows, updateTokenLimits } from '../usage/service';
 import { loadConcurrency } from '../models/concurrency-limits';
 import { loadBatchLimits } from '../translation/batch';
 import { checkSnapshot, notifyRuleChange } from '../translation/rules';
@@ -36,6 +36,7 @@ export default defineBackground(() => {
   }
   chrome.runtime.onStartup.addListener(refreshMenu);
   chrome.storage.local.onChanged.addListener(changes => {
+    updateTokenLimits(changes);
     if (updateConcurrency(changes)) {
       void chrome.tabs.query({ active: true }).then(tabs => {
         for (const tab of tabs) if (tab.id !== undefined) activate(tab.id);

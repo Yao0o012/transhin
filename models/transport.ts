@@ -15,7 +15,7 @@ export class ModelError extends Error {
 type Dispatch = {
   signal?: AbortSignal;
   beforeSend?: () => Promise<void>;
-  assertCurrentDay?: () => void;
+  assertAdmission?: () => void;
   sending?: () => Promise<void>;
   sent?: () => Promise<void>;
   report?: (tokens: UsageTotals) => Promise<void>;
@@ -60,8 +60,8 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
   if (profile.apiKey) headers.set('Authorization', 'Bearer ' + profile.apiKey);
   if (body) headers.set('Content-Type', 'application/json');
   signal?.throwIfAborted();
-  // No await between the final calendar check and handing off to fetch.
-  dispatch.assertCurrentDay?.();
+  // No await between the final admission check and handing off to fetch.
+  dispatch.assertAdmission?.();
   const timeout = AbortSignal.timeout(transportTimeout);
   const transport = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const interrupted = Promise.withResolvers<never>();

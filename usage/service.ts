@@ -3,7 +3,7 @@ import { extensionPage } from '../extension-page';
 import type { DocumentAddress, PageStatus } from '../translation/protocol';
 import { send } from '../translation/reader';
 import { usageCalendar } from './calendar';
-import { checkTokenLimits, loadTokenLimits, type ScopeUsage, type TokenLimits } from './limits';
+import { checkTokenLimits, defaultTokenLimits, loadTokenLimits, usedTokens, type ScopeUsage, type TokenLimits } from './limits';
 import { estimateTokens, settleTokens, type UsageTotals } from './tokens';
 
 type Article = DocumentAddress & { articleId: number };
@@ -331,13 +331,20 @@ async function snapshot(incognito: boolean, pending: Reservation[], article?: Ar
 
 type Allocation = {
   day: number;
-  assertCurrentDay(): void;
+  assertAdmission(): void;
   sending(): Promise<void>;
   sent(): Promise<void>;
   report(tokens?: UsageTotals): Promise<void>;
 };
 
-class DayChanged extends Error {}
+class AdmissionChanged extends Error {}
+
+// Changes during the final document check must invalidate its earlier
+// admission without adding another asynchronous gap before fetch.
+let budgetRevision = 0;
+export function updateTokenLimits(changes: Record<string, chrome.storage.StorageChange>) {
+  if (Object.keys(defaultTokenLimits).some(name => changes[name])) budgetRevision++;
+}
 
 export class UsageUnavailable extends Error {}
 
@@ -363,7 +370,7 @@ export async function withUsage(request: UsageRequest, dispatch: (allocation: Al
       return await dispatch(allocation);
     } catch (error) {
       // No request was sent. Re-enter the lock with fresh limits and date.
-      if (!(error instanceof DayChanged)) throw error;
+      if (!(error instanceof AdmissionChanged)) throw error;
     } finally {
       await allocation.report();
     }
@@ -426,6 +433,7 @@ async function reserveUsage({ address, incognito, messages, waitSignal, modelRev
     if (!incognito) await daily(false, [...pending, entry], undefined, { savePending: true });
     live.add(entry.id);
     let finished = false;
+    let verifiedAt = budgetRevision;
     // Only this allocation retains its own estimate, never the response or
     // request body. A release or a second service report cannot undo it.
     let estimate: UsageTotals | undefined;
@@ -436,6 +444,7 @@ async function reserveUsage({ address, incognito, messages, waitSignal, modelRev
         // A correction may arrive while the estimate is being committed.
         const replace = estimate;
         if (finished && (!replace || !tokens || tokens.estimatedInput || tokens.estimatedOutput)) return;
+        if (tokens && usedTokens(tokens) > (replace ? usedTokens(replace) : entry.amount)) budgetRevision++;
         finished = true;
         estimate = tokens?.projectedOutput ? tokens : undefined;
         live.delete(entry.id);
@@ -477,10 +486,21 @@ async function reserveUsage({ address, incognito, messages, waitSignal, modelRev
         const all = await reservations();
         const attempt = all.find(item => item.id === entry.id);
         if (!attempt) throw new Error('Missing reservation');
+        verifiedAt = budgetRevision;
+        // Do not count our own reservation twice. Re-enter admission on
+        // refusal so shrinking and settlement waits follow their usual path.
+        const other = all.filter(item => item.id !== entry.id);
+        const latest = await snapshot(incognito, other, article);
+        if (entry.day !== latest.calendar.day || checkTokenLimits(latest.limits, latest, entry.amount)) {
+          throw new AdmissionChanged();
+        }
         attempt.deadline = Date.now() + transportTimeout;
         if (incognito) await chrome.storage.session.set({ usageReservations: all });
         else await daily(false, all, undefined, { savePending: true });
-      }).catch(unavailable),
+      }).catch(error => {
+        if (error instanceof AdmissionChanged) throw error;
+        unavailable();
+      }),
       sent: () => {
         const deadline = Date.now() + transportTimeout;
         return navigator.locks.request('usage', async () => {
@@ -501,8 +521,8 @@ async function reserveUsage({ address, incognito, messages, waitSignal, modelRev
           await chrome.storage.session.set(changes);
         });
       },
-      assertCurrentDay() {
-        if (entry.day !== usageCalendar().day) throw new DayChanged();
+      assertAdmission() {
+        if (entry.day !== usageCalendar().day || verifiedAt !== budgetRevision) throw new AdmissionChanged();
       },
     };
   }).catch(unavailable);

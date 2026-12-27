@@ -479,3 +479,25 @@ test.each(['local', 'session'] as const)('D38/D39 · a late correction survives 
     await expect(restarted.readUsage(popup, address, 1)).resolves.toMatchObject({ today: settled, page: settled });
   }
 });
+
+test.each(['lower limit', 'overspend'])('D32 · %s while host permission is pending prevents an unsent sample', async change => {
+  const permission = Promise.withResolvers<boolean>();
+  let hold = false;
+  const { probe, calls, data, usage } = sampleService('https://model.test/v1', async () => hold || change === 'lower limit' ? permission.promise : true);
+  data.dailyTokenLimit = 184;
+  const previous = change === 'overspend' ? probe() : undefined;
+  await setImmediate();
+  hold = true;
+  const sample = probe();
+  await setImmediate();
+  await expect(usage()).resolves.toMatchObject({ today: { reserved: previous ? 184 : 92 } });
+  if (previous) {
+    calls[0]!(Response.json({ usage: { total_tokens: 93 }, choices: [{ message: { content: '早安' } }] }));
+    await expect(previous).resolves.toEqual({ text: '早安' });
+  } else data.dailyTokenLimit = 91;
+  permission.resolve(true);
+  await setImmediate();
+  expect(calls).toHaveLength(previous ? 1 : 0);
+  await expect(sample).resolves.toEqual({ error: 'dailyLimit' });
+  await expect(usage()).resolves.toMatchObject({ today: { reserved: 0 } });
+});
