@@ -34,7 +34,7 @@ async function read(key: string, valid: (text: string) => boolean, signal: Abort
   const cancel = () => invalidated.resolve(null);
   signal.addEventListener('abort', cancel);
   try {
-    return await Promise.race([readTranslation(key, valid, signal), invalidated.promise]);
+    return await Promise.race([readTranslation(key, valid, signal, changed), invalidated.promise]);
   } catch {
     if (!signal.aborted) await report('readFailed');
     return null;
@@ -92,7 +92,7 @@ export async function handleCache(message: { type: string; enabled?: boolean }, 
   } else if (message.type !== 'cache.summary') return;
   // Inspecting usage must never hold up a settings change. A database
   // failure leaves the switch usable, with unknown usage instead of zero.
-  const usage = await cacheUsage().catch(() => undefined);
+  const usage = await cacheUsage(changed).catch(() => undefined);
   const action = latest ?? await chrome.storage.session.get<{ cacheAction?: CacheAction }>('cacheAction')
     .then(data => data.cacheAction, () => undefined);
   return { enabled: await enabled(), usage, action };
@@ -139,7 +139,7 @@ export async function openPageCache(
     async onHit(accepted: string[]) {
       if (signal.aborted) return;
       for (const { id, key, record } of entries) {
-        if (record && accepted.includes(id)) await update(signal, () => touchTranslation(key, record.written, signal));
+        if (record && accepted.includes(id)) await update(signal, () => touchTranslation(key, record.written, signal, changed));
       }
     },
     async write(translations: Paragraph[], accepted: string[]) {
@@ -181,7 +181,7 @@ export async function openSelectionCache(
     hit,
     current: () => !signal.aborted,
     async onHit() {
-      if (record && !signal.aborted) await update(signal, () => touchTranslation(key, record.written, signal));
+      if (record && !signal.aborted) await update(signal, () => touchTranslation(key, record.written, signal, changed));
     },
     async write(text: string) {
       if (signal.aborted) return;
