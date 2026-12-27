@@ -1,4 +1,4 @@
-import { closeTab, leaveArticle, readUsage, updatePrivateWindows } from '../usage/service';
+import { closeTab, leaveArticle, readUsage, reportPageUsage, updatePrivateWindows } from '../usage/service';
 import { loadConcurrency } from '../models/concurrency-limits';
 import { loadBatchLimits } from '../translation/batch';
 import { checkSnapshot, notifyRuleChange } from '../translation/rules';
@@ -82,6 +82,13 @@ export default defineBackground(() => {
     }
     if (typeof message?.type === 'string' && message.type.startsWith('cache.')) {
       handleCache(message, sender).then(reply, () => reply(null));
+      return true;
+    }
+    if (message?.type === 'usage.reused' && isReader(sender) && Number.isSafeInteger(message.articleId)
+      && Number.isSafeInteger(message.paragraphs) && message.paragraphs > 0) {
+      const address = { tabId: sender.tab.id, documentId: sender.documentId };
+      reportPageUsage(address, sender.tab.incognito, message.articleId)
+        .then(report => report({ paragraphs: message.paragraphs })).then(() => reply(true), () => reply(false));
       return true;
     }
     if (message?.type === 'usage.leave' && isReader(sender) && Number.isSafeInteger(message.articleId)) {

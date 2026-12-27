@@ -258,7 +258,9 @@ for (const change of ['host access', 'article', 'visibility', 'glossary'] as con
     } finally {
       await gate.evaluate(state => state.release());
     }
-    await expect(panel.getByRole('region', { name: 'Today', exact: true })).toContainText('Model requests 1');
+    const today = panel.getByRole('region', { name: 'Today', exact: true });
+    await expect(today).toContainText('Model requests 1');
+    await expect(today).toContainText('Cache hits 0');
     await expect(article.locator('p')).toHaveText('Local copy.');
     expect(await cacheEntries(panel)).toEqual(saved);
     expect(sent).toEqual([['Local copy.']]);
@@ -266,6 +268,7 @@ for (const change of ['host access', 'article', 'visibility', 'glossary'] as con
       await panel.getByRole('button', { name: 'Restore original' }).click();
       await start.click();
       await expect(article.locator('p')).toHaveText('Local copy.Cached.');
+      await expect(today).toContainText('Cache hits 1');
       expect(sent).toEqual([['Local copy.']]);
     }
   });

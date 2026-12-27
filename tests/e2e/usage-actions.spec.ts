@@ -45,6 +45,7 @@ test('D29 · a failed phrase and a manual retry each charge the current article 
     await expect(summary(second, name)).toContainText('Output 6');
     await expect(summary(second, name)).toContainText('Model requests 2');
     await expect(summary(second, name)).toContainText('Successful selections 1');
+    await expect(summary(second, name)).toContainText('Cache hits 0 · Queries 1');
   }
   expect(sent).toEqual(['Solar wind', 'Solar wind']);
 });
@@ -96,6 +97,8 @@ test('D28 · reading, a word lookup and a test translation share today’s total
   const reopened = await extension.openPopup(article);
   await expect(reopened.getByText('3 completed')).toBeVisible();
   const page = summary(reopened, 'This page');
+  await expect(page).toContainText('Paragraphs 6');
+  await expect(page).toContainText('Cache hits 3 · Queries 7');
   await expect(page).toContainText('175 tokens');
   await expect(page).toContainText('Input 140');
   await expect(page).toContainText('Output 35');
@@ -103,6 +106,9 @@ test('D28 · reading, a word lookup and a test translation share today’s total
   await expect(page).not.toContainText('Test translations');
   for (const view of [settings, reopened]) {
     const today = summary(view, 'Today');
+    await expect(today).toContainText('Pages 1');
+    await expect(today).toContainText('Paragraphs 6');
+    await expect(today).toContainText('Cache hits 3 · Queries 7');
     await expect(today).toContainText('187 tokens');
     await expect(today).toContainText('Input 150');
     await expect(today).toContainText('Output 37');
@@ -131,6 +137,9 @@ test('D37 · a failed test translation counts as a sent sample and does not affe
   await expect(today).toContainText('33 tokens');
   await expect(today).toContainText('Model requests 2');
   await expect(today).toContainText('Test translations 2');
+  await expect(today).toContainText('Pages 0');
+  await expect(today).toContainText('Paragraphs 0');
+  await expect(today).toContainText('No cache queries');
   await expect(today).toContainText('Successful selections 0');
   const panel = await extension.openPopup(article);
   await expect(summary(panel, 'This page')).toContainText(/^This page0 tokens/);
@@ -144,6 +153,9 @@ test('D37 · a failed test translation counts as a sent sample and does not affe
   await expect(chinese).toContainText('模型请求 2 次');
   await expect(chinese).toContainText('划词成功 0 次');
   await expect(chinese).toContainText('试译 2 次');
+  await expect(chinese).toContainText('页面 0 页');
+  await expect(chinese).toContainText('整页译文 0 段');
+  await expect(chinese).toContainText('无缓存查询');
   expect(sent).toEqual(['Good morning.', 'Good morning.']);
 });
 
@@ -192,6 +204,7 @@ test('D29/D32 · a local phrase and a multi-paragraph selection each count once 
   const panel = await extension.openPopup(article);
   for (const scope of [summary(panel, 'This page'), summary(panel, 'Today'), summary(settings, 'Today')]) {
     await expect(scope).toContainText('Successful selections 2');
+    await expect(scope).toContainText('Cache hits 0 · Queries 1');
     await expect(scope).toContainText('Model requests 1');
     await expect(scope).toContainText('33 tokens');
   }
@@ -243,6 +256,9 @@ test('D32 · a word reply arriving during a route change counts today without a 
   await expect(summary(panel, 'This page')).toContainText('Model requests 0');
   await expect(summary(panel, 'Today')).toContainText('Model requests 1');
   await expect(summary(panel, 'Today')).toContainText('Successful selections 0');
+  await expect(summary(panel, 'Today')).toContainText('Cache hits 0 · Queries 1');
+  await expect(summary(panel, 'Today')).toContainText('Pages 1');
+  await expect(summary(panel, 'This page')).toContainText('No cache queries');
   await expect(article.getByRole('dialog')).toHaveCount(0);
   await expect(article.locator('p')).toHaveText('Next article.');
   expect(extension.requests.filter(request => request.startsWith('POST'))).toHaveLength(1);

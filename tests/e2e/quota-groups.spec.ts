@@ -171,6 +171,10 @@ for (const [page, day, reason] of [
     await next.getByRole('button', { name: 'Resume' }).click();
     await expect(next.getByText('14 completed')).toBeVisible();
     expect(sent).toEqual([full, partial, [long], ['Missing.']]);
+    for (const scope of scopes(next)) {
+      await expect(scope).toContainText('Paragraphs 19');
+      await expect(scope).toContainText('Cache hits 5 · Queries 13');
+    }
   });
 }
 
@@ -216,6 +220,8 @@ test('D33 · a one-token shortfall cannot split the first group, skip it or rere
   await expect(scopes(next)[0]!).toContainText('Available ' + (required - 1));
   expect(sent).toEqual([]);
   expect(await misses.evaluate(keys => [keys.length, new Set(keys).size])).toEqual([4, 4]);
+  await expect(scopes(next)[1]!).toContainText('Pages 0');
+  await expect(scopes(next)[1]!).toContainText('Cache hits 0 · Queries 4');
 });
 
 for (const action of ['resume', 'revoke']) {

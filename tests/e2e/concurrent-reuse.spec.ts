@@ -46,6 +46,14 @@ test('D24/D25 · replacing the only sender during network backoff preserves its 
   await expect(reopened.getByText('1 completed')).toBeVisible();
   await expect(reopened.getByText('2 failed')).toBeVisible();
   await expect(reopened.getByText('6 / 6')).toBeVisible();
+  const today = reopened.getByRole('region', { name: 'Today', exact: true });
+  await expect(today).toContainText('Paragraphs 1');
+  // Chrome may fail a fetch before the mock server sees it. Each handoff
+  // counts as an attempt, even when no response reaches the reader.
+  const attempts = extension.requests.filter(item => item.startsWith('POST '));
+  expect(attempts.length).toBeGreaterThanOrEqual(4);
+  await expect(today).toContainText('Model requests ' + attempts.length);
+  await expect(today).toContainText('Cache hits 0 · Queries 3');
 });
 
 test('D24 · a hidden sender rejoining the final attempt in flight must not start fresh requests', async ({ extension }) => {

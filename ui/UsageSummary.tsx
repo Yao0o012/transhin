@@ -11,6 +11,33 @@ function localDate(timestamp: number, time = false) {
   return time ? `${day} ${two(date.getHours())}:${two(date.getMinutes())}` : day;
 }
 
+function CacheStatus({ incognito }: { incognito: boolean }) {
+  const { t } = usePreferences();
+  const [enabled, setEnabled] = useState<boolean | null>();
+  useEffect(() => {
+    if (incognito) return;
+    let pending = true;
+    function changed(changes: Record<string, chrome.storage.StorageChange>) {
+      if (!changes.cacheEnabled) return;
+      pending = false;
+      setEnabled(changes.cacheEnabled.newValue !== false);
+    }
+    chrome.storage.local.onChanged.addListener(changed);
+    chrome.storage.local.get('cacheEnabled').then(
+      result => { if (pending) setEnabled(result.cacheEnabled !== false); },
+      () => { if (pending) setEnabled(null); },
+    );
+    return () => {
+      pending = false;
+      chrome.storage.local.onChanged.removeListener(changed);
+    };
+  }, [incognito]);
+  if (incognito) return t('Local cache off in Incognito', '无痕窗口不使用本地缓存');
+  if (enabled === undefined) return null;
+  if (enabled === null) return t('Local cache status unavailable', '无法读取本地缓存状态');
+  return enabled ? t('Local cache on', '本地缓存已开启') : t('Local cache off', '本地缓存已关闭');
+}
+
 export function UsageSummary({ panel = false, address }: { panel?: boolean; address?: DocumentAddress }) {
   const { t } = usePreferences();
   const [usage, setUsage] = useState<Usage | null>();
@@ -49,7 +76,8 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
   function counter(scope: 'page' | 'today', tokens: ScopeUsage, limit: number | false) {
     const label = scope === 'page' ? t('This page', '本页') : t('Today', '今日');
     const { input, output, unsplit, estimatedInput, estimatedOutput, reserved } = tokens;
-    const { calls = 0, selections = 0, samples = 0 } = tokens;
+    const { pages = 0, paragraphs = 0, calls = 0, selections = 0, samples = 0 } = tokens;
+    const { queries = 0, hits = 0 } = tokens;
     const total = usedTokens(tokens);
     const details = [];
     if (input !== undefined && output !== undefined) {
@@ -68,8 +96,13 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
       </p>}
       {details.length > 0 && <p className="w-full text-muted tabular-nums">{details.join(' · ')}</p>}
       <p className="w-full text-muted tabular-nums">
-        {t(`Model requests ${calls}`, `模型请求 ${calls} 次`)} · {t(`Successful selections ${selections}`, `划词成功 ${selections} 次`)}
+        {scope === 'today' && t(`Pages ${pages} · `, `页面 ${pages} 页 · `)}
+        {t(`Paragraphs ${paragraphs}`, `整页译文 ${paragraphs} 段`)} · {t(`Model requests ${calls}`, `模型请求 ${calls} 次`)} · {t(`Successful selections ${selections}`, `划词成功 ${selections} 次`)}
         {scope === 'today' && t(` · Test translations ${samples}`, ` · 试译 ${samples} 次`)}
+      </p>
+      <p className="w-full text-muted tabular-nums">
+        {queries || hits ? t(`Cache hits ${hits} · Queries ${queries}`, `缓存命中 ${hits} 次 · 查询 ${queries} 项`)
+          : t('No cache queries', '无缓存查询')}
       </p>
       <p className="w-full text-muted tabular-nums">
         {t(`Reserved ${reserved}`, `预留 ${reserved}`)} · {limit === false ? t('Limit off', '上限已关闭')
@@ -90,6 +123,7 @@ export function UsageSummary({ panel = false, address }: { panel?: boolean; addr
       'Usage storage unavailable. Statistics may be incomplete. Try again later.',
       '用量存储异常，统计可能不完整。请稍后重试。',
     )}</p>}
+    {panel && usage && <p className="text-muted"><CacheStatus incognito={usage.incognito} /></p>}
     {usage?.page && counter('page', usage.page, usage.limits.limitPage && usage.limits.pageTokenLimit)}
     {usage && counter('today', usage.today, usage.limits.limitDay && usage.limits.dailyTokenLimit)}
     {(!panel || usage?.incognito) && <p className="text-muted">{t(
