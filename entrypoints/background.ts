@@ -1,4 +1,4 @@
-import { closeTab, leaveArticle, readUsage } from '../usage/service';
+import { closeTab, leaveArticle, readUsage, updatePrivateWindows } from '../usage/service';
 import { loadConcurrency } from '../models/concurrency-limits';
 import { loadBatchLimits } from '../translation/batch';
 import { currentRules, notifyRuleChange } from '../translation/rules';
@@ -66,6 +66,10 @@ export default defineBackground(() => {
     }
   });
   chrome.tabs.onRemoved.addListener(tabId => { void closeTab(tabId); });
+  chrome.windows.onCreated.addListener(window => {
+    if (window.incognito && window.id !== undefined) void updatePrivateWindows(window.id, true);
+  });
+  chrome.windows.onRemoved.addListener(id => { void updatePrivateWindows(id, false); });
   chrome.tabs.onActivated.addListener(({ tabId }) => activate(tabId));
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (typeof message?.type === 'string' && message.type.startsWith('prompt.')) {

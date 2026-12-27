@@ -2,32 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
 import { selectionArticle } from './selection';
 import { serial, singleParagraph, translationRequest } from './reading';
-
-function worker(extension: Extension) {
-  return extension.context.serviceWorkers().find(item => item.url().includes(extension.id))!;
-}
-
-async function stopWorker(extension: Extension) {
-  const session = await extension.context.newCDPSession(extension.context.pages()[0]!);
-  const url = worker(extension).url();
-  const stopped = Promise.withResolvers<void>();
-  let id = '';
-  session.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
-    for (const version of versions) {
-      if (version.scriptURL !== url) continue;
-      if (version.runningStatus === 'running') id = version.versionId;
-      if (id && id === version.versionId && version.runningStatus === 'stopped') stopped.resolve();
-    }
-  });
-  try {
-    await session.send('ServiceWorker.enable');
-    await expect.poll(() => id).not.toBe('');
-    await session.send('ServiceWorker.stopWorker', { versionId: id });
-    await stopped.promise;
-  } finally {
-    await session.detach();
-  }
-}
+import { worker, stopWorker } from './worker';
 
 function scopes(panel: Page) {
   return ['Today', 'This page'].map(name => panel.getByRole('region', { name, exact: true }));

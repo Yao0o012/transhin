@@ -172,6 +172,8 @@ pnpm exec playwright test context.spec.ts context-reuse.spec.ts group-versions.s
 
 ## 普通与无痕窗口的数据边界
 
+v0.4.0 开发版在构建后运行 `pnpm exec playwright test tests/e2e/usage-incognito.spec.ts`。[D38、D40、D41](../tests/e2e/usage-incognito.spec.ts) 在两个无痕窗口交替查词、直译和翻译整页，核对普通缓存的实际键值、模拟服务收件、并发和账户限制、后台重启后的预留与暂停、最后一个窗口关闭后的清理。立即重开以 Chrome 的窗口移除事件为准。另用 [受控时钟](../usage/incognito.test.ts) 验证交给传输层后中断和结算回执丢失的情形。
+
 运行 `pnpm build` 和 `pnpm exec playwright test tests/e2e/privacy-windows.spec.ts`。[B25 与 C31 用例](../tests/e2e/privacy-windows.spec.ts)在隔离的 Chromium 个人资料中分别启动普通窗口和显式允许扩展运行的无痕窗口。仅使用合成网页、虚构密钥与本机 HTTPS 模拟服务。新窗口可能先于 Playwright 接管开始加载，网页和两个服务的请求均从本机服务端记录。
 
 C31 的双服务场景在每类窗口各观察到以下请求。打开面板、保存偏好、选字、单独授权、恢复原文和浏览器重启本身均无模型请求。
