@@ -3,7 +3,7 @@ import { allowIncognito, expect, test } from './extension';
 import { addTerm } from './glossary';
 import { customModel, notes, openSettings, saveModel } from './models';
 import { completion } from './reading';
-import { allowModel, closeSelection, openSelection, selectionArticle, selectionButton } from './selection';
+import { allowModel, closeSelection, openSelection, selectionArticle, selectionRequest, selectionButton } from './selection';
 
 test('D09/D41 · word hits rebuild the current labels, term and clipboard from meanings alone', async ({ extension }) => {
   const article = await selectionArticle(extension,
@@ -337,3 +337,29 @@ test('D10 · a held cache hit cannot reopen a dismissed dialog or follow a chang
   await expect(article.getByRole('dialog')).toContainText('manual 释义 2');
   expect(sent).toBe(2);
 });
+
+for (const field of ['main meaning', 'alternative', 'general meaning'] as const) {
+  test(`D09/D41 · do not cache an operation identifier echoed in the ${field}`, async ({ extension }) => {
+    const html = field === 'general meaning' ? '<p>Incomplete <em>port</em></p>' : '<p>Open the <em>port</em>.</p>';
+    const article = await selectionArticle(extension, html);
+    const settings = await openSettings(extension, article);
+    const sent: string[] = [];
+    extension.mockModel(customModel.baseUrl, async request => {
+      const { id, mode, sentence } = await selectionRequest(request);
+      expect(mode).toBe('word');
+      expect(!!sentence).toBe(field !== 'general meaning');
+      sent.push(id);
+      const echo = '释义 ' + id;
+      const result = field === 'alternative' ? { text: '端口', alternatives: [echo] } : { text: echo };
+      return completion(JSON.stringify({ id, mode, ...result }));
+    });
+    for (let i = 0; i < 2; i++) {
+      const dialog = await openSelection(extension, article, 'em');
+      await expect(dialog).toContainText('释义 ');
+      expect(sent).toHaveLength(i + 1);
+      await expect(dialog).toContainText(sent[i]!);
+      await closeSelection(article);
+      expect(await cacheEntries(settings)).toHaveLength(0);
+    }
+  });
+}

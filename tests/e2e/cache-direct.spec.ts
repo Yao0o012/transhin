@@ -5,7 +5,7 @@ import { addTerm } from './glossary';
 import { customModel, notes, openSettings, saveModel } from './models';
 import { addPrompt } from './prompts';
 import { completion } from './reading';
-import { allowModel, closeSelection, openSelection, selectionArticle } from './selection';
+import { allowModel, closeSelection, openSelection, selectionArticle, selectionRequest } from './selection';
 
 async function prompt(settings: Page) {
   await settings.getByRole('link', { name: 'Custom prompts' }).click();
@@ -343,4 +343,24 @@ test('D09/D41 · a damaged paragraph rejects the entire cached selection', async
   }
   await read(6);
   expect(sent).toEqual(Array(6).fill('Read this.\n\nRun [[CODE_0]].'));
+});
+
+test('D09/D41 · do not cache an operation identifier echoed in a direct translation', async ({ extension }) => {
+  const article = await selectionArticle(extension, '<p>Select this phrase.</p>');
+  const settings = await openSettings(extension, article);
+  const sent: string[] = [];
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { id, mode } = await selectionRequest(request);
+    expect(mode).toBe('translation');
+    sent.push(id);
+    return completion(JSON.stringify({ id, mode, text: '译文 ' + id }));
+  });
+  for (let i = 0; i < 2; i++) {
+    const dialog = await openSelection(extension, article, 'p');
+    await expect(dialog).toContainText('译文 ');
+    expect(sent).toHaveLength(i + 1);
+    await expect(dialog).toContainText(sent[i]!);
+    await closeSelection(article);
+    expect(await cacheEntries(settings)).toHaveLength(0);
+  }
 });

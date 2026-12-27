@@ -18,6 +18,13 @@ export function sameLookup(current: LookupSelection, next?: LookupSelection) {
     && samePrompt(current.rules?.prompt, next.rules?.prompt);
 }
 
+// The model may echo the request ID inside otherwise readable content.
+// The current selection can display it, but another operation cannot reuse it.
+function selectionCacheText(id: string, text: string, alternatives?: string[]) {
+  if (text.includes(id) || alternatives?.some(item => item.includes(id))) return;
+  return JSON.stringify({ text, alternatives });
+}
+
 export function prepareDirect(input: SelectionRequest, terms: Term[], apiKey: string, prompt?: string) {
   const source = input.operation;
   const paragraphs = source.text.split('\n\n').map((text, index, all) => ({
@@ -47,7 +54,7 @@ export function prepareDirect(input: SelectionRequest, terms: Term[], apiKey: st
       // Store only validated model paragraphs. Terms and commands are still
       // placeholders, and local-only paragraphs are rebuilt on each read.
       if (!('result' in reply) || (prompt && text.includes(prompt.replaceAll('\r\n', '\n')))) return reply;
-      return { ...reply, cacheText: JSON.stringify({ text }) };
+      return { ...reply, cacheText: selectionCacheText(operation.id, text) };
     },
   };
 }
@@ -91,7 +98,7 @@ export function selectionResult(operation: Operation, content: string, apiKey: s
     const local = term ? [chinese ? '我的术语' : 'My term', escapeLiteral(term), ''].join('\n') : '';
     if (!operation.sentence) return {
       result: local + (chinese ? '无可用语境 · 一般释义' : 'No sentence context · General meaning') + '\n' + text,
-      cacheText: JSON.stringify({ text }),
+      cacheText: selectionCacheText(operation.id, text),
     };
     const main = local + (chinese ? '当前语境' : 'In this sentence') + '\n' + text;
     const other = item.alternatives ?? [];
@@ -101,7 +108,7 @@ export function selectionResult(operation: Operation, content: string, apiKey: s
     return {
       result: alternatives.length
         ? [main, chinese ? '其他常见释义' : 'Other common meanings', ...alternatives].join('\n') : main,
-      cacheText: JSON.stringify({ text, alternatives }),
+      cacheText: selectionCacheText(operation.id, text, alternatives),
     };
   }
   const source = operation.text.split('\n\n');
