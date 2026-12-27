@@ -149,8 +149,8 @@ export default defineUnlistedScript(() => {
       if (!background || blocked) return;
       void selection.checkRules();
       const current = task;
-      if (current) void checkRules(current.selection).then(valid => {
-        if (task === current && !valid) current.stop('rules');
+      if (current) void checkRules(current.selection).then(status => {
+        if (task === current && status !== 'valid') current.stop(status);
       });
       return;
     }
@@ -204,7 +204,7 @@ export default defineUnlistedScript(() => {
           stopPage();
         }
         if (!task) {
-          const current = new ReadingTask(message.language, message.selection, publish);
+          const current = new ReadingTask(message.language, message.selection, publish, articleId);
           task = current;
           try {
             if (!await current.run() && task === current) task = undefined;

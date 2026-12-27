@@ -90,6 +90,7 @@ test('D35 · a late lookup belongs to its send day, a local result to its receip
   await expect(thisPage(after)).toContainText('Successful selections 1');
   await expect(thisPage(after)).toContainText('Reserved 0');
   await expect(today(after)).toContainText('Successful selections 0');
+  await expect(today(after)).toContainText('Pages 0');
   await expect(today(after)).toContainText('Model requests 0');
   await expect(today(after)).toContainText(/^Today0 tokens/);
   await after.close();
@@ -104,6 +105,7 @@ test('D35 · a late lookup belongs to its send day, a local result to its receip
   const final = await extension.openPopup(article);
   await expect(thisPage(final)).toContainText('Successful selections 2');
   await expect(today(final)).toContainText('Successful selections 1');
+  await expect(today(final)).toContainText('Pages 1');
   await expect(today(final)).toContainText('Model requests 0');
   expect(sent).toEqual(['Solar wind']);
 });
@@ -271,6 +273,7 @@ test('D35 · queued page, lookup and sample use the day the single slot actually
   await expect(today(final)).toContainText('187 tokens');
   await expect(today(final)).toContainText('Model requests 3');
   await expect(today(final)).toContainText('Successful selections 1');
+  await expect(today(final)).toContainText('Pages 1');
   await expect(today(final)).toContainText('Test translations 1');
   await expect(thisPage(final)).toContainText('175 tokens');
   await expect(thisPage(final)).toContainText('Model requests 2');

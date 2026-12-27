@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
-import { cacheEntries } from './cache';
+import { cacheEntries, delayCache } from './cache';
 import { expect, test, type Extension } from './extension';
 import { customModel } from './models';
 import { mockTranslations, singleParagraph, translated } from './reading';
 import { readingRequest, selectionArticle, selectionButton, selectionResult } from './selection';
+import { worker } from './worker';
 
 test.use({ loadAtStartup: true });
 
@@ -93,30 +94,6 @@ test('D04/D14 · two settings pages reflect accepted results, toggles and confir
   expect(await cacheEntries(reopened)).toEqual([]);
   expect((await state(reopened)).settings).toEqual(saved.settings);
 });
-
-const worker = (extension: Extension) => extension.context.serviceWorkers().find(w => w.url().includes(extension.id))!;
-
-// Hold the browser's next successful cache open before the transaction starts.
-// Other opens, including the one for a confirmed clear, continue normally.
-async function delayCache(extension: Extension) {
-  return worker(extension).evaluateHandle(() => {
-    const open = IDBFactory.prototype.open;
-    const gate = { held: false, release() {} };
-    IDBFactory.prototype.open = function (name, version) {
-      const request = open.call(this, name, version);
-      if (name === 'translation-cache') {
-        IDBFactory.prototype.open = open;
-        request.addEventListener('success', event => {
-          event.stopImmediatePropagation();
-          gate.held = true;
-          gate.release = () => { request.dispatchEvent(new Event('success')); };
-        }, { once: true });
-      }
-      return request;
-    };
-    return gate;
-  });
-}
 
 for (const [mode, change] of [
   ['page', 'off'], ['word', 'clear'], ['translation', 'off/on'],
@@ -393,6 +370,9 @@ for (const action of ['off', 'off/on', 'clear'] as const) {
     }
     await expect(article.locator('p')).toHaveText(source + '结果 2');
     const current = panel.isClosed() ? await extension.openPopup(article) : panel;
+    const usage = current.getByRole('region', { name: 'Today', exact: true });
+    await expect(usage).toContainText('Paragraphs 2');
+    await expect(usage).toContainText('Cache hits 0 · Queries 2');
     await current.getByRole('button', { name: 'Restore original' }).click();
     await expect(article.locator('p')).toHaveText(source);
     expect(await cacheEntries(options)).toEqual(action === 'clear' ? [] : before);

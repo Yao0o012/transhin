@@ -1,7 +1,7 @@
-import { closeTab, leaveArticle, readUsage, updatePrivateWindows } from '../usage/service';
+import { closeTab, leaveArticle, readUsage, reportPageUsage, updatePrivateWindows } from '../usage/service';
 import { loadConcurrency } from '../models/concurrency-limits';
 import { loadBatchLimits } from '../translation/batch';
-import { currentRules, notifyRuleChange } from '../translation/rules';
+import { checkSnapshot, notifyRuleChange } from '../translation/rules';
 import { handlePrompts } from '../prompts/service';
 import { handleCache } from '../cache/service';
 import { handleGlossary } from '../glossary/service';
@@ -41,7 +41,7 @@ export default defineBackground(() => {
         for (const tab of tabs) if (tab.id !== undefined) activate(tab.id);
       });
     }
-    if (changes.promptCatalog || changes.glossaryRevisions) void notifyRuleChange();
+    if (changes.models || changes.selectionProfileId || changes.promptCatalog || changes.glossaryRevisions) void notifyRuleChange();
     if (changes.interfaceLanguage) void refreshMenu();
   });
   chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -84,6 +84,13 @@ export default defineBackground(() => {
       handleCache(message, sender).then(reply, () => reply(null));
       return true;
     }
+    if (message?.type === 'usage.reused' && isReader(sender) && Number.isSafeInteger(message.articleId)
+      && Number.isSafeInteger(message.paragraphs) && message.paragraphs > 0) {
+      const address = { tabId: sender.tab.id, documentId: sender.documentId };
+      reportPageUsage(address, sender.tab.incognito, message.articleId)
+        .then(report => report({ paragraphs: message.paragraphs })).then(() => reply(true), () => reply(false));
+      return true;
+    }
     if (message?.type === 'usage.leave' && isReader(sender) && Number.isSafeInteger(message.articleId)) {
       leaveArticle({ tabId: sender.tab.id, documentId: sender.documentId, articleId: message.articleId })
         .then(() => reply(true), () => reply(false));
@@ -99,7 +106,7 @@ export default defineBackground(() => {
       return true;
     }
     if (message?.type === 'rules.check' && isReader(sender)) {
-      currentRules(message).then(reply, () => reply(false));
+      checkSnapshot(message).then(reply, () => reply('rules'));
       return true;
     }
     if (message?.type === 'page.access' && isReader(sender)) {

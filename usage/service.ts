@@ -32,6 +32,8 @@ function store(incognito: boolean) {
   return incognito ? chrome.storage.session : chrome.storage.local;
 }
 
+// Only a live article needs to remember when it was counted.
+type PageUsage = UsageTotals & { pageDay?: number };
 type DailyUsage = { day: number; tokens: UsageTotals };
 type Journal = DailyUsage & { prior?: DailyUsage[]; pending?: Pick<Reservation, 'id' | 'day' | 'amount' | 'deadline' | 'sample' | 'slot' | 'receipt'>[] };
 
@@ -106,7 +108,7 @@ function key({ tabId, documentId, articleId }: Article) {
   return `usage:${tabId}:${documentId}:${articleId}`;
 }
 
-async function pageUsage(article: Article) {
+async function pageUsage(article: Article): Promise<PageUsage> {
   const name = key(article);
   const data = await chrome.storage.session.get<Record<string, UsageTotals>>(name);
   return data[name] === undefined ? zero : checkedTotals(data[name]);
@@ -115,7 +117,7 @@ async function pageUsage(article: Article) {
 function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
   if (replace && !current.projectedCalls) return current;
   const result: UsageTotals = { ...current };
-  for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'selections', 'samples'] as const) {
+  for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'pages', 'paragraphs', 'queries', 'hits', 'selections', 'samples'] as const) {
     if (next[part] === undefined && replace?.[part] === undefined) continue;
     const total = (result[part] ?? 0) - (replace?.[part] ?? 0) + (next[part] ?? 0);
     if (!total && (part === 'estimatedInput' || part === 'estimatedOutput')) delete result[part];
@@ -143,14 +145,21 @@ function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
   return result;
 }
 
-export async function reportPageUsage(address: DocumentAddress, incognito: boolean) {
+export async function reportPageUsage(address: DocumentAddress, incognito: boolean, expectedArticle?: number) {
   const session = privateSession;
   const { articleId } = await send(address, { type: 'status' });
+  if (expectedArticle !== undefined && articleId !== expectedArticle) throw new Error('Article changed');
   const article = { ...address, articleId };
-  return async (tokens: UsageTotals, date = usageCalendar().day) => {
+  return async (tokens: UsageTotals, sentDay?: number) => {
+    const day = sentDay ?? usageCalendar().day;
     await navigator.locks.request('usage', async () => {
       if (incognito && session !== privateSession) return;
-      await daily(incognito, await reservations(), { day: date, tokens });
+      const pending = await reservations();
+      const page = sentDay === undefined && (tokens.selections || tokens.paragraphs) ? await pageUsage(article) : undefined;
+      const first = page && page.pageDay !== day;
+      const sessionUpdate = first ? { [key(article)]: { ...page, pageDay: day } } : undefined;
+      await daily(incognito, pending, { day, tokens: first ? { ...tokens, pages: 1 } : tokens }, { sessionUpdate });
+      if (sessionUpdate) await chrome.storage.session.set(sessionUpdate);
     });
     // A suspended renderer must not hold the lock for all windows.
     const active = await send(address, { type: 'status' }).catch(() => undefined);
@@ -407,8 +416,15 @@ async function reserveUsage(
           attempt.sent = true;
           const changed = attempt.deadline !== deadline;
           attempt.deadline = deadline;
-          await chrome.storage.session.set({ usageReservations: all });
-          if (changed && !incognito) await daily(false, all, undefined, { savePending: true });
+          const changes: Record<string, unknown> = { usageReservations: all };
+          const page = entry.page && (await chrome.storage.session.get<Record<string, PageUsage>>(entry.page))[entry.page];
+          const first = page && page.pageDay !== entry.day;
+          if (entry.page && first) changes[entry.page] = { ...page, pageDay: entry.day };
+          if (first || (changed && !incognito)) {
+            await daily(incognito, all, first ? { day: entry.day, tokens: { pages: 1 } } : undefined,
+              { savePending: true, sessionUpdate: changes });
+          }
+          await chrome.storage.session.set(changes);
         });
       },
       assertCurrentDay() {

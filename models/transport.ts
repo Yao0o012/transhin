@@ -29,17 +29,16 @@ function responseError(response: Response, data?: unknown) {
   return new ModelError(code, retryAfter(response.headers.get('Retry-After'), Date.now()));
 }
 
-// A cancelled request must return its slot and tokens even if the browser
-// has not finished the final host check. Never let a late grant resume it.
-async function canSend(base: string, signal?: AbortSignal) {
+// A cancelled request must return its slot and tokens even if Chrome is
+// still checking host or document access. A late reply cannot resume it.
+export async function awaitDispatchCheck<T>(signal: AbortSignal | undefined, check: () => Promise<T>) {
   signal?.throwIfAborted();
-  const permission = chrome.permissions.contains(accessFor(base));
-  if (!signal) return permission;
+  if (!signal) return check();
   const cancelled = Promise.withResolvers<never>();
   const abort = () => cancelled.reject(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   try {
-    return await Promise.race([permission, cancelled.promise]);
+    return await Promise.race([check(), cancelled.promise]);
   } finally {
     signal.removeEventListener('abort', abort);
   }
@@ -47,13 +46,14 @@ async function canSend(base: string, signal?: AbortSignal) {
 
 async function request(profile: Connection, url: string, payload?: ChatBody, dispatch: Dispatch = {}) {
   const base = normalizeBaseUrl(profile.baseUrl);
-  if (!base || new URL(url).origin !== new URL(base).origin || !await canSend(base, dispatch.signal)) {
+  if (!base || new URL(url).origin !== new URL(base).origin
+    || !await awaitDispatchCheck(dispatch.signal, () => chrome.permissions.contains(accessFor(base)))) {
     throw new ModelError('permission');
   }
   const { signal } = dispatch;
   await dispatch.sending?.();
   signal?.throwIfAborted();
-  await dispatch.beforeSend?.();
+  if (dispatch.beforeSend) await awaitDispatchCheck(signal, dispatch.beforeSend);
   const body = payload && JSON.stringify(payload);
   const projection = payload && dispatch.report && estimateTokens(payload.messages);
   const headers = new Headers();

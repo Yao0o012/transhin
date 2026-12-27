@@ -90,3 +90,35 @@ test('D40 · a popup on an inaccessible tab reads its own window even when focus
   await expect(readUsage(popup, undefined, 2)).resolves.toMatchObject({ incognito: false, today: { reserved: 0 } });
   await expect(readUsage(popup)).resolves.toBeUndefined();
 });
+
+test('D28/D35 · local receipts and dispatch share one daily page, including across worker restarts', async () => {
+  const sender = fixture();
+  const address = { tabId: 7, documentId: 'synthetic' };
+  let articleId = 0;
+  Object.assign(chrome, { tabs: { sendMessage: async () => ({ articleId }) } });
+  const { reportPageUsage, readUsage } = await import('./service');
+  const report = await reportPageUsage(address, true);
+  await report({ queries: 3 });
+  const before = await readUsage(sender);
+  expect(before?.today.pages ?? 0).toBe(0);
+  await Promise.all([
+    report({ paragraphs: 3, hits: 2 }),
+    report({ selections: 1 }),
+    withUsage(address, true, messages, async allocation => {
+      await allocation.sending();
+      await allocation.sent();
+      await expect(readUsage(sender)).resolves.toMatchObject({ today: { pages: 1, calls: 1, reserved: 30 } });
+      await allocation.report({ calls: 1, input: 12, output: 6 });
+      return 'ok';
+    }),
+  ]);
+  vi.resetModules();
+  const restarted = await import('./service');
+  await (await restarted.reportPageUsage(address, true))({ paragraphs: 1 });
+  await expect(restarted.readUsage(sender)).resolves.toMatchObject({
+    today: { pages: 1, paragraphs: 4, queries: 3, hits: 2, selections: 1, calls: 1, reserved: 0, input: 12, output: 6 },
+  });
+  articleId++;
+  await (await restarted.reportPageUsage(address, true))({ selections: 1 });
+  await expect(restarted.readUsage(sender)).resolves.toMatchObject({ today: { pages: 2, selections: 2 } });
+});

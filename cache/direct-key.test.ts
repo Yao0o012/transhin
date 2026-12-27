@@ -7,8 +7,8 @@ test('D07/D09 · direct translation matches only the entire selection, its edges
   const model = { id: 'reading', revision: 1, modelId: 'example', provider: 'custom' as const, baseUrl: 'https://model.test/v1' };
   const operation = { id: 'first', mode: 'translation', text: 'Select this\n\nwhole passage.' } as const;
   const prompt = { id: 'manual', revision: 1 };
-  const rules = { style: 'technical', shared: true, prompt } as const;
-  const input: SelectionRequest = { operation, model, rules, target: 'Simplified Chinese', glossaryRevision: '1:3' };
+  const rules = { style: 'technical', prompt } as const;
+  const input: SelectionRequest = { operation, model, rules, shared: true, target: 'Simplified Chinese', glossaryRevision: '1:3' };
   const key = (changes: Partial<SelectionRequest>, page = url) => selectionCacheKey(page, { ...input, ...changes });
   const original = await key({});
   expect(original).toMatch(/^[0-9a-f]{64}$/);
@@ -26,7 +26,7 @@ test('D07/D09 · direct translation matches only the entire selection, its edges
     key({ rules: { ...rules, prompt: { ...prompt, revision: 2 } } }),
     key({ rules: { ...rules, prompt: { ...prompt, id: 'other' } } }),
     key({ rules: { ...rules, prompt: undefined } }),
-    key({ rules: { ...rules, prompt: undefined, shared: false } }),
+    key({ rules: { ...rules, prompt: undefined }, shared: false }),
   ]);
   expect(keys.every(Boolean)).toBe(true);
   expect(new Set(keys).size).toBe(keys.length);

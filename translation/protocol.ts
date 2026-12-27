@@ -31,14 +31,15 @@ export type TranslationRequest = PageSelection & {
 };
 // The port is unique to this request and the originating document.
 export type DispatchVerification = { verify: true; limits?: BatchLimits; provisional?: true };
-export type DispatchCheck = DispatchVerification | { waiting: boolean };
-export type Receipt = { accepted: string[] };
+export type DispatchCheck = DispatchVerification | { waiting: boolean } | { queried: string[] };
+// Several live positions can display the same accepted item.
+export type Receipt = { accepted: string[]; paragraphs?: number };
 export type TranslationReply =
   | { withdrawn: true }
   | { localMiss: true }
   | { limit: LimitBlock | { storage: true } }
   | { translations: Paragraph[]; localIds?: string[]; cacheHit?: true }
-  | { result: string }
+  | { result: string; cacheHit?: true }
   | { error: QueryError | 'changed' | 'rules' | 'interrupted'; retryAt?: number }
   | { waitUntil: number }
   | { inactive: true };

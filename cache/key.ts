@@ -29,9 +29,9 @@ export async function selectionCacheKey(url: string, input: SelectionRequest) {
   ];
   if (operation.mode === 'word') return digest([...fields, operation.wholeWord, operation.sentence, operation.offset]);
   if (!rules || (operation.text.match(codeMarkers) && !operation.literalDigest)) return;
-  const prompt = rules.shared ? rules.prompt : undefined;
+  const prompt = input.shared ? rules.prompt : undefined;
   return digest([
-    ...fields, operation.literalDigest, !!operation.cutStart, !!operation.cutEnd, rules.shared, rules.style, prompt?.id, prompt?.revision,
+    ...fields, operation.literalDigest, !!operation.cutStart, !!operation.cutEnd, input.shared, rules.style, prompt?.id, prompt?.revision,
   ]);
 }
 

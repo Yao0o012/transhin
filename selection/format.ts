@@ -8,12 +8,12 @@ import { isStyle, writingInstructions } from '../translation/styles';
 export type Operation =
   | { id: string; mode: 'translation'; text: string; literalDigest?: string; cutStart?: boolean; cutEnd?: boolean }
   | { id: string; mode: 'word'; text: string; language: InterfaceLanguage; wholeWord: boolean; sentence?: string; offset?: number };
-export type LookupSelection = Selection & { rules?: Pick<PageSelection, 'style' | 'prompt'> & { shared: boolean } };
+export type LookupSelection = Selection & { shared: boolean; rules?: Pick<PageSelection, 'style' | 'prompt'> };
 export type SelectionRequest = LookupSelection & { operation: Operation; manual?: boolean };
 
 export function sameLookup(current: LookupSelection, next?: LookupSelection) {
   return next && sameSelection(current, next)
-    && current.rules?.shared === next.rules?.shared
+    && current.shared === next.shared
     && current.rules?.style === next.rules?.style
     && samePrompt(current.rules?.prompt, next.rules?.prompt);
 }
