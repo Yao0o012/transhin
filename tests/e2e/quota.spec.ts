@@ -101,7 +101,7 @@ test('D03 · only positive safe integers can change the effective token limits',
       await field.fill(value);
       await settings.getByRole('button', { name: 'Save token limits' }).press('Enter');
       await expect(field).toBeFocused();
-      await expect(settings.getByRole('alert')).toContainText('1 to 9007199254740991');
+      await expect(settings.getByRole('alert')).toHaveText('Enter a whole number of tokens from 1 to 9007199254740991.');
       await expect(field).toHaveValue(value);
       await settings.reload();
       await expect(page).toHaveValue('50000');

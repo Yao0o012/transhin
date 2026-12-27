@@ -17,7 +17,7 @@ pnpm test:e2e
 
 ## 整版复测
 
-在干净工作区按锁文件安装。下例使用带 `shasum` 的 macOS 环境。先确保本机有 Playwright 配套的 Chromium。使用两份旧构建分别走首版偏好迁移和 v0.2.0 同路径升级，保留各自的扩展标识。只想验证其中一条时可用下方的定向命令。
+在干净工作区按锁文件安装。下例使用带 `shasum` 的 macOS 环境。先确保本机有 Playwright 配套的 Chromium。独立构建三份旧版，分别走首版偏好迁移、v0.2.0 和 v0.3.0 同路径升级，保留各自的扩展标识。单独验证时可用下方的定向命令。
 
 ```sh
 set -e
@@ -25,7 +25,7 @@ pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test
 previous=$(mktemp -d)
-for ref in b76a6ba 517b651
+for ref in b76a6ba 517b651 fa63751
 do
   mkdir "$previous/$ref"
   git archive "$ref" | tar -x -C "$previous/$ref"
@@ -34,15 +34,16 @@ done
 pnpm build
 cp -R .output/chrome-mv3 "$previous/production"
 pnpm zip
-archive=.output/transhin-0.3.0-chrome.zip
+archive=.output/transhin-0.4.0-chrome.zip
 unzip -t "$archive"
 unzip -q "$archive" -d "$previous/unpacked"
-node -e "require('node:assert/strict').equal(require('./.output/chrome-mv3/manifest.json').version,'0.3.0')"
+node -e "const m=require('./.output/chrome-mv3/manifest.json'); require('node:assert/strict').deepEqual([m.manifest_version,m.version],[3,'0.4.0'])"
 diff -qr "$previous/production" "$previous/unpacked"
 diff -qr .output/chrome-mv3 "$previous/unpacked"
 shasum -a 256 "$archive"
 TRANSHIN_UPGRADE_FROM="$previous/b76a6ba/.output/chrome-mv3" \
 TRANSHIN_UPGRADE_FROM_V020="$previous/517b651/.output/chrome-mv3" \
+TRANSHIN_UPGRADE_FROM_V030="$previous/fa63751/.output/chrome-mv3" \
 pnpm exec playwright test --reporter=list
 ```
 
@@ -79,6 +80,18 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 ```
 
 该用例通过 `--load-extension` 启动隔离 Chromium，在同一加载路径替换构建，从浏览器扩展管理页重新加载后重启。核对扩展标识、两份模型及修订号、两项主机授权、独立划词接收方、Icelandic、界面语言和深色外观。用调试协议重复安装临时扩展可能清除可选授权，不能据此判定升级是否保留授权。[C02 风格用例](../tests/e2e/translation-styles.spec.ts)单独验证缺少主机授权时的首次快捷键、授权后零请求、恢复原文与四种风格的请求差异。
+
+## 从 v0.3.0 升级及多窗口编辑
+
+[D02 升级用例](../tests/e2e/upgrade-performance.spec.ts)先在 `fa63751` 的生产包中保存两份有授权的模型、独立划词模型、自定义目标、界面语言、外观、技术文档风格、多行提示词与词条。同路径重新加载后重启，核对版本、标识、授权、修订、偏好及新增数据的初始状态。再主动翻译整页和选区，检查两份凭据及规则各自的接收方。省略 `TRANSHIN_UPGRADE_FROM_V030` 仅复测当前包重启。
+
+```sh
+pnpm build
+TRANSHIN_UPGRADE_FROM_V030=/path/to/v0.3.0/.output/chrome-mv3 \
+pnpm exec playwright test tests/e2e/upgrade-performance.spec.ts tests/e2e/performance-settings.spec.ts
+```
+
+[多窗口设置用例](../tests/e2e/performance-settings.spec.ts)同时提交同组内不同字段和同一字段，核对独立修改、冲突提示和重新读取。用隔离资料填满扩展本地存储，核对保存失败时的草稿和生效值。腾出空间修正后重启，对照额度暂停及主动继续后的实发批次。另延迟面板收到的用量摘要，检查另一窗口刚保存的上限不会被旧响应覆盖。
 
 ## 风格、提示词与多页设置
 
@@ -156,7 +169,7 @@ Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../model
 
 ## 审查修复后的定向复测
 
-用已核对的生产目录，运行下列命令可重查涉及新场景的整份测试文件。其中包含既有的回归用例，总数会多于[验收记录](acceptance-v0.3.0.md#审查修复后复测)中单列的新增项。整版复测仍需两条实际升级路径和完整套件。
+用已核对的生产目录，运行下列命令可重查涉及新场景的整份测试文件。其中包含既有的回归用例，总数会多于[验收记录](acceptance-v0.3.0.md#审查修复后复测)中单列的新增项。v0.4.0 整版复测仍需三条实际升级路径和完整套件。
 
 ```sh
 pnpm exec vitest run selection/format.test.ts translation/viewport.test.ts glossary/protect.test.ts

@@ -50,7 +50,7 @@ test('D03 · invalid concurrency values focus the field and keep the last saved 
       await field.fill(value);
       await settings.getByRole('button', { name: 'Save concurrency settings' }).press('Enter');
       await expect(field).toBeFocused();
-      await expect(settings.getByRole('alert')).toHaveText('Enter a whole number from 1 to 8.');
+      await expect(settings.getByRole('alert')).toHaveText('Enter a whole number of concurrent requests from 1 to 8.');
       await expect(field).toHaveValue(value);
       await settings.reload();
       await expect(cloud).toHaveValue('8');
@@ -62,7 +62,7 @@ test('D03 · invalid concurrency values focus the field and keep the last saved 
   await settings.getByRole('link', { name: '用量与性能' }).click();
   await settings.getByLabel('本机并发数').fill('0');
   await settings.getByRole('button', { name: '保存并发设置' }).click();
-  await expect(settings.getByRole('alert')).toHaveText('请输入 1 到 8 之间的整数。');
+  await expect(settings.getByRole('alert')).toHaveText('请输入 1 到 8 之间的整数，单位为路。');
   await settings.getByRole('button', { name: '恢复默认并发数' }).click();
   await expect(settings.getByRole('alert')).toHaveCount(0);
   await expect(settings.getByLabel('本机并发数')).toHaveValue('1');

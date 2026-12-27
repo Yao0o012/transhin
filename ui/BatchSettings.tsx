@@ -1,38 +1,15 @@
-import { useEffect, useState } from 'react';
-import { defaultBatchLimits, loadBatchLimits, validBatchLimit, type BatchLimits } from '../translation/batch';
+import { useLimitSettings } from './useLimitSettings';
+import { defaultBatchLimits, loadBatchLimits, validBatchLimit } from '../translation/batch';
 import { usePreferences } from './preferences';
 
 const fields = ['batchParagraphs', 'batchCodePoints'] as const;
 
 export function BatchSettings() {
   const { t } = usePreferences();
-  const [limits, setLimits] = useState<BatchLimits>();
-  const [invalid, setInvalid] = useState<keyof BatchLimits>();
-  const [state, setState] = useState<'saved' | 'failed' | 'saving'>();
-  useEffect(() => {
-    void loadBatchLimits().then(setLimits, () => setState('failed'));
-  }, []);
-
-  async function save(next: BatchLimits, form: HTMLFormElement) {
-    setInvalid(undefined);
-    setState('saving');
-    try {
-      await chrome.storage.local.set(next);
-      // Clear unsaved edits even when the saved limits were already the defaults.
-      form.reset();
-      setLimits(next);
-      setState('saved');
-    } catch {
-      setState('failed');
-    }
-  }
-
+  const { limits, invalid, setInvalid, state, edit, save, conflict } = useLimitSettings(loadBatchLimits, defaultBatchLimits);
   if (!limits) return state === 'failed' ? <p role="alert">{t('Could not load batch settings.', '无法读取批量设置。')}</p> : null;
   return (
-    <form className="panel space-y-4 p-6" noValidate onChange={() => {
-      setInvalid(undefined);
-      setState(undefined);
-    }} onSubmit={event => {
+    <form className="panel space-y-4 p-6" noValidate onChange={edit} onSubmit={event => {
       event.preventDefault();
       const next = { ...limits };
       for (const name of fields) {
@@ -44,7 +21,7 @@ export function BatchSettings() {
         }
         next[name] = input.valueAsNumber;
       }
-      void save(next, event.currentTarget);
+      void save(event.currentTarget, next);
     }}>
       <h2 className="font-semibold">{t('Page translation batches', '整页翻译批量')}</h2>
       <p className="text-muted">{t(
@@ -66,14 +43,15 @@ export function BatchSettings() {
           </div>
         ))}
         {invalid && <p role="alert" id="batch-error">{t(
-          `Enter a whole number from 1 to ${defaultBatchLimits[invalid]}.`,
-          `请输入 1 到 ${defaultBatchLimits[invalid]} 之间的整数。`,
+          `Enter a whole number of ${invalid === 'batchParagraphs' ? 'paragraphs' : 'Unicode code points'} from 1 to ${defaultBatchLimits[invalid]}.`,
+          `请输入 1 到 ${defaultBatchLimits[invalid]} 之间的整数，单位为${invalid === 'batchParagraphs' ? '段' : ' Unicode 码点'}。`,
         )}</p>}
         <div className="flex flex-wrap items-center gap-4">
           <button className="primary">{t('Save batch settings', '保存批量设置')}</button>
-          <button type="button" onClick={event => void save(defaultBatchLimits, event.currentTarget.form!)}>{t('Restore batch defaults', '恢复默认批量')}</button>
+          <button type="button" onClick={event => void save(event.currentTarget.form!)}>{t('Restore batch defaults', '恢复默认批量')}</button>
         </div>
       </fieldset>
+      {conflict}
       {state === 'saved' && <p role="status">{t('Batch settings saved', '已保存批量设置')}</p>}
       {state === 'failed' && <p role="alert">{t('Could not save batch settings. Try again.', '无法保存批量设置，请重试。')}</p>}
     </form>
