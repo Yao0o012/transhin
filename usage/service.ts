@@ -38,7 +38,12 @@ function store(incognito: boolean) {
 // Only a live article needs to remember when it was counted.
 type PageUsage = UsageTotals & { pageDay?: number };
 type DailyUsage = { day: number; tokens: UsageTotals };
-type Journal = DailyUsage & { corrected?: string; prior?: DailyUsage[]; pending?: Pick<Reservation, 'id' | 'day' | 'amount' | 'deadline' | 'sample' | 'slot' | 'receipt'>[] };
+type Journal = DailyUsage & {
+  corrected?: string;
+  corrections?: Pick<Correction, 'id' | 'day' | 'estimate' | 'actual'>[];
+  prior?: DailyUsage[];
+  pending?: Pick<Reservation, 'id' | 'day' | 'amount' | 'deadline' | 'sample' | 'slot' | 'receipt'>[];
+};
 
 // Absence on first use is valid. A malformed record must never silently
 // yield zero credit used, or overwrite the reader's previous totals.
@@ -73,6 +78,15 @@ async function readJournal(area: chrome.storage.StorageArea) {
   for (const totals of [usage, ...usage.prior ?? []]) {
     if (!Number.isSafeInteger(totals.day)) unavailable();
     checkedTotals(totals.tokens);
+  }
+  if (usage.corrections !== undefined) {
+    const items = usage.corrections;
+    if (!Array.isArray(items) || new Set(items.map(item => item.id)).size !== items.length) unavailable();
+    for (const item of items) {
+      if (!item.id || typeof item.id !== 'string' || !Number.isSafeInteger(item.day)) unavailable();
+      checkedTotals(item.estimate);
+      checkedTotals(item.actual);
+    }
   }
   checkPending(usage.pending);
   return usage;
@@ -109,7 +123,13 @@ async function daily(
     const attempts = incognito ? [] : pending.filter(item => !item.incognito)
       .map(({ id, day, amount, deadline, sample, slot }) => ({ id, day, amount, deadline, sample, slot }));
     const next: Journal = { day: calendar.day, tokens, ...(prior.length && { prior }), ...(attempts.length && { pending: attempts }) };
-    if (correction && !incognito) next.corrected = correction.id;
+    if (!incognito) {
+      // Remove the backup in the same write as the daily adjustment. A
+      // committed id leaves only a session update to resume after restart.
+      const remaining = usage?.corrections?.filter(item => item.id !== correction?.id);
+      if (remaining?.length) next.corrections = remaining;
+      if (correction) next.corrected = correction.id;
+    }
     if (incognito && sessionUpdate) sessionUpdate.usage = next;
     else await area.set({ usage: next });
   }
@@ -195,6 +215,24 @@ export async function reportPageUsage(address: DocumentAddress, incognito: boole
   };
 }
 
+// A pending decoder can still replace its estimate. Associate the original
+// page with the attempt only in session, never in the numeric backup.
+const awaitingReports = new Set<string>();
+let recovering = true;
+
+async function projectionPages(): Promise<Record<string, string>> {
+  const { usageProjectionPages } = await chrome.storage.session.get<{ usageProjectionPages?: Record<string, string> }>('usageProjectionPages');
+  return usageProjectionPages ?? {};
+}
+
+async function forgetProjectionPage(id: string) {
+  const pages = await projectionPages();
+  if (!pages[id]) return;
+  delete pages[id];
+  if (Object.keys(pages).length) await chrome.storage.session.set({ usageProjectionPages: pages });
+  else await chrome.storage.session.remove('usageProjectionPages');
+}
+
 async function complete(pending: Reservation[], entry: Reservation, tokens?: UsageTotals, settled = false) {
   const index = pending.findIndex(item => item.id === entry.id);
   if (index >= 0) pending.splice(index, 1);
@@ -205,7 +243,14 @@ async function complete(pending: Reservation[], entry: Reservation, tokens?: Usa
   if (entry.page && tokens) {
     // Never recreate a closed article or wait for a renderer under the lock.
     const page = (await chrome.storage.session.get<Record<string, UsageTotals>>(entry.page))[entry.page];
-    if (page) update[entry.page] = add(page, tokens);
+    if (page) {
+      update[entry.page] = add(page, tokens);
+      // A previously backed-up correction may still be awaiting staging
+      // when a new worker commits an interrupted estimate.
+      if (!entry.incognito && tokens.projectedOutput && (awaitingReports.has(entry.id) || corrections.has(entry.id))) {
+        update.usageProjectionPages = { ...await projectionPages(), [entry.id]: entry.page };
+      }
+    }
   }
   await chrome.storage.session.set(update);
 }
@@ -234,6 +279,15 @@ type Correction = Pick<Reservation, 'id' | 'day' | 'page' | 'incognito'> & {
 
 const corrections = new Map<string, Correction>();
 
+async function backUpCorrection({ id, day, actual, estimate, incognito }: Correction) {
+  if (incognito) return;
+  const usage = await readJournal(chrome.storage.local);
+  if (!usage || usage.corrected === id || usage.corrections?.some(item => item.id === id)) return;
+  // No document or page reference may enter the durable journal.
+  (usage.corrections ??= []).push({ id, day, actual, estimate });
+  await chrome.storage.local.set({ usage });
+}
+
 // A correction is no longer an outstanding reservation. Serialize it under
 // the same lock, keeping its page address solely in session. The durable
 // marker distinguishes a committed daily adjustment from one still owed.
@@ -242,6 +296,8 @@ async function correct(pending: Reservation[], correction: Correction, adjusted 
   const update: Record<string, unknown> = { usageCorrection: null };
   if (!adjusted) await daily(incognito, pending, { day, tokens: actual }, { correction, sessionUpdate: update });
   if (page) {
+    // The staged session correction now carries the page until commit.
+    if (!incognito) await forgetProjectionPage(correction.id);
     const current = (await chrome.storage.session.get<Record<string, UsageTotals>>(page))[page];
     if (current) update[page] = add(checkedTotals(current), actual, estimate);
   }
@@ -274,6 +330,13 @@ async function reservations() {
     if (session) Object.assign(session, restored);
     else pending.push(restored);
   }
+  if (usage?.corrections?.length) {
+    const pages = await projectionPages();
+    for (const item of usage.corrections) {
+      const page = pages[item.id] ?? stored.find(entry => entry.id === item.id)?.page;
+      if (!corrections.has(item.id)) corrections.set(item.id, { ...item, incognito: false, page });
+    }
+  }
   const { usageCorrection } = await chrome.storage.session.get<{ usageCorrection?: Correction }>('usageCorrection');
   if (usageCorrection) {
     checkedTotals(usageCorrection.estimate);
@@ -305,6 +368,12 @@ async function reservations() {
     await chrome.storage.session.set({ usageCorrection: correction });
     corrections.delete(id);
     await correct(pending, correction);
+  }
+  if (recovering) {
+    // No decoder survived the previous worker. All recoverable corrections
+    // above have committed, so any other page associations are obsolete.
+    if (Object.keys(await projectionPages()).length) await chrome.storage.session.remove('usageProjectionPages');
+    recovering = false;
   }
   return pending;
 }
@@ -344,6 +413,7 @@ type Allocation = {
   sending(): Promise<void>;
   sent(): Promise<void>;
   report(tokens?: UsageTotals): Promise<void>;
+  endProjection(): Promise<void>;
 };
 
 class AdmissionChanged extends Error {}
@@ -458,9 +528,11 @@ async function reserveUsage({ address, incognito, messages, waitSignal, modelRev
         estimate = tokens?.projectedOutput ? tokens : undefined;
         live.delete(entry.id);
         if (replace && tokens) {
+          awaitingReports.delete(entry.id);
           const { id, day, page } = entry;
           corrections.set(id, { id, day, page, incognito, estimate: replace, actual: tokens });
         } else {
+          if (estimate && entry.page && !incognito) awaitingReports.add(entry.id);
           unstaged.set(entry.id, { incognito, receipt: tokens ?? null });
           try {
             await stageReceipt(entry.id, tokens ?? null);
@@ -482,7 +554,14 @@ async function reserveUsage({ address, incognito, messages, waitSignal, modelRev
           }
           unstaged.delete(entry.id);
         }
-        await reservations();
+        try {
+          await reservations();
+        } catch {
+          // The initial session write may fail before the correction is
+          // staged. Keep the numeric report across a worker restart, too.
+          const correction = corrections.get(entry.id);
+          if (correction) await backUpCorrection(correction);
+        }
       }).catch(() => {
         // Keep an already received translation. Further calls must reconcile
         // outstanding receipts under the same lock before admission.
@@ -491,6 +570,11 @@ async function reserveUsage({ address, incognito, messages, waitSignal, modelRev
     return {
       day: entry.day,
       report: settle,
+      async endProjection() {
+        if (awaitingReports.delete(entry.id)) {
+          await navigator.locks.request('usage', () => forgetProjectionPage(entry.id));
+        }
+      },
       sending: () => navigator.locks.request('usage', async () => {
         const all = await reservations();
         const attempt = all.find(item => item.id === entry.id);
