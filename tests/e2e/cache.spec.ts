@@ -198,38 +198,50 @@ test('D40 · only regular rereads refresh a regular entry and Incognito windows 
   expect(received).toBe(3);
 });
 
-test('D14 · a reply received after disabling the cache stays visible without creating an entry', async ({ extension }) => {
-  const article = await selectionArticle(extension, articleHtml);
-  const settings = await extension.context.newPage();
-  await settings.goto('chrome-extension://' + extension.id + '/options.html#usage');
-  const held = Promise.withResolvers<void>();
-  const requests: string[] = [];
-  mockTranslations(extension, async ({ paragraphs }) => {
-    const { id, text } = singleParagraph(paragraphs);
-    requests.push(text);
-    await held.promise;
-    return [{ id, text: '译文 ' + requests.length }];
+for (const action of ['off', 'off/on', 'clear'] as const) {
+  test(`D14 · a reply received after ${action} stays visible without creating an entry`, async ({ extension }) => {
+    const article = await selectionArticle(extension, articleHtml);
+    const settings = await extension.context.newPage();
+    await settings.goto('chrome-extension://' + extension.id + '/options.html#usage');
+    const held = Promise.withResolvers<void>();
+    const requests: string[] = [];
+    mockTranslations(extension, async ({ paragraphs }) => {
+      const { id, text } = singleParagraph(paragraphs);
+      requests.push(text);
+      await held.promise;
+      return [{ id, text: '译文 ' + requests.length }];
+    });
+    const panel = await extension.openPopup(article);
+    await panel.getByRole('button', { name: 'Translate this page' }).click();
+    await expect.poll(() => requests).toEqual([source]);
+    await panel.close();
+    await settings.bringToFront();
+    const enabled = settings.getByRole('checkbox', { name: 'Local translation cache' });
+    if (action === 'clear') {
+      settings.once('dialog', dialog => dialog.accept());
+      await settings.getByRole('button', { name: 'Clear cache' }).click();
+      await expect(settings.getByText('Cache cleared.')).toBeVisible();
+    } else {
+      await enabled.uncheck();
+      await expect(settings.getByText('Cache turned off.')).toBeVisible();
+      if (action === 'off/on') {
+        await enabled.check();
+        await expect(settings.getByText('Cache turned on.')).toBeVisible();
+      }
+    }
+    await article.bringToFront();
+    held.resolve();
+    await expect(article.locator('p')).toHaveText(source + '译文 1');
+    const again = await extension.openPopup(article);
+    await again.getByRole('button', { name: 'Restore original' }).click();
+    expect(await cacheEntries(settings)).toEqual([]);
+    await again.getByRole('button', { name: 'Translate this page' }).click();
+    await expect(article.locator('p')).toHaveText(source + '译文 2');
+    expect(requests).toEqual([source, source]);
+    if (action === 'off') expect(await cacheEntries(settings)).toEqual([]);
+    else await expect.poll(() => cacheEntries(settings)).toMatchObject([{ value: { text: '译文 2' } }]);
   });
-  const panel = await extension.openPopup(article);
-  await panel.getByRole('button', { name: 'Translate this page' }).click();
-  await expect.poll(() => requests).toEqual([source]);
-  await panel.close();
-  await settings.bringToFront();
-  const enabled = settings.getByRole('checkbox', { name: 'Local translation cache' });
-  await enabled.uncheck();
-  await expect(enabled).toBeEnabled();
-  await enabled.check();
-  await expect(enabled).toBeEnabled();
-  await article.bringToFront();
-  held.resolve();
-  await expect(article.locator('p')).toHaveText(source + '译文 1');
-  const again = await extension.openPopup(article);
-  await again.getByRole('button', { name: 'Restore original' }).click();
-  expect(await cacheEntries(settings)).toEqual([]);
-  await again.getByRole('button', { name: 'Translate this page' }).click();
-  await expect(article.locator('p')).toHaveText(source + '译文 2');
-  expect(requests).toEqual([source, source]);
-});
+}
 
 test('D10 · failed items are not stored and retry skips results obtained in another task', async ({ extension }) => {
   const article = await selectionArticle(extension, articleHtml);
@@ -363,6 +375,7 @@ test('D15 · a failed cache write cannot withdraw an accepted translation or cau
   const settings = await openSettings(extension, article);
   await settings.getByRole('link', { name: 'Usage and performance' }).click();
   await expect(settings.getByText('0 entries · 0 bytes')).toBeVisible();
+  await expect(settings.getByRole('alert')).toContainText('Could not write to the cache. Free up space and try again.');
   expect(await cacheEntries(settings)).toEqual([]);
   await expect(article.locator('p')).toHaveText(source + '仍可阅读。');
   expect(received).toEqual([source]);
