@@ -57,11 +57,12 @@ export function accessFor(baseUrl: string) {
   return { origins: [new URL(baseUrl).origin + '/*'] };
 }
 
-// Chrome's host permissions cover all ports, even for a loopback model.
+// Chrome grants access across ports but onRemoved can include the
+// original port, even when the user revoked the entire host.
 export function accessRemoved(baseUrl: string, origins: string[]) {
   const { protocol, hostname } = new URL(baseUrl);
   return origins.some(origin => origin === '<all_urls>' || origin === '*://*/*'
-    || origin === protocol + '//*/*' || origin === protocol + '//' + hostname + '/*');
+    || origin === protocol + '//*/*' || origin.replace(/:\d+\/\*$/, '/*') === protocol + '//' + hostname + '/*');
 }
 
 export async function requestAccess(baseUrl: string) {

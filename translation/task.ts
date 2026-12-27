@@ -18,6 +18,7 @@ type Work = {
   retryAt?: number;
   retrySlot?: { request: number; offset: number; key: string; index: number };
   cacheSlot?: { key: string; index: number };
+  localMiss?: TaskProgress['limit'];
   accepted?: boolean;
   filtered?: boolean;
   translation?: Paragraph;
@@ -51,6 +52,7 @@ export class ReadingTask {
   private generated = new PageOutputs();
   private active = new Map<ReadingUnit, Version>();
   private results = new Map<string, Map<number, Work>>();
+  private quotaMisses = new WeakMap<Work, { key: string; index: number }>();
   private backoffs = new Map<string, Pick<Work, 'retries' | 'retryAt' | 'retrySlot'>[]>();
   private retired = new Map<string, Version[]>();
   private queue: ReadingUnit[] = [];
@@ -136,13 +138,16 @@ export class ReadingTask {
   }
 
   setPaused(paused: boolean) {
+    // Resume reselects from the live document. An unfinished local-only
+    // lookup from the old quota pause must not hold up that selection.
+    if (paused || this.limit) for (const flight of this.flights) flight.unconfirmed?.controller.abort();
     // CSS rules may change without notifying the mutation observer.
     if (!paused) {
       this.rescan?.();
       this.limit = undefined;
+      this.quotaMisses = new WeakMap();
     }
     this.paused = paused;
-    if (paused) for (const flight of this.flights) flight.unconfirmed?.controller.abort();
     this.publish();
     if (!paused) void this.drain();
   }
@@ -154,8 +159,9 @@ export class ReadingTask {
     void this.drain();
   }
 
-  private get canDispatch() {
-    return !this.controller.signal.aborted && !this.paused && !this.limit && !this.inactive && !document.hidden;
+  private get canProcess() {
+    return !this.controller.signal.aborted && !this.paused && !this.inactive && !document.hidden
+      && !(this.limit && 'storage' in this.limit);
   }
 
   private priorityOrder(current?: Flight) {
@@ -175,6 +181,7 @@ export class ReadingTask {
     const now = Date.now();
     return ranges.map(range => range.filter(index => {
       const work = this.active.get(this.queue[index]!)!.work;
+      if (this.limit && (work.manual || work.localMiss === this.limit)) return false;
       return (work.retryAt ?? 0) <= now && !others.some(flight => flight.claimed.has(work));
     })).filter(range => range.length);
   }
@@ -191,16 +198,16 @@ export class ReadingTask {
   }
 
   private async drain() {
-    if (this.running || !this.canDispatch) return;
+    if (this.running || !this.canProcess) return;
     this.running = true;
     try {
-      while (this.queue.length && this.canDispatch) {
+      while (this.queue.length && this.canProcess) {
         // A settings edit affects the next selection, including in an active task.
         const limits = await chrome.runtime.sendMessage<unknown, DispatchLimits | null>({ type: 'batch.limits' })
           .catch(() => null) ?? { batchParagraphs: 1, batchCodePoints: 1, concurrency: { local: 1, cloud: 1 } };
-        if (!this.canDispatch || !this.queue.length) break;
+        if (!this.canProcess || !this.queue.length) break;
         const kind = isLoopback(new URL(this.selection.model.baseUrl)) ? 'local' : 'cloud';
-        if (this.flights.size >= limits.concurrency[kind]) break;
+        if (!this.limit && this.flights.size >= limits.concurrency[kind]) break;
         const ranges = this.priorityOrder();
         if (!ranges.length) break;
 
@@ -225,9 +232,12 @@ export class ReadingTask {
     return ready.promise;
   }
 
-  private async processBatch(limits: BatchLimits, ranges: number[][], flight: Flight, confirmed: () => void) {
+  private async processBatch(
+    limits: BatchLimits, ranges: number[][], flight: Flight, confirmed: () => void, maxGroups?: number,
+  ): Promise<void> {
     const { signal } = this.controller;
     const activation = this.activation;
+    const pause = this.limit;
     const order = ranges[0]!;
     // Keep every position in the queue until the shared request settles.
     // Its original sender can disappear while another position joins it.
@@ -257,7 +267,7 @@ export class ReadingTask {
       const right = this.active.get(after)!.work.cacheSlot;
       return adjacent(before, after) && (left ? left.key === right?.key && left.index + 1 === right.index : !right);
     };
-    const groups = readingBatch(this.queue, order, available, adjacent, limits, shareContext);
+    const groups = readingBatch(this.queue, order, available, adjacent, limits, shareContext, maxGroups);
     // Context and position in that context determine reuse. Other groups
     // sharing the same network request never contribute to this key.
     const batch = groups.flat();
@@ -351,12 +361,12 @@ export class ReadingTask {
     })));
     const { retries } = pending[0]!;
     const verify = () => {
-      if (!this.canDispatch || !batch.every((item, i) =>
+      if (!this.canProcess || this.limit !== pause || !batch.every((item, i) =>
         this.active.get(item)?.work === pending[i] && isCurrent(item))) return false;
       // An explicit retry never borrows neighbours or competes with the viewport.
       if (pending[0]!.manual) return true;
       // The queue and DOM boundaries may have changed during permission checks.
-      const current = readingBatch(this.queue, this.priorityOrder(flight)[0]!, available, adjacent, limits, shareContext);
+      const current = readingBatch(this.queue, this.priorityOrder(flight)[0]!, available, adjacent, limits, shareContext, maxGroups);
       return current.length === groups.length && current.every((items, i) =>
         byContext.has(groupKey(items)) && items.length === groups[i]!.length
         && items.every((item, j) => item === groups[i]![j]));
@@ -366,25 +376,35 @@ export class ReadingTask {
       if (latest && (latest.batchParagraphs !== limits.batchParagraphs
         || latest.batchCodePoints !== limits.batchCodePoints)) return false;
       if (!verify()) return false;
-      if (!provisional) {
+      if (!provisional && !pause) {
         flight.unconfirmed = undefined;
         confirmed();
       }
       return true;
     };
     const missedGroups = [...byContext].flatMap(([key, members], i) =>
-      members.every((work, j) => work.cacheSlot?.key === key && work.cacheSlot.index === j) ? [i + 1] : []);
+      members.every((work, index) => {
+        const miss = this.quotaMisses.get(work);
+        return (work.cacheSlot?.key === key && work.cacheSlot.index === index)
+          || (miss?.key === key && miss.index === index);
+      }) ? [i + 1] : []);
     // Pause can withdraw a slot or reservation until the final document
     // confirmation. Sent batches still belong to the task until they settle.
     flight.unconfirmed = { controller: new AbortController(), inputs: pending };
     const requestSignal = AbortSignal.any([signal, flight.unconfirmed.controller.signal]);
     const reply = await request({
-      ...this.selection, paragraphs, missedGroups, manual: pending[0]!.manual,
+      ...this.selection, paragraphs, missedGroups, manual: pending[0]!.manual, localOnly: !!pause,
     }, requestSignal, beforeSend, retries, waiting => {
       flight.waitingForSettlement = waiting;
       this.publish();
     });
-    if (requestSignal.aborted) return;
+    if (requestSignal.aborted || (pause && pause !== this.limit)) return;
+    if ('localMiss' in reply) {
+      // Move past misses for this pause only. Their queue positions,
+      // context and retry budgets remain available when the reader resumes.
+      for (const work of flight.claimed) work.localMiss = pause;
+      return;
+    }
     if ('withdrawn' in reply) {
       this.rescan?.();
       return;
@@ -404,7 +424,20 @@ export class ReadingTask {
         this.rescan?.();
         return;
       }
+      if (groups.length > 1 && !('storage' in reply.limit)) {
+        // Retry the priority prefix on a fresh connection. Keep the real
+        // batch settings for both dispatch checks and all context groups.
+        // Both the prefix and the tail have already missed in these
+        // exact contexts. A later explicit resume can check again.
+        for (const [key, members] of byContext) {
+          members.forEach((work, index) => this.quotaMisses.set(work, { key, index }));
+        }
+        flight.claimed.clear();
+        flight.join = flight.joinGroup = undefined;
+        return this.processBatch(limits, this.priorityOrder(), flight, confirmed, groups.length - 1);
+      }
       this.limit = reply.limit;
+      for (const work of flight.claimed) work.localMiss = this.limit;
       this.publish();
       return;
     }
@@ -663,7 +696,7 @@ export class ReadingTask {
         this.queue.unshift(unit);
         // Join the shared queue as a user action even when this page has
         // filled its prefetch slots. The background still enforces the cap.
-        if (this.canDispatch) void this.startBatch(defaultBatchLimits, [[0]]);
+        if (this.canProcess && !this.limit) void this.startBatch(defaultBatchLimits, [[0]]);
       }
       this.publish();
       void this.drain();

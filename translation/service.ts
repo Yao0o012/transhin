@@ -159,7 +159,17 @@ async function translate(
       await Promise.all([lookup.report({ selections: 1 }, sentDay), save?.()]);
     } };
   }
-  if ('local' in prepared && prepared.local) return deliver(prepared.local);
+  const localOnly = !('operation' in input) && input.localOnly;
+  if ('local' in prepared && prepared.local) {
+    if (localOnly) {
+      const block = await restriction(profile);
+      if (block.stop) return { error: block.stop.code };
+      const error = await deliveryError();
+      if (error) return { error };
+      await beforeSend();
+    }
+    return deliver(prepared.local);
+  }
   const { messages, pageTab, parse } = prepared;
   if (!messages) return { error: 'invalid' };
   const block = await restriction(profile);
@@ -192,6 +202,7 @@ async function translate(
     await beforeSend();
     if (cache.current()) return { translations: cache.hits, cacheHit: true, onReceipt: cache.onHit };
   }
+  if (localOnly) return { localMiss: true };
   if (block.waitUntil) return { waitUntil: block.waitUntil };
   const value = await withTranslationSlot<string | TranslationReply | { settlement: Promise<void> }>(profile, async (queued, slot) => {
     if (queued) {
@@ -212,10 +223,14 @@ async function translate(
       ]);
       await beforeSend({ verify: true, limits });
     };
+    // A multi-group refusal first yields to a smaller priority prefix.
+    // Only the last whole group needs to wait for competing reservations.
+    const waitSignal = !('operation' in input) && !input.paragraphs.some(p => (p.group ?? 1) > 1)
+      ? signal : undefined;
     return withUsage(address, sender.tab.incognito, messages, allocation => {
       sentDay = allocation.day;
       return chat(profile, messages, { signal, beforeSend: confirm, ...allocation });
-    }, lookup ? undefined : signal, slot).catch(async error => {
+    }, waitSignal, slot).catch(async error => {
       if (error instanceof BlockedRequest && error.retryAt) return { waitUntil: error.retryAt };
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
