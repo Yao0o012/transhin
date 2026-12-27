@@ -1,19 +1,13 @@
+import { openUsageSettings } from './models';
 import { expect, test, type Extension } from './extension';
 import { serial, singleParagraph, translationRequest } from './reading';
 import { selectionArticle, selectionButton } from './selection';
 
 test.use({ loadAtStartup: true });
 
-async function settings(extension: Extension) {
-  const page = await extension.context.newPage();
-  await page.goto('chrome-extension://' + extension.id + '/options.html#usage');
-  await expect(page.getByLabel('Local translation cache')).toBeEnabled();
-  return page;
-}
-
 async function twoWindows(extension: Extension) {
-  const first = await settings(extension);
-  const second = await settings(extension);
+  const first = await openUsageSettings(extension);
+  const second = await openUsageSettings(extension);
   await second.evaluate(async () => {
     const tab = await chrome.tabs.getCurrent();
     await chrome.windows.create({ tabId: tab!.id });
@@ -42,7 +36,7 @@ test('D04 · concurrent changes to separate fields in each settings group surviv
     }));
   }
   await extension.restart();
-  const reopened = await settings(extension);
+  const reopened = await openUsageSettings(extension);
   await expect(reopened.getByLabel('Paragraphs per batch')).toHaveValue('2');
   await expect(reopened.getByLabel('Unicode code points per batch')).toHaveValue('101');
   await expect(reopened.getByLabel('Cloud requests')).toHaveValue('1');
@@ -92,7 +86,7 @@ test('D01/D04 · failed saves keep the draft, repaired settings govern dispatch 
     await expect(initial.getByRole('region', { name: scope })).toContainText('Model requests 0');
   }
   await initial.close();
-  const options = await settings(extension);
+  const options = await openUsageSettings(extension);
   await expect(options.getByLabel('Local translation cache')).toBeChecked();
   await expect(options.getByText('7 days · 100 MB')).toBeVisible();
   options.once('dialog', dialog => dialog.accept());
@@ -127,7 +121,7 @@ test('D01/D04 · failed saves keep the draft, repaired settings govern dispatch 
   await limit.press('Enter');
   await expect(options.getByText('Token limits saved')).toBeVisible();
   await extension.restart();
-  const reopened = await settings(extension);
+  const reopened = await openUsageSettings(extension);
   await expect(reopened.getByLabel('Tokens per page')).toHaveValue('1');
   await expect(reopened.getByLabel('Limit each day')).not.toBeChecked();
   await expect(reopened.getByLabel('Paragraphs per batch')).toHaveValue('1');
@@ -173,7 +167,7 @@ test('D01/D04 · failed saves keep the draft, repaired settings govern dispatch 
 
 test('D04 · a late panel summary cannot replace a new daily limit from another window', async ({ extension }) => {
   const article = await selectionArticle(extension, '<p>Read this.</p>');
-  const options = await settings(extension);
+  const options = await openUsageSettings(extension);
   await options.evaluate(async () => {
     const tab = await chrome.tabs.getCurrent();
     await chrome.windows.create({ tabId: tab!.id });
@@ -217,7 +211,7 @@ test('D04 · a late panel summary cannot replace a new daily limit from another 
 });
 
 test('D03 · Chinese keyboard corrections identify the unit in light, dark and system themes', async ({ extension }) => {
-  const options = await settings(extension);
+  const options = await openUsageSettings(extension);
   await options.getByRole('link', { name: 'Preferences' }).press('Enter');
   await options.getByLabel('Interface language').selectOption('zh-CN');
   for (const [theme, field, unit, value, saved] of [
@@ -266,7 +260,7 @@ test('D04 · simultaneous saves of the same field accept one draft and preserve 
 });
 
 test('D01/D30 · readers can check reservation and settlement estimates before the first request', async ({ extension }) => {
-  const page = await settings(extension);
+  const page = await openUsageSettings(extension);
   await expect(page.getByText(/full message array.*UTF-8 bytes.*divide by 3.*round up/i)).toBeVisible();
   await expect(page.getByText(/same amount for output.*raw model output/i)).toBeVisible();
   await page.getByRole('link', { name: 'Preferences' }).click();

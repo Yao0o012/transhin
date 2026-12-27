@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { cacheEntries, delayCache } from './cache';
-import { expect, test, type Extension } from './extension';
-import { customModel } from './models';
+import { expect, test } from './extension';
+import { customModel, openUsageSettings } from './models';
 import { mockTranslations, singleParagraph, translated } from './reading';
 import { readingRequest, selectionArticle, selectionButton, selectionResult } from './selection';
 import { worker } from './worker';
@@ -10,13 +10,6 @@ test.use({ loadAtStartup: true });
 
 const source = 'A synthetic example.';
 const checkbox = (page: Page) => page.getByRole('checkbox', { name: 'Local translation cache' });
-
-async function settings(extension: Extension) {
-  const page = await extension.context.newPage();
-  await page.goto('chrome-extension://' + extension.id + '/options.html#usage');
-  await expect(checkbox(page)).toBeEnabled();
-  return page;
-}
 
 async function clear(page: Page, confirm = true) {
   page.once('dialog', dialog => confirm ? dialog.accept() : dialog.dismiss());
@@ -40,8 +33,8 @@ async function changeCache(page: Page, action: 'off' | 'off/on' | 'clear') {
 
 test('D04/D14 · two settings pages reflect accepted results, toggles and confirmed clears', async ({ extension }) => {
   const article = await selectionArticle(extension, `<p>${source}</p>`);
-  const first = await settings(extension);
-  const second = await settings(extension);
+  const first = await openUsageSettings(extension);
+  const second = await openUsageSettings(extension);
   const received: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
@@ -89,7 +82,7 @@ test('D04/D14 · two settings pages reflect accepted results, toggles and confir
   expect(received).toEqual([source, 'Good morning.']);
   expect(await state(second)).toEqual(saved);
   await extension.restart();
-  const reopened = await settings(extension);
+  const reopened = await openUsageSettings(extension);
   await expect(checkbox(reopened)).not.toBeChecked();
   expect(await cacheEntries(reopened)).toEqual([]);
   expect((await state(reopened)).settings).toEqual(saved.settings);
@@ -100,7 +93,7 @@ for (const [mode, change] of [
 ] as const) {
   test(`D14 · ${change} takes effect during a delayed ${mode} cache write`, async ({ extension }) => {
     const article = await selectionArticle(extension, '<p>A <em>synthetic</em> example.</p>');
-    const options = await settings(extension);
+    const options = await openUsageSettings(extension);
     const received: string[] = [];
     let gate: Awaited<ReturnType<typeof delayCache>> | undefined;
     extension.mockModel(customModel.baseUrl, async request => {
@@ -152,8 +145,8 @@ for (const [mode, change] of [
 
 test('D15 · a failed clear retains the result, tells both pages and allows a retry', async ({ extension }) => {
   const article = await selectionArticle(extension, `<p>${source}</p>`);
-  const first = await settings(extension);
-  const second = await settings(extension);
+  const first = await openUsageSettings(extension);
+  const second = await openUsageSettings(extension);
   const received: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
@@ -195,7 +188,7 @@ test('D15 · a failed clear retains the result, tells both pages and allows a re
 
 test('D15 · a read error falls back once and cannot bypass an exhausted page limit', async ({ extension }) => {
   const article = await selectionArticle(extension, `<p>${source}</p>`);
-  const options = await settings(extension);
+  const options = await openUsageSettings(extension);
   const sent: string[] = [];
   extension.mockModel(customModel.baseUrl, async request => {
     const input = await readingRequest(request);
@@ -231,7 +224,7 @@ test('D15 · a read error falls back once and cannot bypass an exhausted page li
 
 test('D15 · an unavailable database keeps the switch usable and cannot report a successful clear', async ({ extension }) => {
   const article = await selectionArticle(extension, `<p>${source}</p>`);
-  const options = await settings(extension);
+  const options = await openUsageSettings(extension);
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
@@ -273,8 +266,8 @@ test('D15 · an unavailable database keeps the switch usable and cannot report a
 });
 
 test('D04 · an older summary still opening the database cannot delay or undo another page’s toggle', async ({ extension }) => {
-  const first = await settings(extension);
-  const second = await settings(extension);
+  const first = await openUsageSettings(extension);
+  const second = await openUsageSettings(extension);
   const gate = await delayCache(extension);
   await first.reload();
   await expect.poll(() => gate.evaluate(state => state.held)).toBe(true);
@@ -291,8 +284,8 @@ test('D04 · an older summary still opening the database cannot delay or undo an
 });
 
 test('D04 · a failed toggle keeps the effective state visible and can be retried', async ({ extension }) => {
-  const first = await settings(extension);
-  const second = await settings(extension);
+  const first = await openUsageSettings(extension);
+  const second = await openUsageSettings(extension);
   await worker(extension).evaluate(() => {
     const local = chrome.storage.local;
     const set = local.set.bind(local);
@@ -314,13 +307,13 @@ test('D04 · a failed toggle keeps the effective state visible and can be retrie
   await expect(first.getByText('Cache turned off.')).toBeVisible();
   await expect(second.getByRole('alert')).toHaveCount(0);
   await extension.restart();
-  await expect(checkbox(await settings(extension))).not.toBeChecked();
+  await expect(checkbox(await openUsageSettings(extension))).not.toBeChecked();
 });
 
 for (const action of ['off', 'off/on', 'clear'] as const) {
   test(`D14 · ${action} discards a delayed hit and resumes normal checks without waiting for it`, async ({ extension }) => {
     const article = await selectionArticle(extension, `<p>${source}</p>`);
-    const options = await settings(extension);
+    const options = await openUsageSettings(extension);
     // Keep the article active in its window throughout the settings change.
     await options.evaluate(async () => {
       const tab = await chrome.tabs.getCurrent();

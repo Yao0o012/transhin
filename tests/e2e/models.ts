@@ -28,6 +28,13 @@ export async function openSettings(extension: Extension, article?: Page) {
   return settings()!;
 }
 
+export async function openUsageSettings(extension: Extension) {
+  const page = await extension.context.newPage();
+  await page.goto('chrome-extension://' + extension.id + '/options.html#usage');
+  await expect(page.getByLabel('Local translation cache')).toBeEnabled();
+  return page;
+}
+
 export async function saveModel(settings: Page, model = customModel) {
   await settings.getByLabel('Display name').fill(model.name);
   await settings.getByLabel('Base URL', { exact: true }).fill(model.baseUrl);

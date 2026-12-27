@@ -28,6 +28,20 @@ export function selectionButton(article: Page) {
   return article.getByRole('button', { name: 'Translate selection' });
 }
 
+export async function openSelection(extension: Extension, article: Page, selector: string, shortcut = false) {
+  await article.bringToFront();
+  await article.locator(selector).selectText();
+  if (shortcut) await extension.shortcut('U');
+  else await selectionButton(article).click();
+  return article.getByRole('dialog');
+}
+
+export async function closeSelection(article: Page) {
+  await article.keyboard.press('Escape');
+  await expect(article.getByRole('dialog')).toHaveCount(0);
+  await article.mouse.click(2, 2);
+}
+
 export type SelectionInput = { id: string; mode: string; text: string; target: string; sentence?: string };
 
 export function selectionRequest(request: Request) {

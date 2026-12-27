@@ -1,3 +1,4 @@
+import { openUsageSettings } from './models';
 import type { Page } from '@playwright/test';
 import { cacheEntries } from './cache';
 import { expect, test, type Extension } from './extension';
@@ -12,13 +13,6 @@ async function setClock(extension: Extension, time: number) {
     Date.now = () => at;
     return Date.now();
   }, time)).toBe(time);
-}
-
-async function settings(extension: Extension) {
-  const page = await extension.context.newPage();
-  await page.goto('chrome-extension://' + extension.id + '/options.html#usage');
-  await expect(page.getByRole('checkbox', { name: 'Local translation cache' })).toBeEnabled();
-  return page;
 }
 
 test('D12 · reopening the cache after restart removes entries at 168 hours even after a recent hit', async ({ extension }) => {
@@ -44,7 +38,7 @@ test('D12 · reopening the cache after restart removes entries at 168 hours even
   }
   await extension.restart();
   await setClock(extension, expiry);
-  const summary = await settings(extension);
+  const summary = await openUsageSettings(extension);
   expect(await cacheEntries(summary)).toEqual([]);
   await expect(summary.getByText('0 entries · 0 bytes')).toBeVisible();
   expect(received).toEqual([source]);
@@ -58,7 +52,7 @@ test('D12 · reopening the cache after restart removes entries at 168 hours even
 });
 
 test('D13 · settings explain the storage calculation and early eviction in both languages', async ({ extension }) => {
-  const page = await settings(extension);
+  const page = await openUsageSettings(extension);
   await expect(page.getByText(/100,000,000.*UTF-8.*keys and values.*browser.*earlier/i)).toBeVisible();
   await page.getByRole('link', { name: 'Preferences' }).click();
   await page.getByLabel('Interface language').selectOption('zh-CN');
@@ -68,7 +62,7 @@ test('D13 · settings explain the storage calculation and early eviction in both
 });
 
 test('D13 · counting a mixed cache removes invalid entries while keeping an intact multibyte result', async ({ extension }) => {
-  const page = await settings(extension);
+  const page = await openUsageSettings(extension);
   const now = 1_900_000_000_000;
   await setClock(extension, now);
   const valid = { version: 1, text: '私密示例。', written: now, used: now, bytes: 161 };
@@ -88,7 +82,7 @@ test('D13 · counting a mixed cache removes invalid entries while keeping an int
       store.transaction.onabort = () => reject(store.transaction.error);
     };
   }), valid);
-  const next = await settings(extension);
+  const next = await openUsageSettings(extension);
   expect(await cacheEntries(next)).toEqual([{ key: 'a'.repeat(64), value: valid }]);
   for (const tab of [page, next]) await expect(tab.getByText('1 entry · 161 bytes')).toBeVisible();
 });
@@ -144,7 +138,7 @@ test('D13 · competing same-key writes fit exactly then displace only the cold e
   const second = 'Second book.';
   const third = 'Third book.';
   const page = await selectionArticle(extension, `<p>${first}</p>`);
-  const options = await settings(extension);
+  const options = await openUsageSettings(extension);
   const sent: string[] = [];
   const release = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   mockTranslations(extension, async ({ paragraphs }) => {
@@ -202,7 +196,7 @@ test('D13 · competing same-key writes fit exactly then displace only the cold e
   await expect(options.getByText('12 entries · 99999847 bytes')).toBeVisible();
   await extension.restart();
   await setClock(extension, ++now);
-  const summary = await settings(extension);
+  const summary = await openUsageSettings(extension);
   await expect(summary.getByText('12 entries · 99999847 bytes')).toBeVisible();
   const retained = await inventory(summary);
   expect(retained.bytes).toBe(99_999_847);
@@ -221,7 +215,7 @@ test('D13 · competing same-key writes fit exactly then displace only the cold e
 test('D13/D15 · failure while replacing an evicted entry preserves the existing cache and the new reading', async ({ extension }) => {
   const source = 'Read this even with a full disk.';
   const article = await selectionArticle(extension, `<p>${source}</p>`);
-  const options = await settings(extension);
+  const options = await openUsageSettings(extension);
   await fillCache(options, 100_000_000, Date.now());
   const sent: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
@@ -249,7 +243,7 @@ test('D13/D15 · failure while replacing an evicted entry preserves the existing
 test('D13 · a hit retains the written timestamp and accounts for any change in serialized length', async ({ extension }) => {
   const source = 'A late summer evening.';
   const page = await selectionArticle(extension, `<p>${source}</p>`);
-  const options = await settings(extension);
+  const options = await openUsageSettings(extension);
   const received: string[] = [];
   mockTranslations(extension, ({ paragraphs }) => {
     const { id, text } = singleParagraph(paragraphs);
@@ -272,7 +266,7 @@ test('D13 · a hit retains the written timestamp and accounts for any change in 
 test('D13 · startup recovers an over-capacity cache and commits simultaneous writes from two windows', async ({ extension }) => {
   test.setTimeout(60_000);
   const article = await selectionArticle(extension, '<p>Warm reading.</p>');
-  const options = await settings(extension);
+  const options = await openUsageSettings(extension);
   const sent: string[] = [];
   const release = Promise.withResolvers<void>();
   mockTranslations(extension, async ({ paragraphs }) => {
@@ -299,7 +293,7 @@ test('D13 · startup recovers an over-capacity cache and commits simultaneous wr
   await expect.poll(() => sent).toEqual(['Warm reading.', 'Warm reading.']);
   await expect(direct.getByRole('button', { name: 'Retry' })).toBeVisible();
   await retry.close();
-  const reopened = await settings(extension);
+  const reopened = await openUsageSettings(extension);
   await expect(reopened.getByText('10 entries · 99999846 bytes')).toBeVisible();
 
   const pages: Page[] = [];
@@ -322,7 +316,7 @@ test('D13 · startup recovers an over-capacity cache and commits simultaneous wr
   await expect(pages[1]!.locator('p')).toHaveText('Other page.译文 4');
   await expect(reopened.getByText('11 entries · 90000169 bytes')).toBeVisible();
   await extension.restart();
-  const after = await settings(extension);
+  const after = await openUsageSettings(extension);
   const { rows, bytes } = await inventory(after);
   expect(bytes).toBe(90_000_169);
   expect(Object.values(rows).sort()).toEqual([...Array(9).fill('filler'), '译文 3', '译文 4']);

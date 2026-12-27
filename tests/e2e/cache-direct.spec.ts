@@ -1,25 +1,11 @@
 import type { Page } from '@playwright/test';
 import { cacheEntries } from './cache';
-import { allowIncognito, expect, test, type Extension } from './extension';
+import { allowIncognito, expect, test } from './extension';
 import { addTerm } from './glossary';
 import { customModel, notes, openSettings, saveModel } from './models';
 import { addPrompt } from './prompts';
 import { completion } from './reading';
-import { allowModel, selectionArticle, selectionButton } from './selection';
-
-async function select(extension: Extension, article: Page, selector: string, shortcut = false) {
-  await article.bringToFront();
-  await article.locator(selector).selectText();
-  if (shortcut) await extension.shortcut('U');
-  else await selectionButton(article).click();
-  return article.getByRole('dialog');
-}
-
-async function close(article: Page) {
-  await article.keyboard.press('Escape');
-  await expect(article.getByRole('dialog')).toHaveCount(0);
-  await article.mouse.click(2, 2);
-}
+import { allowModel, closeSelection, openSelection, selectionArticle } from './selection';
 
 async function prompt(settings: Page) {
   await settings.getByRole('link', { name: 'Custom prompts' }).click();
@@ -46,9 +32,9 @@ test.describe('Restart', () => {
       return completion(JSON.stringify({ id, mode, text: '请在[[CODE_0]]阅读。\n\n运行[[CODE_2]]。', extra: 'PRIVATE_EXTRA' }));
     });
     const result = '请在本地接口阅读。\n\n本地接口.\n\n运行PRIVATE_COMMAND。';
-    const first = await select(extension, article, 'section');
+    const first = await openSelection(extension, article, 'section');
     await expect(first).toContainText(result);
-    await close(article);
+    await closeSelection(article);
     expect(bodies).toHaveLength(1);
     const input = JSON.parse(JSON.parse(bodies[0]!).messages[1].content);
     expect(input).toEqual({
@@ -72,16 +58,16 @@ test.describe('Restart', () => {
       };
       return counter;
     });
-    await expect(await select(extension, article, '#local')).toContainText('本地接口.');
+    await expect(await openSelection(extension, article, '#local')).toContainText('本地接口.');
     expect(await reads.evaluate(counter => counter.total)).toBe(0);
-    await close(article);
+    await closeSelection(article);
     expect(await cacheEntries(settings)).toEqual(stored);
     await extension.restart();
     const next = extension.context.pages()[0]!;
     await extension.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://reader.test' });
     await next.route('https://reader.test/**', route => route.fulfill({ contentType: 'text/html', body: html }));
     await next.goto('https://reader.test/reopen');
-    const replay = await select(extension, next, 'section', true);
+    const replay = await openSelection(extension, next, 'section', true);
     await expect(replay).toContainText(result);
     await replay.getByRole('button', { name: 'Copy', exact: true }).click();
     await expect(replay).toContainText('Copied');
@@ -105,14 +91,14 @@ for (const protocol of ['https', 'http']) {
       const answer = (text.includes('Run') ? '运行[[CODE_0]]。\n\n' : '') + '结束 ' + sent.length;
       return completion(JSON.stringify({ id, mode, text: answer }));
     });
-    await expect(await select(extension, article, 'section', true)).toContainText('运行PRIVATE_FIRST。\n\n结束 1');
-    await close(article);
+    await expect(await openSelection(extension, article, 'section', true)).toContainText('运行PRIVATE_FIRST。\n\n结束 1');
+    await closeSelection(article);
     await article.locator('code').evaluate(node => { node.textContent = 'PRIVATE_SECOND'; });
-    await expect(await select(extension, article, 'section')).toContainText('运行PRIVATE_SECOND。\n\n结束 2');
-    await close(article);
-    await expect(await select(extension, article, '#last')).toContainText('结束 3');
-    await close(article);
-    await expect(await select(extension, article, 'section')).toContainText('运行PRIVATE_SECOND。\n\n结束 2');
+    await expect(await openSelection(extension, article, 'section')).toContainText('运行PRIVATE_SECOND。\n\n结束 2');
+    await closeSelection(article);
+    await expect(await openSelection(extension, article, '#last')).toContainText('结束 3');
+    await closeSelection(article);
+    await expect(await openSelection(extension, article, 'section')).toContainText('运行PRIVATE_SECOND。\n\n结束 2');
     const full = 'Run [[CODE_0]].\n\nFinish now.';
     expect(sent).toEqual([full, full, 'Finish now.']);
   });
@@ -136,7 +122,7 @@ test('D10 · switching to the same explicit account cannot display or persist a 
     if (call === 1) await held.promise;
     return completion(JSON.stringify({ id, mode, text: '共享 ' + call }));
   });
-  const dialog = await select(extension, article, 'p');
+  const dialog = await openSelection(extension, article, 'p');
   try {
     await expect.poll(() => sent).toBe(1);
     await choose(settings, customModel.name);
@@ -145,9 +131,9 @@ test('D10 · switching to the same explicit account cannot display or persist a 
     held.resolve();
   }
   await expect(dialog.getByRole('alert')).toContainText(/changed.*select/i);
-  await close(article);
+  await closeSelection(article);
   await choose(settings, 'Share with page translation');
-  await expect(await select(extension, article, 'p')).toContainText('共享 2');
+  await expect(await openSelection(extension, article, 'p')).toContainText('共享 2');
   await expect.poll(() => cacheEntries(settings)).toHaveLength(1);
   expect(JSON.stringify(await cacheEntries(settings))).not.toContain('共享 1');
 });
@@ -170,9 +156,9 @@ test('D07/D09/D41 · only shared translations follow prompt edits, including whe
     });
   }
   async function read(expected: number) {
-    const dialog = await select(extension, article, 'p');
+    const dialog = await openSelection(extension, article, 'p');
     await expect(dialog).toContainText('直译 ' + expected);
-    await close(article);
+    await closeSelection(article);
     expect(sent).toHaveLength(expected);
     await settings.bringToFront();
   }
@@ -194,7 +180,7 @@ test('D07/D09/D41 · only shared translations follow prompt edits, including whe
   expect(stored).toHaveLength(4);
   expect(JSON.stringify(stored)).not.toMatch(/PRIVATE_|synthetic-|passage|reader\.test|model\.test|notes\.test/);
   expect(await settings.evaluate(() => chrome.permissions.remove({ origins: ['https://notes.test/*'] }))).toBe(true);
-  await expect((await select(extension, article, 'p')).getByRole('alert')).toContainText(/notes\.test/);
+  await expect((await openSelection(extension, article, 'p')).getByRole('alert')).toContainText(/notes\.test/);
   expect(await cacheEntries(settings)).toEqual(stored);
   const call = (model: typeof customModel, prompt?: string) => [
     model.baseUrl + '/chat/completions', 'Bearer ' + model.apiKey, model.modelId, {
@@ -218,21 +204,21 @@ test('D10 · retry bypasses another tab’s hit and replaces it with the whole a
     const answer = sent.length === 1 ? '错段[[CODE_1]]。\n\n运行。' : '开始 ' + sent.length + '\n\n运行[[CODE_1]]。';
     return completion(JSON.stringify({ id, mode, text: answer }));
   });
-  const dialog = await select(extension, article, 'section');
+  const dialog = await openSelection(extension, article, 'section');
   const retry = dialog.getByRole('button', { name: 'Retry' });
   await expect(retry).toBeVisible();
   expect(await cacheEntries(settings)).toHaveLength(0);
   const other = await extension.context.newPage();
   await other.route('https://reader.test/**', route => route.fulfill({ contentType: 'text/html', body: html }));
   await other.goto('https://reader.test/other');
-  await expect(await select(extension, other, 'section', true)).toContainText('开始 2\n\n端口.\n\n运行PRIVATE_COMMAND。');
+  await expect(await openSelection(extension, other, 'section', true)).toContainText('开始 2\n\n端口.\n\n运行PRIVATE_COMMAND。');
   await expect.poll(() => cacheEntries(settings)).toHaveLength(1);
-  await close(other);
+  await closeSelection(other);
   await article.bringToFront();
   await retry.click();
   await expect(dialog).toContainText('开始 3\n\n端口.\n\n运行PRIVATE_COMMAND。');
-  await close(article);
-  await expect(await select(extension, article, 'section')).toContainText('开始 3\n\n端口.\n\n运行PRIVATE_COMMAND。');
+  await closeSelection(article);
+  await expect(await openSelection(extension, article, 'section')).toContainText('开始 3\n\n端口.\n\n运行PRIVATE_COMMAND。');
   expect(sent).toEqual(Array(3).fill('Start here.\n\nRun [[CODE_1]].'));
   expect(await cacheEntries(settings)).toHaveLength(1);
 });
@@ -247,8 +233,8 @@ test('D40 · private windows cannot read or update the ordinary direct result', 
     const { id, mode } = JSON.parse((await request.json()).messages[1].content);
     return completion(JSON.stringify({ id, mode, text: '直译 ' + ++calls }));
   });
-  await expect(await select(extension, article, 'p')).toContainText('直译 1');
-  await close(article);
+  await expect(await openSelection(extension, article, 'p')).toContainText('直译 1');
+  await closeSelection(article);
   await expect.poll(() => cacheEntries(settings)).toHaveLength(1);
   const original = await cacheEntries(settings);
   extension.mockModel('https://reader.test', () => new Response(html, { headers: { 'Content-Type': 'text/html' } }));
@@ -259,11 +245,11 @@ test('D40 · private windows cannot read or update the ordinary direct result', 
     const find = () => extension.context.pages().find(page => page.url() === url);
     await expect.poll(() => !!find()).toBe(true);
     const page = find()!;
-    await expect(await select(extension, page, 'p', true)).toContainText('直译 ' + call);
-    await close(page);
+    await expect(await openSelection(extension, page, 'p', true)).toContainText('直译 ' + call);
+    await closeSelection(page);
     expect(await cacheEntries(settings)).toEqual(original);
   }
-  await expect(await select(extension, article, 'p')).toContainText('直译 1');
+  await expect(await openSelection(extension, article, 'p')).toContainText('直译 1');
   expect(calls).toBe(3);
 });
 
@@ -277,10 +263,10 @@ test('D41 · a model echoing the private writing prompt cannot put that text in 
     const text = ++calls === 1 ? '阅读此段。 ' + prompt : '阅读此段。';
     return completion(JSON.stringify({ id, mode, text }));
   });
-  await expect(await select(extension, article, 'p')).toContainText('阅读此段。');
-  await close(article);
-  await expect(await select(extension, article, 'p')).toContainText('阅读此段。');
-  await close(article);
+  await expect(await openSelection(extension, article, 'p')).toContainText('阅读此段。');
+  await closeSelection(article);
+  await expect(await openSelection(extension, article, 'p')).toContainText('阅读此段。');
+  await closeSelection(article);
   await expect.poll(() => cacheEntries(settings)).toHaveLength(1);
   expect(JSON.stringify(await cacheEntries(settings))).not.toContain('PRIVATE_PROMPT');
   expect(calls).toBe(2);
@@ -299,10 +285,10 @@ test('D10 · dismissing or changing a selection drops the entire result before c
     return completion(JSON.stringify({ id, mode, text: '收到 ' + call }));
   });
   for (const [index, gate] of gates.entries()) {
-    const dialog = await select(extension, article, '#first');
+    const dialog = await openSelection(extension, article, '#first');
     try {
       await expect.poll(() => caught[index]?.aborted).toBe(false);
-      if (index === 0) await close(article);
+      if (index === 0) await closeSelection(article);
       else await article.locator('#last').selectText();
       await expect(dialog).toHaveCount(0);
       await expect.poll(() => caught[index]?.aborted).toBe(true);
@@ -310,9 +296,9 @@ test('D10 · dismissing or changing a selection drops the entire result before c
       gate.resolve();
     }
   }
-  await expect(await select(extension, article, '#first')).toContainText('收到 2');
-  await close(article);
-  await expect(await select(extension, article, '#first')).toContainText('收到 2');
+  await expect(await openSelection(extension, article, '#first')).toContainText('收到 2');
+  await closeSelection(article);
+  await expect(await openSelection(extension, article, '#first')).toContainText('收到 2');
   expect(caught).toHaveLength(3);
   const stored = await cacheEntries(settings);
   expect(stored).toHaveLength(1);
@@ -329,8 +315,8 @@ test('D09/D41 · a damaged paragraph rejects the entire cached selection', async
     return completion(JSON.stringify({ id, mode, text: '阅读 ' + sent.length + '\n\n运行[[CODE_0]]。' }));
   });
   async function read(call: number) {
-    await expect(await select(extension, article, 'section')).toContainText('阅读 ' + call + '\n\n运行PRIVATE_COMMAND。');
-    await close(article);
+    await expect(await openSelection(extension, article, 'section')).toContainText('阅读 ' + call + '\n\n运行PRIVATE_COMMAND。');
+    await closeSelection(article);
     await expect.poll(async () => (await cacheEntries(settings))[0]?.value.text).toContain('阅读 ' + call);
   }
   await read(1);

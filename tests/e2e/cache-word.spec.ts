@@ -1,24 +1,9 @@
-import type { Page } from '@playwright/test';
 import { cacheEntries } from './cache';
-import { allowIncognito, expect, test, type Extension } from './extension';
+import { allowIncognito, expect, test } from './extension';
 import { addTerm } from './glossary';
 import { customModel, notes, openSettings, saveModel } from './models';
 import { completion } from './reading';
-import { allowModel, selectionArticle, selectionButton } from './selection';
-
-async function query(extension: Extension, article: Page, selector: string, shortcut = false) {
-  await article.bringToFront();
-  await article.locator(selector).selectText();
-  if (shortcut) await extension.shortcut('U');
-  else await selectionButton(article).click();
-  return article.getByRole('dialog');
-}
-
-async function closeResult(article: Page) {
-  await article.keyboard.press('Escape');
-  await expect(article.getByRole('dialog')).toHaveCount(0);
-  await article.mouse.click(2, 2);
-}
+import { allowModel, closeSelection, openSelection, selectionArticle, selectionButton } from './selection';
 
 test('D09/D41 · word hits rebuild the current labels, term and clipboard from meanings alone', async ({ extension }) => {
   const article = await selectionArticle(extension,
@@ -34,14 +19,14 @@ test('D09/D41 · word hits rebuild the current labels, term and clipboard from m
     const { id, mode } = JSON.parse(JSON.parse(body).messages[1].content);
     return completion(JSON.stringify({ id, mode, text: '端口', alternatives: ['港口', '左舷'], note: 'PRIVATE_EXTRA' }));
   });
-  const dialog = await query(extension, article, 'em');
+  const dialog = await openSelection(extension, article, 'em');
   await expect(dialog).toContainText('My term\n本地接口\nIn this sentence\n端口\nOther common meanings\n港口\n左舷');
-  await closeResult(article);
+  await closeSelection(article);
   await settings.bringToFront();
   await settings.getByRole('link', { name: 'Preferences' }).click();
   await settings.getByLabel('Interface language').selectOption('zh-CN');
   await expect(settings.getByRole('link', { name: '用户术语表' })).toBeVisible();
-  await query(extension, article, 'em', true);
+  await openSelection(extension, article, 'em', true);
   const result = '我的术语\n本地接口\n当前语境\n端口\n其他常见释义\n港口\n左舷';
   await expect(dialog).toContainText(result);
   await dialog.getByRole('button', { name: '复制', exact: true }).click();
@@ -72,19 +57,19 @@ test('D10 · retry skips a word hit from another tab and replaces it only with a
     sent.push(id);
     return completion(JSON.stringify({ id: sent.length === 1 ? 'other' : id, mode, text: '词义 ' + sent.length }));
   });
-  const dialog = await query(extension, first, 'em');
+  const dialog = await openSelection(extension, first, 'em');
   const retry = dialog.getByRole('button', { name: 'Retry' });
   await expect(retry).toBeVisible();
   const other = await extension.context.newPage();
   await other.route('https://reader.test/**', route => route.fulfill({ contentType: 'text/html', body: html }));
   await other.goto('https://reader.test/second');
-  await expect(await query(extension, other, 'em', true)).toContainText('词义 2');
-  await closeResult(other);
+  await expect(await openSelection(extension, other, 'em', true)).toContainText('词义 2');
+  await closeSelection(other);
   await first.bringToFront();
   await retry.click();
   await expect(dialog).toContainText('词义 3');
-  await closeResult(first);
-  await expect(await query(extension, first, 'em')).toContainText('词义 3');
+  await closeSelection(first);
+  await expect(await openSelection(extension, first, 'em')).toContainText('词义 3');
   expect(new Set(sent).size).toBe(3);
   expect(sent).toHaveLength(3);
 });
@@ -97,8 +82,8 @@ test('D09/D41 · discard damaged word records before requesting a fresh meaning'
     const { id, mode } = JSON.parse((await request.json()).messages[1].content);
     return completion(JSON.stringify({ id, mode, text: '词义 ' + ++sent }));
   });
-  await expect(await query(extension, article, 'em')).toContainText('词义 1');
-  await closeResult(article);
+  await expect(await openSelection(extension, article, 'em')).toContainText('词义 1');
+  await closeSelection(article);
   await expect.poll(() => cacheEntries(settings)).toHaveLength(1);
   const [entry] = await cacheEntries(settings);
   await settings.evaluate(({ key, value }) => new Promise<void>((resolve, reject) => {
@@ -112,9 +97,9 @@ test('D09/D41 · discard damaged word records before requesting a fresh meaning'
       tx.onabort = () => reject(tx.error);
     };
   }), { key: String(entry!.key), value: entry!.value });
-  await expect(await query(extension, article, 'em')).toContainText('词义 2');
-  await closeResult(article);
-  await expect(await query(extension, article, 'em')).toContainText('词义 2');
+  await expect(await openSelection(extension, article, 'em')).toContainText('词义 2');
+  await closeSelection(article);
+  await expect(await openSelection(extension, article, 'em')).toContainText('词义 2');
   expect(sent).toBe(2);
 });
 
@@ -148,10 +133,10 @@ test('D09 · isolate sentence, occurrence, general meaning, partial words and la
     ['#general', 4, term + general], ['#part', 5, general],
   ] as const) {
     for (const shortcut of [false, true]) {
-      const dialog = await query(extension, article, selector, shortcut);
+      const dialog = await openSelection(extension, article, selector, shortcut);
       const extra = index <= 3 ? '\nOther common meanings\n其他 ' + index : '';
       await expect(dialog.getByRole('status').filter({ hasText: '释义' })).toHaveText(label + '\n释义 ' + index + extra);
-      await closeResult(article);
+      await closeSelection(article);
       expect(sent).toHaveLength(index);
     }
   }
@@ -159,7 +144,7 @@ test('D09 · isolate sentence, occurrence, general meaning, partial words and la
   await panel.getByRole('combobox', { name: 'Target language' }).selectOption('Traditional Chinese');
   await panel.close();
   expect(sent).toHaveLength(5);
-  await expect(await query(extension, article, '#one')).toContainText('In this sentence\n释义 6');
+  await expect(await openSelection(extension, article, '#one')).toContainText('In this sentence\n释义 6');
   const word = { id: expect.any(String), mode: 'word', text: 'port', target: 'Simplified Chinese' };
   const sentence = 'The port faces the port.';
   expect(sent).toEqual([
@@ -187,10 +172,10 @@ test('D07/D41 · only the current account revision and applicable glossary can s
     });
   }
   async function read(expected: number, term = '') {
-    const dialog = await query(extension, article, 'em');
+    const dialog = await openSelection(extension, article, 'em');
     await expect(dialog.getByRole('status').filter({ hasText: '释义' })).toHaveText(
       term + 'In this sentence\n释义 ' + expected);
-    await closeResult(article);
+    await closeSelection(article);
     expect(sent).toHaveLength(expected);
     await settings.bringToFront();
   }
@@ -229,8 +214,8 @@ test('D40 · Incognito lookups never read, refresh or overwrite regular meanings
     const { id, mode } = JSON.parse((await request.json()).messages[1].content);
     return completion(JSON.stringify({ id, mode, text: '释义 ' + ++sent }));
   });
-  await expect(await query(extension, article, 'em')).toContainText('释义 1');
-  await closeResult(article);
+  await expect(await openSelection(extension, article, 'em')).toContainText('释义 1');
+  await closeSelection(article);
   await expect.poll(() => cacheEntries(settings)).toHaveLength(1);
   const initial = await cacheEntries(settings);
   extension.mockModel('https://reader.test', () => new Response(html, { headers: { 'Content-Type': 'text/html' } }));
@@ -241,11 +226,11 @@ test('D40 · Incognito lookups never read, refresh or overwrite regular meanings
     const find = () => extension.context.pages().find(page => page.url() === url);
     await expect.poll(() => !!find()).toBe(true);
     const privatePage = find()!;
-    await expect(await query(extension, privatePage, 'em', true)).toContainText('释义 ' + expected);
-    await closeResult(privatePage);
+    await expect(await openSelection(extension, privatePage, 'em', true)).toContainText('释义 ' + expected);
+    await closeSelection(privatePage);
     expect(await cacheEntries(settings)).toEqual(initial);
   }
-  await expect(await query(extension, article, 'em')).toContainText('释义 1');
+  await expect(await openSelection(extension, article, 'em')).toContainText('释义 1');
   expect(sent).toBe(3);
 });
 
@@ -264,7 +249,7 @@ test('D10 · a closed or superseded lookup cannot store a late meaning', async (
   for (const action of ['close', 'edit', 'remove', 'select']) {
     const gate = Promise.withResolvers<void>();
     gates.push(gate);
-    const dialog = await query(extension, article, 'em');
+    const dialog = await openSelection(extension, article, 'em');
     try {
       await expect.poll(() => sent).toBe(gates.length);
       if (action === 'close') await dialog.getByRole('button', { name: 'Close' }).click();
@@ -272,20 +257,20 @@ test('D10 · a closed or superseded lookup cannot store a late meaning', async (
       if (action === 'remove') await article.locator('em').evaluate(node => node.remove());
       if (action === 'select') await article.locator('i').selectText();
       await expect(dialog).toHaveCount(0);
-      if (action === 'select') await expect(await query(extension, article, 'i')).toContainText('manual 释义 5');
+      if (action === 'select') await expect(await openSelection(extension, article, 'i')).toContainText('manual 释义 5');
     } finally {
       gate.resolve();
     }
     if (action === 'select') {
       await expect(dialog).toContainText('manual 释义 5');
-      await closeResult(article);
+      await closeSelection(article);
     }
     await article.evaluate(html => { document.body.innerHTML = html; }, html);
     await article.mouse.click(2, 2);
   }
-  await expect(await query(extension, article, 'em')).toContainText('port 释义 6');
-  await closeResult(article);
-  await expect(await query(extension, article, 'em')).toContainText('port 释义 6');
+  await expect(await openSelection(extension, article, 'em')).toContainText('port 释义 6');
+  await closeSelection(article);
+  await expect(await openSelection(extension, article, 'em')).toContainText('port 释义 6');
   expect(sent).toBe(6);
   const entries = await cacheEntries(settings);
   expect(entries).toHaveLength(2);
@@ -301,8 +286,8 @@ test('D10 · a held cache hit cannot reopen a dismissed dialog or follow a chang
     const { id, mode, text } = JSON.parse((await request.json()).messages[1].content);
     return completion(JSON.stringify({ id, mode, text: text + ' 释义 ' + ++sent }));
   });
-  await expect(await query(extension, article, 'em')).toContainText('port 释义 1');
-  await closeResult(article);
+  await expect(await openSelection(extension, article, 'em')).toContainText('port 释义 1');
+  await closeSelection(article);
   await expect.poll(() => cacheEntries(settings)).toHaveLength(1);
   const stored = await cacheEntries(settings);
   const worker = extension.context.serviceWorkers().find(w => w.url().includes(extension.id))!;
@@ -329,7 +314,7 @@ test('D10 · a held cache hit cannot reopen a dismissed dialog or follow a chang
   });
   for (const action of ['close', 'edit', 'remove', 'select']) {
     await gate.evaluate(state => { state.hold = true; });
-    const dialog = await query(extension, article, 'em');
+    const dialog = await openSelection(extension, article, 'em');
     try {
       await expect.poll(() => gate.evaluate(state => state.reading)).toBe(true);
       await expect(dialog).toContainText('Translating');
