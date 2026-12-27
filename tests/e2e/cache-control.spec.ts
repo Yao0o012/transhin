@@ -393,6 +393,9 @@ for (const action of ['off', 'off/on', 'clear'] as const) {
     }
     await expect(article.locator('p')).toHaveText(source + '结果 2');
     const current = panel.isClosed() ? await extension.openPopup(article) : panel;
+    const usage = current.getByRole('region', { name: 'Today', exact: true });
+    await expect(usage).toContainText('Paragraphs 2');
+    await expect(usage).toContainText('Cache hits 0 · Queries 2');
     await current.getByRole('button', { name: 'Restore original' }).click();
     await expect(article.locator('p')).toHaveText(source);
     expect(await cacheEntries(options)).toEqual(action === 'clear' ? [] : before);

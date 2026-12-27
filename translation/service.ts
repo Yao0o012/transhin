@@ -36,7 +36,7 @@ function paragraphMessages({ target, paragraphs, style }: TranslationRequest, pr
   ];
 }
 
-type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: number };
+type DispatchRequest = (TranslationRequest | SelectionRequest) & { retries: number; queried?: string[] };
 
 // Select the outbound format, response validation and error origin together.
 // JSON escapes may hide a credential from the transport's raw text check.
@@ -105,7 +105,7 @@ type Delivery = TranslationReply & { onReceipt?: (receipt: Receipt) => Promise<v
 
 async function translate(
   input: DispatchRequest, sender: Reader, signal: AbortSignal,
-  beforeSend: (check?: DispatchVerification) => Promise<void>, waiting: (queued: boolean) => void,
+  beforeSend: (check?: DispatchVerification) => Promise<void>, notify: (event: DispatchCheck) => void,
 ): Promise<Delivery> {
   const tabId = sender.tab.id;
   const { model, target, retries } = input;
@@ -149,6 +149,13 @@ async function translate(
   if (!('tab' in checked)) return checked;
   const { tab } = checked;
   const report = await reportPageUsage(address, sender.tab.incognito);
+  function queried(ids: string[]) {
+    const fresh = ids.filter(id => !input.queried?.includes(id));
+    if (!fresh.length) return;
+    void report({ queries: fresh.length }).catch(() => {});
+    if (!signal.aborted) notify({ queried: fresh });
+  }
+  const waiting = (queued: boolean) => notify({ waiting: queued });
   let sentDay: number | undefined;
   function deliver(reply: TranslationReply, save?: (accepted: string[]) => Promise<void>): Delivery {
     if ('translations' in reply) {
@@ -156,13 +163,13 @@ async function translate(
       return { ...reply, async onReceipt({ accepted, paragraphs }) {
         const displayed = reply.translations.filter(item => accepted.includes(item.id));
         if (!displayed.length || !paragraphs || paragraphs < 1 || !Number.isSafeInteger(paragraphs)) return;
-        await Promise.all([report({ paragraphs }, sentDay), save?.(accepted)]);
+        await Promise.all([report({ paragraphs, hits: reply.cacheHit ? displayed.length : undefined }, sentDay), save?.(accepted)]);
       } };
     }
     if (!('operation' in input) || !('result' in reply)) return reply;
     return { result: reply.result, async onReceipt({ accepted }) {
       if (!accepted.includes(input.operation.id)) return;
-      await Promise.all([report({ selections: 1 }, sentDay), save?.(accepted)]);
+      await Promise.all([report({ selections: 1, hits: reply.cacheHit ? 1 : undefined }, sentDay), save?.(accepted)]);
     } };
   }
   const localOnly = !('operation' in input) && input.localOnly;
@@ -192,16 +199,16 @@ async function translate(
   const canCache = tab.incognito === false && sender.tab.incognito === false
     && await chrome.permissions.contains(accessFor(profile.baseUrl));
   const selectionCache = canCache && 'operation' in input
-    ? await openSelectionCache(sender.url!, input, parse).catch(() => undefined) : undefined;
-  if (selectionCache?.hit && 'operation' in input) {
+    ? await openSelectionCache(sender.url!, input, parse, queried).catch(() => undefined) : undefined;
+  if (selectionCache?.hit && 'result' in selectionCache.hit && 'operation' in input) {
     if (!await currentLookup(input)) return { error: 'changed' };
     const error = await deliveryError();
     if (error) return { error };
     await beforeSend();
-    if (selectionCache.current()) return deliver(selectionCache.hit, selectionCache.onHit);
+    if (selectionCache.current()) return deliver({ ...selectionCache.hit, cacheHit: true }, selectionCache.onHit);
   }
   const cache = canCache && 'page' in prepared && prepared.page
-    ? await openPageCache(sender.url!, prepared.page, parse).catch(() => undefined) : undefined;
+    ? await openPageCache(sender.url!, prepared.page, parse, queried).catch(() => undefined) : undefined;
   if (cache?.hits.length) {
     const error = await deliveryError();
     if (error) return { error };
@@ -321,7 +328,7 @@ export function handleTranslation(port: chrome.runtime.Port) {
       chrome.tabs.onActivated.addListener(switched);
       controller.signal.addEventListener('abort', stopWatching, { once: true });
     }
-    const notify = (waiting: boolean) => port.postMessage({ waiting } satisfies DispatchCheck);
+    const notify = (event: DispatchCheck) => port.postMessage(event);
     translate(input, sender, controller.signal, beforeSend, notify)
       .finally(stopWatching)
       .catch((error): Delivery => {

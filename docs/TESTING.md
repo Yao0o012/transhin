@@ -92,6 +92,7 @@ TRANSHIN_UPGRADE_FROM_V020=/path/to/v0.2.0/.output/chrome-mv3 pnpm exec playwrig
 
 | 场景 | 重点检查 | 主要浏览器测试 |
 | --- | --- | --- |
+| D05、D09、D10、D14、D24、D28、D29 | 核对面板和设置页的页数、首次显示的段落数、划词成功次数、试译、缓存查询及有效命中。测试隐藏、重挂、副本、局部重查、失败后重试和跨日 | [阅读结果统计](../tests/e2e/usage-reading.spec.ts)、[入口合计](../tests/e2e/usage-actions.spec.ts)、[部分命中](../tests/e2e/cache-groups.spec.ts)、[跨日](../tests/e2e/usage-midnight.spec.ts) |
 | D05、D17、D33、D36 | [向上选取完整组](../translation/context.test.ts)、按实发消息核对一个或两个组的预留、差 1 Token、在途竞争、超长单段与额度暂停后的部分缓存、术语及副本交付 | [整组缩批与本地交付](../tests/e2e/quota-groups.spec.ts) |
 | D01、D03、D32、D33、D36 | [单组额度边界](../usage/limits.test.ts)、中英文设置、关闭重开、实际收件复算及调低上限后超额结算。挂起最后一次权限检查后取消，核对两项预留即时释放。暂停后改写，确认继续仅发最新正文 | [整页额度](../tests/e2e/quota.spec.ts) |
 | D28、D30、D32、D34、D37 | 同篇换模型、重译及追加正文。划词和试译轮流占用预留，核对真实收件、缺失用量估算及拒绝后不补发。另测服务限流、余额、鉴权及主动重试 | [划词、试译和重译额度](../tests/e2e/quota-actions.spec.ts) |

@@ -56,6 +56,11 @@ test('D05/D06 · accepted groups survive restart and only a changed section need
   expect(received).toEqual([port, shop, ['Check the shop.', 'It is shut.', 'It is open.']]);
   await expect(page).toContainText('150 tokens');
   await expect(today).toContainText('450 tokens');
+  await expect(today).toContainText('Pages 2');
+  await expect(today).toContainText('Paragraphs 18');
+  await expect(today).toContainText('Cache hits 9 · Queries 18');
+  await expect(page).toContainText('Paragraphs 12');
+  await expect(page).toContainText('Cache hits 9 · Queries 12');
 });
 
 const trio = ['Follow the guide.', 'Start the program.', 'Read the output.'];
@@ -76,11 +81,14 @@ test('D10 · deliver cached neighbours before dispatch, then reuse the missing p
   const panel = await extension.openPopup(article);
   const start = panel.getByRole('button', { name: 'Translate this page' });
   const restore = panel.getByRole('button', { name: 'Restore original' });
+  const page = panel.getByRole('region', { name: 'This page', exact: true });
   const first = 'Follow the guide.甲组首段。';
   const last = 'Read the output.甲组末段。';
   await start.click();
   await expect(article.locator('p')).toHaveText([first, 'Start the program.Translation failed. Retry', last]);
   await expect.poll(async () => (await cacheEntries(panel)).length).toBe(2);
+  await expect(page).toContainText('Paragraphs 2');
+  await expect(page).toContainText('Cache hits 0 · Queries 3');
   await restore.click();
   await start.click();
   await expect.poll(() => sent).toEqual([trio, ['Start the program.']]);
@@ -90,9 +98,13 @@ test('D10 · deliver cached neighbours before dispatch, then reuse the missing p
   const complete = [first, 'Start the program.单段补发。', last];
   await expect(article.locator('p')).toHaveText(complete);
   await expect.poll(async () => (await cacheEntries(panel)).length).toBe(3);
+  await expect(page).toContainText('Paragraphs 5');
+  await expect(page).toContainText('Cache hits 2 · Queries 6');
   await restore.click();
   await start.click();
   await expect(article.locator('p')).toHaveText(complete);
+  await expect(page).toContainText('Paragraphs 8');
+  await expect(page).toContainText('Cache hits 5 · Queries 9');
   await restore.click();
   await article.locator('section').evaluate(node => { node.innerHTML = '<p>Start the program.</p>'; });
   await start.click();
@@ -235,6 +247,9 @@ test('D10 · after the original disappears, only visible slots of an equivalent 
   release.resolve();
   await expect(panel.getByText('2 completed')).toBeVisible();
   await expect.poll(async () => (await cacheEntries(panel)).map(row => row.value.text).sort()).toEqual(['译1-0', '译1-2']);
+  const today = panel.getByRole('region', { name: 'Today', exact: true });
+  await expect(today).toContainText('Paragraphs 2');
+  await expect(today).toContainText('Cache hits 0 · Queries 3');
   await panel.getByRole('button', { name: 'Restore original' }).click();
   await article.locator('p').nth(1).evaluate(node => node.removeAttribute('hidden'));
   await start.click();

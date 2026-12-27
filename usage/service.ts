@@ -117,7 +117,7 @@ async function pageUsage(article: Article): Promise<PageUsage> {
 function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
   if (replace && !current.projectedCalls) return current;
   const result: UsageTotals = { ...current };
-  for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'pages', 'paragraphs', 'selections', 'samples'] as const) {
+  for (const part of ['input', 'output', 'unsplit', 'estimatedInput', 'estimatedOutput', 'calls', 'pages', 'paragraphs', 'queries', 'hits', 'selections', 'samples'] as const) {
     if (next[part] === undefined && replace?.[part] === undefined) continue;
     const total = (result[part] ?? 0) - (replace?.[part] ?? 0) + (next[part] ?? 0);
     if (!total && (part === 'estimatedInput' || part === 'estimatedOutput')) delete result[part];

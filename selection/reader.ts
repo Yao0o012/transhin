@@ -196,7 +196,8 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
         ? t('Waiting for a translation slot…', '正在等待翻译名额…')
         : t('Translating…', '正在翻译…'), 'pending');
     };
-    let reply = await request(input, signal, verify, 0, waiting);
+    const positions = new Map([[id, {}]]);
+    let reply = await request(input, signal, verify, 0, waiting, positions);
     let retries = 0;
     while (!signal.aborted) {
       // An existing cooldown or an inactive tab hasn't sent anything to the service.
@@ -218,7 +219,7 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
       if (!valid(source)) return close();
       if (!sameLookup(selection, latest?.selection)) return view.display(source.range, changed, 'error');
       view.display(source.range, t('Translating…', '正在翻译…'), 'pending');
-      reply = await request(input, signal, verify, retries, waiting);
+      reply = await request(input, signal, verify, retries, waiting, positions);
     }
     if (signal.aborted) return;
     if (!valid(source)) return close();

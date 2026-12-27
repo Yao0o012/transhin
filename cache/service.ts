@@ -101,6 +101,7 @@ export async function handleCache(message: { type: string; enabled?: boolean }, 
 export async function openPageCache(
   url: string, page: { input: TranslationRequest; paragraphs: ProtectedParagraph[]; prompt?: string },
   parse: (value: string) => TranslationReply,
+  onQuery: (ids: string[]) => void,
 ) {
   const { signal } = generation;
   if (!await enabled()) return;
@@ -108,13 +109,17 @@ export async function openPageCache(
   const prompt = page.prompt?.replaceAll('\r\n', '\n');
   const cacheable = (text: string) => !(prompt && text.replaceAll('\r\n', '\n').includes(prompt))
     && !paragraphs.some(({ id }) => text.includes(id));
-  const items = await Promise.all(paragraphs.map(async (source, index) => {
+  const keys = await Promise.all(paragraphs.map((_, index) => pageCacheKey(url, input, index)));
+  if (signal.aborted) return;
+  const queried: string[] = [];
+  const reads = paragraphs.map(async (source, index) => {
     const { id, group } = source;
-    const key = await pageCacheKey(url, input, index);
-    if (!key || signal.aborted) return;
+    const key = keys[index];
+    if (!key) return;
     // A corrupt slot must be evicted without losing its healthy neighbours.
     let hit: Paragraph | undefined;
     const skip = input.manual || input.missedGroups?.includes(group ?? 1);
+    if (!skip) queried.push(id);
     const record = skip ? undefined : await read(key, text => {
       try {
         const item = decodePage(source, text);
@@ -129,7 +134,9 @@ export async function openPageCache(
     }, signal);
     if (record === null) return;
     return { id, key, record, source, hit };
-  }));
+  });
+  if (queried.length) onQuery(queried);
+  const items = await Promise.all(reads);
   if (signal.aborted) return;
   const entries = items.filter(item => item !== undefined);
   if (!entries.length) return;
@@ -159,6 +166,7 @@ export async function openPageCache(
 // it again and restores this selection's local terms and paragraph positions.
 export async function openSelectionCache(
   url: string, input: SelectionRequest, parse: (value: string) => TranslationReply,
+  onQuery: (ids: string[]) => void,
 ) {
   const { signal } = generation;
   if (!await enabled()) return;
@@ -166,6 +174,7 @@ export async function openSelectionCache(
   if (!key || signal.aborted) return;
   const { id, mode } = input.operation;
   let hit: TranslationReply | undefined;
+  if (!input.manual) onQuery([id]);
   const record = input.manual ? undefined : await read(key, text => {
     try {
       const reply = parse(JSON.stringify({ ...JSON.parse(text), id, mode }));

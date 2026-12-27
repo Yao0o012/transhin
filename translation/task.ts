@@ -20,6 +20,7 @@ type Work = {
   cacheSlot?: { key: string; index: number };
   localMiss?: TaskProgress['limit'];
   accepted?: boolean;
+  queried?: boolean;
   filtered?: boolean;
   translation?: Paragraph;
   failed?: boolean;
@@ -54,7 +55,7 @@ export class ReadingTask {
   private active = new Map<ReadingUnit, Version>();
   private results = new Map<string, Map<number, Work>>();
   private quotaMisses = new WeakMap<Work, { key: string; index: number }>();
-  private backoffs = new Map<string, Pick<Work, 'retries' | 'retryAt' | 'retrySlot'>[]>();
+  private backoffs = new Map<string, Pick<Work, 'retries' | 'retryAt' | 'retrySlot' | 'queried'>[]>();
   private retired = new Map<string, Version[]>();
   private queue: ReadingUnit[] = [];
   private flights = new Set<Flight>();
@@ -399,7 +400,10 @@ export class ReadingTask {
     }, requestSignal, beforeSend, retries, waiting => {
       flight.waitingForSettlement = waiting;
       this.publish();
-    });
+    }, new Map(paragraphs.map(({ id }, i) => [id, pending[i]!])));
+    for (const [recipient, sender] of recipients) {
+      if (sender.queried) recipient.queried = true;
+    }
     if (requestSignal.aborted || (pause && pause !== this.limit)) return;
     if ('localMiss' in reply) {
       // Move past misses for this pause only. Their queue positions,
@@ -459,7 +463,7 @@ export class ReadingTask {
         }
         if (!pending[0]!.manual) {
           for (const [key, members] of byContext) {
-            this.backoffs.set(key, members.map(({ retries, retryAt, retrySlot }) => ({ retries, retryAt, retrySlot })));
+            this.backoffs.set(key, members.map(({ retries, retryAt, retrySlot, queried }) => ({ retries, retryAt, retrySlot, queried })));
           }
         }
         void this.wakeAt(deadline);

@@ -7,7 +7,10 @@ export function checkRules({ prompt, target, glossaryRevision }: RuleRefs): Prom
   return chrome.runtime.sendMessage({ type: 'rules.check', prompt, target, glossaryRevision }).catch(() => false);
 }
 
-export function request(input: TranslationRequest | SelectionRequest, signal: AbortSignal, verify: (check: DispatchVerification) => boolean, retries = 0, onWait?: (queued: boolean) => void) {
+export function request(
+  input: TranslationRequest | SelectionRequest, signal: AbortSignal, verify: (check: DispatchVerification) => boolean,
+  retries = 0, onWait?: (queued: boolean) => void, positions = new Map<string, { queried?: boolean }>(),
+) {
   return new Promise<TranslationReply & { acknowledge?: (accepted: string[], paragraphs?: number) => void }>(resolve => {
     const port = chrome.runtime.connect({ name: 'translation' });
     function finish(reply: TranslationReply) {
@@ -21,6 +24,13 @@ export function request(input: TranslationRequest | SelectionRequest, signal: Ab
       finish({ error: 'interrupted' });
     }
     port.onMessage.addListener((message: (TranslationReply & { receiptRequired?: boolean }) | DispatchCheck) => {
+      if ('queried' in message) {
+        for (const id of message.queried) {
+          const position = positions.get(id);
+          if (position) position.queried = true;
+        }
+        return;
+      }
       if ('waiting' in message) return onWait?.(message.waiting);
       if ('verify' in message) {
         if (!signal.aborted && verify(message)) port.postMessage({ confirmed: true });
@@ -43,7 +53,10 @@ export function request(input: TranslationRequest | SelectionRequest, signal: Ab
     });
     port.onDisconnect.addListener(cancel);
     signal.addEventListener('abort', cancel);
-    port.postMessage({ ...input, retries });
+    // The same position may be checked again under a shorter context or
+    // after a wait. Only the per-attempt ids cross this port.
+    const queried = [...positions].flatMap(([id, item]) => item.queried ? [id] : []);
+    port.postMessage({ ...input, retries, queried });
   });
 }
 

@@ -263,6 +263,10 @@ test('D05/D09/D10/D40 · two private readers bypass all three regular cache entr
     await expect(today(panel)).toContainText(new RegExp('^Today' + total + ' tokens'));
     await expect(page(panel)).toContainText(/^This page31 tokens/);
     await expect(page(panel)).toContainText('Successful selections 2');
+    await expect(page(panel)).toContainText('Paragraphs 2');
+    await expect(page(panel)).toContainText(count === 3 ? 'Cache hits 0 · Queries 3' : 'No cache queries');
+    await expect(panel.getByText(count === 3 ? 'Local cache on' : 'Local cache off in Incognito', { exact: true })).toBeVisible();
+    await expect(today(panel)).toContainText('Pages ' + (count === 3 ? 1 : 2));
     await panel.close();
   }
   const regular = await open('Ordinary', false);
