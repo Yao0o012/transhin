@@ -6,7 +6,7 @@
 
 [文档索引 / Docs](docs/README.md) · [路线图 / Roadmap](ROADMAP.md) · [开发与贡献 / Contributing](docs/DEVELOPMENT.md) · [Agent 接手指南](AGENTS.md)
 
-**本地版本**　v0.4.0 在本地 `integration/v0.4.0` 分支，尚未推送或正式发布。`main` 仍为 v0.3.0。请使用本次交付的 ZIP，或在持有该分支的仓库构建。可查阅[审查与修复](docs/reviews/v0.4.0.md)和[长文对照](docs/performance-v0.4.0.md#审查修复后复测)。
+**本地版本**　v0.4.0 在本地 `integration/v0.4.0` 分支，尚未推送或正式发布。`main` 仍为 v0.3.0。请使用本次交付的 ZIP，或在持有该分支的仓库构建。可查阅[受测包与校验值](docs/acceptance-v0.4.0.md#补修包)、[审查与修复](docs/reviews/v0.4.0.md)和[长文对照](docs/performance-v0.4.0.md#补修包复测)。
 
 ## 安装
 
@@ -91,6 +91,8 @@
 
 **等待或暂停时**　其他请求暂时占用额度时，面板显示「等待用量结算」，结算后活动页上的运行中任务会自动复核。若剩余额度连下一组也容纳不下，面板会说明受限范围和预计用量。已显示的译文和进度保留，合格的缓存和本地结果仍可显示。额度暂停后，即使已调高上限或到了新一天，也要点「继续」才会重新核对剩余正文。如提示用量存储异常，统计可能不完整，稍后点「继续」重查。
 
+**用量恢复**　普通窗口先按估算结算后，若服务补报实际用量，扩展会更正统计。会话存储写入失败时，会在本机临时备份更正所需的数字、日期和随机标识。若两处都写不进去，且后台在保存前退出，统计可能只保留原估算，也可能少计。参阅[用量数据说明](docs/PRIVACY.md#翻译用量)。
+
 **无痕窗口**　允许 Transhin 在无痕模式运行后，各个无痕窗口共享一份临时的当日用量。在无痕窗口打开面板可查看这份汇总。普通窗口单独计数，两边使用相同的上限设置，合计可能超过一份每日上限。关闭最后一个无痕窗口会清除临时用量和预留。若会话存储持续写入失败且后台退出，无痕请求的实际用量可能丢失，只能按已有预留估算。已发请求仍可能计费。
 
 **划词和试译**　同篇文章的划词、整页翻译、重译和新增正文共用两项额度。试译只受每日额度限制。若剩余额度不足，浮窗或试译结果会提示受限范围。检查「用量与性能」后，请主动点「重试」或「测试翻译」。调整额度或恢复授权不会自动补发，也不会解除模型服务的限流或账户限制。
@@ -112,7 +114,7 @@
 
 Use your own model in desktop Chrome to look up words in context and read translations below the original paragraphs, with links, emphasis and your preferred terms. Version 0.4.0 batches requests, translates in parallel and can reuse local translations. Open the panel to check usage for this page and today. See the [test results and limitations](docs/acceptance-v0.4.0.md).
 
-**Local build**　Version 0.4.0 is on the local `integration/v0.4.0` branch. It has yet to be pushed or released. The `main` branch still contains v0.3.0. Use the supplied ZIP or build from a checkout of the local branch. See the [review and fixes](docs/reviews/v0.4.0.md) and [long-article comparison](docs/performance-v0.4.0.md#审查修复后复测).
+**Local build**　Version 0.4.0 is on the local `integration/v0.4.0` branch. It has yet to be pushed or released. The `main` branch still contains v0.3.0. Use the supplied ZIP or build from a checkout of the local branch. See the [tested ZIP and checksum](docs/acceptance-v0.4.0.md#补修包), [review and fixes](docs/reviews/v0.4.0.md) and [long-article comparison](docs/performance-v0.4.0.md#补修包复测).
 
 ### Install
 
@@ -196,6 +198,8 @@ Compare **This page** and **Today** in the panel. Open **Settings → Usage and 
 **When counts reset**　Switching tabs or models, retranslating or restoring the original preserves the page’s usage. Blocking and unblocking the site in the same document also preserves that usage. Refreshing the page or switching articles resets the page total. Regular windows share a daily total that survives browser restarts. The day changes at local midnight. Requests count on the day they were sent, even if the reply arrives later. The current article keeps its page total.
 
 **Waiting and resuming**　When other requests temporarily reserve tokens a page needs, the panel shows **Waiting for token settlement**. Running tasks in active tabs check again automatically after settlement. If the remaining allowance cannot cover the next group, the panel shows the affected limits and estimated need. Progress and translations stay visible. Eligible cached and local results can still appear. After a limit pauses translation, click **Resume** to check the remaining text, even after raising the limit or starting a new day. If usage storage is unavailable, statistics may be incomplete. Click **Resume** later to check again.
+
+**Recovering usage**　In regular windows, Transhin corrects estimates if the service reports usage later. If session storage fails, Transhin temporarily backs up the counts, date and a random identifier in local storage. If both writes fail and the background worker exits before saving the correction, the estimate may remain and understate actual usage. See [usage data](docs/PRIVACY.md#翻译用量).
 
 **Incognito windows**　If you allow Transhin in Incognito, all Incognito windows share a temporary daily total. Open the panel in an Incognito window to see it. Regular windows count separately. Both use the same limit settings, so combined usage can exceed one daily limit. Closing the last Incognito window clears its usage and reservations. If session storage keeps failing and the background worker exits, Transhin may lose the reported usage for an Incognito request and have to estimate it from the reservation. Your provider may still charge for requests already sent.
 

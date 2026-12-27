@@ -200,15 +200,17 @@ Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../model
 
 ### v0.4.0
 
-[修复对照](reviews/v0.4.0.md#修复对照)按两份报告分别列出 14 个修复提交涉及的用例。[定向命令](reviews/v0.4.0.md#修复时的定向检查)复查试译、权限、缓存回显和用量边界。另用下列命令复核不依赖浏览器的故障时间点、额度与缓存兼容性。
+[修复对照](reviews/v0.4.0.md#修复对照)按两份报告分别列出 首轮 14 个提交和回执恢复补修涉及的用例。[定向命令](reviews/v0.4.0.md#修复时的定向检查)复查试译、权限、缓存回显和用量边界。另用下列命令复核不依赖浏览器的故障时间点、额度与缓存兼容性。
 
 ```sh
-pnpm exec vitest run models/concurrency.test.ts usage/incognito.test.ts cache/entry.test.ts cache/key.test.ts
+pnpm exec vitest run models/concurrency.test.ts usage/incognito.test.ts usage/recovery.test.ts \
+  cache/entry.test.ts cache/key.test.ts
 ```
 
 - [试译与并发](../tests/e2e/concurrency.spec.ts)在主机权限检查期间分别换密钥和下调并发，核对未发请求的预留退回、队列及收件数。撤权后再授权不自动重发。同一修订出现新的鉴权或额度错误时，已发试译不能展示旧成功。
 - [额度](../tests/e2e/quota.spec.ts)先等到非零预留，再调低上限，核对两项预留都归零、实际收件为零。[站点屏蔽](../tests/e2e/access-removal.spec.ts)还要核对原文档的时间原点、页数和单页额度。
-- [无痕会话单测](../usage/incognito.test.ts)在后台存活时拒绝会话写入再恢复。[浏览器测试](../tests/e2e/usage-interruption.spec.ts)先在普通窗口暂存迟到校正，再分别阻断日汇总或逐页写入并重启后台。若暂存一直失败且后台退出，参见[回执恢复的边界](reviews/v0.4.0.md#回执恢复的边界)。
+- [无痕会话单测](../usage/incognito.test.ts)在后台存活时拒绝会话写入再恢复。[恢复单测](../usage/recovery.test.ts)对照普通与无痕用量、两次中断、跨日、重复通知和后台退出。若所有可用存储持续不可写且后台退出，参见[回执恢复的边界](reviews/v0.4.0.md#回执恢复的边界)。
+- [浏览器中断测试](../tests/e2e/usage-interruption.spec.ts)分别阻断普通日汇总、会话文章或迟到校正的首次写入。最后一种要等本地备份成功再重启后台。复查本页和今日均为 50,000 Token、1 次调用、0 预留，继续翻译受上限拦截。另见[补修包的复测命令](acceptance-v0.4.0.md#补修包的复测命令)。
 
 ### v0.3.0
 
@@ -252,11 +254,11 @@ pnpm exec playwright test context.spec.ts context-reuse.spec.ts group-versions.s
 
 ## 桌面 Chrome 补测
 
-记录操作系统、浏览器版本、扩展版本和测试方式。用新建的隔离个人资料和本机模拟模型，避免更改日常浏览配置。对照[本版实测](acceptance-v0.4.0.md#桌面-chrome-157)核实下列步骤，分别记录原生事件能否到达扩展和模型实际收到什么。不要直接调用后台处理函数来替代原生入口。
+记录操作系统、浏览器版本、扩展版本和测试方式。用新建的隔离个人资料和本机模拟模型，避免更改日常浏览配置。对照[补修包实测](acceptance-v0.4.0.md#补修包的桌面复验)核实下列步骤，分别记录原生事件能否到达扩展和模型实际收到什么。不要直接调用后台处理函数来替代原生入口。
 
 用 `TRANSHIN_TEST_CHROME=1 pnpm exec playwright test tests/e2e/access-removal.spec.ts tests/e2e/authorization.spec.ts` 可在已安装的桌面 Chrome 上重跑权限用例。夹具使用独立临时个人资料、无头模式和本机模拟模型，加载已构建的 `.output/chrome-mv3/`。省略变量时使用 Playwright 配套 Chromium。实验菜单的站点屏蔽与默认界面撤销临时网页访问分别记录。
 
-同路径升级和 C31 双服务重启在常规套件中使用配套 Chromium。v0.3.0 在桌面 Chrome 157 上曾遇到传入 `--load-extension` 后夹具未检测到已加载的扩展，复验办法见下节。v0.4.0 用[同一候选 ZIP](acceptance-v0.4.0.md#桌面-chrome-157)核对实际版本、重载、退出和重启。重启时只检查既有条目，不重装、不补授权。
+同路径升级和 C31 双服务重启在常规套件中使用配套 Chromium。v0.3.0 在桌面 Chrome 157 上曾遇到传入 `--load-extension` 后夹具未检测到已加载的扩展，复验办法见下节。v0.4.0 各轮用[对应受测 ZIP](acceptance-v0.4.0.md#补修包)核对实际版本、重载、退出和重启。重启时只检查既有条目，不重装、不补授权。
 
 从 v0.3.0 升级时，在 `fa63751` 保存两份配置和两项授权，设置独立划词、技术风格、多行提示词和词条。在原加载目录替换文件，用扩展管理页重新加载，等同 ID 的新后台激活后退出浏览器。重启同一资料，先核对授权、规则、空缓存、零用量和默认设置，再主动整页和划词。核对每个服务实际收到的内容。首版升级要按清单核对新增的 `contextMenus` 固定权限，单独比对用户曾授予的主机。
 
