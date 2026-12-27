@@ -48,8 +48,8 @@ export async function requestCatalog(message: ModelRequest): Promise<Catalog | u
   return chrome.runtime.sendMessage(message).catch(() => undefined);
 }
 
-export type QueryError = 'permission' | 'network' | 'invalid' | 'auth' | 'quota' | 'rate';
-export type ProbeResult = { text: string } | { error: QueryError | 'changed' | 'dailyLimit' | 'usageStorage' };
+export type QueryError = 'permission' | 'network' | 'invalid' | 'auth' | 'quota' | 'rate' | 'changed';
+export type ProbeResult = { text: string } | { error: QueryError | 'dailyLimit' | 'usageStorage' };
 export type Connection = Pick<Draft, 'id' | 'provider' | 'baseUrl' | 'apiKey'>;
 export type ListResult = { ids: string[] } | { error: QueryError };
 

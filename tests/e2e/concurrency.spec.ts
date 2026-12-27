@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Extension } from './extension';
+import { delayPermission, worker } from './worker';
 import { customModel, saveModel } from './models';
 import { completion, singleParagraph, translated, translationRequest } from './reading';
 import { allowModel, selectionButton, selectionRequest, selectionResult } from './selection';
@@ -304,7 +305,23 @@ test('D22 · an inactive article yields its turn until its tab is active again',
   await expect(article.getByText('短句。')).toBeVisible();
 });
 
-test('D21 · a queued sample checks current host access before using a freed slot', async ({ extension }) => {
+test('D42 · replacing the saved key during a host check withdraws a reserved sample', async ({ extension }) => {
+  const { settings, calls } = await heldModel(extension);
+  const editor = await newWindow(settings);
+  const allow = await delayPermission(extension);
+  const reservations = () => worker(extension).evaluate(async () =>
+    (await chrome.storage.session.get<{ usageReservations?: unknown[] }>('usageReservations')).usageReservations?.length ?? 0);
+  await testSample(settings);
+  await expect.poll(reservations).toBe(1);
+  await saveModel(editor, { ...customModel, apiKey: 'synthetic-replacement' });
+  await allow();
+  await expect(settings.getByRole('alert')).toContainText('Model settings changed');
+  await expect.poll(reservations).toBe(0);
+  expect(calls).toHaveLength(0);
+});
+
+for (const restore of [false, true]) test(
+  'D21 · queued and active samples stop on host revocation' + (restore ? ' even after a new grant' : ''), async ({ extension }) => {
   const { settings, calls } = await heldModel(extension, local);
   await testSample(settings);
   await expect.poll(() => calls.length).toBe(1);
@@ -312,8 +329,14 @@ test('D21 · a queued sample checks current host access before using a freed slo
   await testSample(queued);
   await expect(waiting(queued)).toBeVisible();
   expect(await settings.evaluate(() => chrome.permissions.remove({ origins: ['http://localhost/*'] }))).toBe(true);
+  if (restore) {
+    const grant = settings.evaluate(() => chrome.permissions.request({ origins: ['http://localhost:11434/*'] }));
+    if (!await Promise.race([grant, settings.waitForTimeout(500).then(() => false)])) await extension.answerPermission(true);
+    expect(await grant).toBe(true);
+  }
   calls[0]!.finish(completion('早安'));
   await expect(queued.getByRole('alert')).toContainText('Allow access to localhost');
+  await expect(settings.getByRole('alert')).toContainText('Allow access to localhost');
   expect(calls).toHaveLength(1);
 });
 
@@ -515,31 +538,33 @@ test('D22/D26 · account stops reach queued samples immediately even after a lim
   }
   const editor = await newWindow(settings, settings.url() + '#usage');
   await setConcurrency(editor, 'Cloud', 1);
-  calls[2]!.finish(Response.json({ error: { message: 'private ' + customModel.apiKey } }, { status: 401 }));
-  for (const page of windows.slice(2)) {
-    await expect(page.getByRole('alert')).toContainText('API key');
-    await expect(page.locator('body')).not.toContainText(customModel.apiKey);
-  }
-  // Neither a success that predates the stop nor a later rate limit repairs the account.
-  calls[1]!.finish(completion('较早的试译'));
+  // Save the cooldown before the concurrent stop interrupts the other transfers.
   calls[0]!.finish(new Response(null, { status: 429, headers: { 'Retry-After': '2' } }));
   await expect(settings.getByRole('alert')).toContainText('Rate limit');
   const start = Date.now();
+  calls[2]!.finish(Response.json({ error: { message: 'private ' + customModel.apiKey } }, { status: 401 }));
+  for (const page of windows.slice(1)) {
+    await expect(page.getByRole('alert')).toContainText('API key');
+    await expect(page.locator('body')).not.toContainText(customModel.apiKey);
+  }
+  calls[1]!.finish(completion('较早的试译'));
+  await expect(windows[1]!.getByText('较早的试译')).toHaveCount(0);
   await testSample(settings);
   await expect(settings.getByRole('alert')).toContainText('Rate limit');
   expect(calls).toHaveLength(3);
-  const list = windows[1]!.getByRole('button', { name: 'Load models' });
+  const verify = await newWindow(settings);
+  const list = verify.getByRole('button', { name: 'Load models' });
   await list.click();
-  await expect(windows[1]!.getByRole('alert')).toContainText('Rate limit');
+  await expect(verify.getByRole('alert')).toContainText('Rate limit');
   await new Promise(resolve => setTimeout(resolve, Math.max(0, start + 2000 - Date.now())));
   await list.click();
-  await expect(windows[1]!.getByRole('alert')).toContainText('API key');
+  await expect(verify.getByRole('alert')).toContainText('API key');
   await testSample(settings);
   await expect.poll(() => calls.length).toBe(4);
   calls[3]!.finish(completion('修复完成'));
   await expect(settings.getByText('修复完成')).toBeVisible();
   await list.click();
-  await expect(windows[1]!.getByLabel('Available models')).toContainText('while-busy');
+  await expect(verify.getByLabel('Available models')).toContainText('while-busy');
   expect(calls).toHaveLength(4);
 });
 
@@ -556,17 +581,19 @@ test('D26 · a repair sample cannot clear a newer credit stop on the same revisi
   await expect.poll(() => calls.length).toBe(3);
   calls[2]!.finish(Response.json({ error: { code: 'insufficient_quota' } }, { status: 429 }));
   await expect(other.getByRole('alert')).toContainText('quota');
-  calls[1]!.finish(completion('早安'));
-  await expect(settings.getByText('早安')).toBeVisible();
-  const list = settings.getByRole('button', { name: 'Load models' });
-  await list.click();
   await expect(settings.getByRole('alert')).toContainText('quota');
+  calls[1]!.finish(completion('早安'));
+  await expect(settings.getByText('早安')).toHaveCount(0);
+  const verify = await newWindow(settings);
+  const list = verify.getByRole('button', { name: 'Load models' });
+  await list.click();
+  await expect(verify.getByRole('alert')).toContainText('quota');
   await testSample(other);
   await expect.poll(() => calls.length).toBe(4);
   calls[3]!.finish(completion('修复后'));
   await expect(other.getByText('修复后')).toBeVisible();
   await list.click();
-  await expect(settings.getByLabel('Available models')).toContainText('while-busy');
+  await expect(verify.getByLabel('Available models')).toContainText('while-busy');
   expect(calls).toHaveLength(4);
 });
 

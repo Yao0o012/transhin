@@ -26,6 +26,7 @@ function ModelPicker({ id, baseUrl, provider, modelId, onSelect }: {
     auth: t('Check your API key and model list permissions.', '请检查 API 密钥和模型列表访问权限。'),
     network: t('Unable to connect to this service.', '无法连接此服务。'),
     invalid: t('Model list unavailable. Check the Base URL.', '模型列表不可用，请检查服务地址。'),
+    changed: t('Model settings changed. Reopen Settings and check the model.', '模型配置已更改。请重新打开设置并核对模型。'),
     empty: t('No models returned.', '服务未返回任何模型。'),
   };
 

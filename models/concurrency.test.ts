@@ -21,7 +21,7 @@ function sampleService(baseUrl: string, permitted = async () => true) {
   vi.stubGlobal('chrome', {
     windows: { getLastFocused: async () => ({ incognito: false }) },
     runtime: { id: sender.id, getURL: (path: string) => 'chrome-extension://fixture/' + path },
-    permissions: { contains: permitted },
+    permissions: { contains: permitted, onRemoved: { addListener() {}, removeListener() {} } },
     storage: {
       local: {
         setAccessLevel: async () => {},
@@ -422,4 +422,27 @@ test('D38 · a slow durable handoff does not shorten the 25 seconds measured fro
   await expect(restarted.readUsage(sender)).resolves.toMatchObject({ today: { reserved: 92 } });
   vi.setSystemTime(sentAt + 25_000);
   await expect(restarted.readUsage(sender)).resolves.toMatchObject({ today: { reserved: 0, calls: 1 } });
+});
+
+test.each(['replace', 'delete', 'rename'])('D42 · a saved sample and list recheck the revision after permission waits (%s)', async action => {
+  const grant = Promise.withResolvers<boolean>();
+  const { probe, list, calls, profile, data, usage } = sampleService('https://model.test/v1', () => grant.promise);
+  const pending = [probe(), list()];
+  await setImmediate();
+  await expect(usage()).resolves.toMatchObject({ today: { reserved: 92 } });
+  data.models = { profiles: action === 'delete' ? [] : [{
+    ...profile, name: 'Renamed',
+    ...(action === 'replace' ? { revision: 2, apiKey: 'replacement' } : { apiKey: 'synthetic-key' }),
+  }] };
+  grant.resolve(true);
+  await setImmediate();
+  expect(calls).toHaveLength(action === 'rename' ? 2 : 0);
+  for (const finish of calls) finish(Response.json({
+    choices: [{ message: { content: '早安' } }], data: [{ id: 'sample' }],
+  }));
+  await expect(Promise.all(pending)).resolves.toEqual(action === 'rename'
+    ? [{ text: '早安' }, { ids: ['sample'] }] : [{ error: 'changed' }, { error: 'changed' }]);
+  const { today } = (await usage())!;
+  expect(today.reserved).toBe(0);
+  expect(today.calls ?? 0).toBe(action === 'rename' ? 1 : 0);
 });

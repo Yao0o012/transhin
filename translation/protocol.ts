@@ -40,7 +40,7 @@ export type TranslationReply =
   | { limit: LimitBlock | { storage: true } }
   | { translations: Paragraph[]; localIds?: string[]; cacheHit?: true }
   | { result: string; cacheHit?: true }
-  | { error: QueryError | 'changed' | 'rules' | 'interrupted'; retryAt?: number }
+  | { error: QueryError | 'rules' | 'interrupted'; retryAt?: number }
   | { waitUntil: number }
   | { inactive: true };
 

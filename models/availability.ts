@@ -1,5 +1,5 @@
 import { backoff } from './failure';
-import type { ModelRef } from './profile';
+import { accessRemoved, type ModelRef } from './profile';
 import { ModelError } from './transport';
 
 export type AccountStop = Pick<ModelRef, 'id' | 'revision'> & {
@@ -29,19 +29,26 @@ function restrictionKey({ id, revision }: ModelRef) {
   return 'restriction:' + id + ':' + revision;
 }
 
-// Options pages have no reader to receive account.stop. A queued sample
-// must end even when the reduced limit leaves no slot to recheck it in.
-export function watchSampleQueue(profile: ModelRef, observed?: string) {
+// Options pages have no reader to receive revocation and account stops.
+// Cancel the operation even if access is restored before its next check.
+export function watchSample(profile: ModelRef, observed?: string) {
   const key = restrictionKey(profile);
   const controller = new AbortController();
   function changed(changes: Record<string, chrome.storage.StorageChange>) {
     const block = changes[key]?.newValue as Restriction | undefined;
     if (block?.stop && block.stop.token !== observed) controller.abort(new ModelError(block.stop.code));
   }
+  function revoked({ origins }: chrome.permissions.Permissions) {
+    if (origins && accessRemoved(profile.baseUrl, origins)) controller.abort(new BlockedRequest('permission'));
+  }
+  chrome.permissions.onRemoved.addListener(revoked);
   chrome.storage.session.onChanged.addListener(changed);
   return {
     signal: controller.signal,
-    release: () => chrome.storage.session.onChanged.removeListener(changed),
+    release() {
+      chrome.storage.session.onChanged.removeListener(changed);
+      chrome.permissions.onRemoved.removeListener(revoked);
+    },
   };
 }
 
