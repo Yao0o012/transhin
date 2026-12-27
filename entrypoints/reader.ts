@@ -149,8 +149,8 @@ export default defineUnlistedScript(() => {
       if (!background || blocked) return;
       void selection.checkRules();
       const current = task;
-      if (current) void checkRules(current.selection).then(valid => {
-        if (task === current && !valid) current.stop('rules');
+      if (current) void checkRules(current.selection).then(status => {
+        if (task === current && status !== 'valid') current.stop(status);
       });
       return;
     }

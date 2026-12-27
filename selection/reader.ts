@@ -42,8 +42,8 @@ export function createSelectionReader(choice: () => PageChoice, watchAccess: () 
   async function checkPendingRules() {
     const operation = active;
     if (!operation || !pending) return;
-    const valid = await checkRules({ ...pending, prompt: pending.rules?.prompt });
-    if (!valid && operation === active && current && !operation.signal.aborted) {
+    const status = await checkRules({ ...pending, prompt: pending.rules?.prompt });
+    if (status !== 'valid' && operation === active && current && !operation.signal.aborted) {
       operation.abort();
       view.display(current.range, changedMessage(), 'error');
     }

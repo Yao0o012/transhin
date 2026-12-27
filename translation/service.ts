@@ -2,11 +2,10 @@ import { loadBatchLimits } from './batch';
 import { withTranslationSlot } from '../models/concurrency';
 import { openPageCache, openSelectionCache } from '../cache/service';
 import { reportPageUsage, UsageUnavailable, withUsage } from '../usage/service';
-import { currentRules, loadRules } from './rules';
+import { checkSnapshot, loadRules } from './rules';
 import { normalizeTerm, type Term } from '../glossary/entry';
 import { protectParagraphs } from '../glossary/protect';
 import { send } from './reader';
-import { loadPreferences } from '../preferences';
 import { resolveSelection } from '../selection/settings';
 import { prepareDirect, sameLookup, selectionMessages, selectionResult, type SelectionRequest } from '../selection/format';
 import { BlockedRequest, checkAvailability, recordFailure, restriction } from '../models/availability';
@@ -101,6 +100,10 @@ export async function hasPageAccess(sender: Reader) {
   return frame?.documentId === documentId && frame.frameId === 0 && frame.result === true;
 }
 
+class DispatchRefused extends Error {
+  constructor(readonly reply: TranslationReply) { super(); }
+}
+
 type Delivery = TranslationReply & { onReceipt?: (accepted: string[]) => Promise<void> };
 
 async function translate(
@@ -115,9 +118,9 @@ async function translate(
   if (!profile || !sameModel(profile, model)) return { error: 'changed' };
   if (typeof target !== 'string' || !target.trim()) return { error: 'invalid' };
   const ref = 'operation' in input
-    ? input.operation.mode === 'translation' && input.rules?.shared ? input.rules.prompt : undefined
+    ? input.operation.mode === 'translation' && input.shared ? input.rules?.prompt : undefined
     : input.prompt;
-  const refs = { target, glossaryRevision: input.glossaryRevision, prompt: ref };
+  const refs = { model, target, glossaryRevision: input.glossaryRevision, prompt: ref, shared: 'operation' in input ? input.shared : undefined };
   const rules = await loadRules(refs);
   if (!rules) return { error: 'rules' };
   const prepared = prepareTranslation(input, tabId, profile.apiKey, rules.terms, rules.prompt);
@@ -139,10 +142,9 @@ async function translate(
     if ('operation' in input && !await currentLookup(input)) return { error: 'changed' };
     // The document may have been busy while the user replaced credentials
     // or the service imposed a cooldown. Never substitute fresh credentials.
-    const [tab, saved, valid] = await Promise.all([chrome.tabs.get(tabId), loadModels(), currentRules(refs)]);
+    const [tab, status] = await Promise.all([chrome.tabs.get(tabId), checkSnapshot(refs)]);
     if (!tab.active) return { inactive: true };
-    if (!saved.profiles.some(item => sameModel(item, model))) return { error: 'changed' };
-    if (!valid) return { error: 'rules' };
+    if (status !== 'valid') return { error: status };
     return { tab };
   }
   const checked = await checkDispatch();
@@ -176,12 +178,11 @@ async function translate(
   if (block.stop) return { error: block.stop.code };
   async function deliveryError() {
     await checkPage();
-    const [permitted, latest, current] = await Promise.all([
-      chrome.permissions.contains(accessFor(model.baseUrl)), loadModels(), currentRules(refs),
+    const [permitted, status] = await Promise.all([
+      chrome.permissions.contains(accessFor(model.baseUrl)), checkSnapshot(refs),
     ]);
     if (!permitted) return 'permission';
-    if (!latest.profiles.some(item => sameModel(item, model))) return 'changed';
-    if (!current) return 'rules';
+    if (status !== 'valid') return status;
   }
   const canCache = tab.incognito === false && sender.tab.incognito === false
     && await chrome.permissions.contains(accessFor(profile.baseUrl));
@@ -221,6 +222,10 @@ async function translate(
         prefetch ? loadBatchLimits() : undefined,
         checkAvailability(profile),
       ]);
+      // A cache miss, reservation or permission prompt can outlive the
+      // original profile and rules even if the network slot was free.
+      const current = await checkDispatch();
+      if (!('tab' in current)) throw new DispatchRefused(current);
       await beforeSend({ verify: true, limits });
     };
     // A multi-group refusal first yields to a smaller priority prefix.
@@ -231,6 +236,7 @@ async function translate(
       sentDay = allocation.day;
       return chat(profile, messages, { signal, beforeSend: confirm, ...allocation });
     }, waitSignal, slot).catch(async error => {
+      if (error instanceof DispatchRefused) return error.reply;
       if (error instanceof BlockedRequest && error.retryAt) return { waitUntil: error.retryAt };
       await recordFailure(profile, error, { retries, pageTab });
       throw error;
@@ -252,10 +258,6 @@ async function translate(
   }
   // A new page target does not replace an in-flight selection. Changing
   // the selection account itself does, even for the same explicit profile.
-  if ('operation' in input && input.rules) {
-    const expected = input.rules.shared ? '' : model.id;
-    if ((await loadPreferences())?.selectionProfileId !== expected) return { error: 'changed' };
-  }
   const error = await deliveryError();
   if (error) return { error };
   const reply = parse(value);

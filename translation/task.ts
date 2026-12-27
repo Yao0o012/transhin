@@ -631,7 +631,7 @@ export class ReadingTask {
     return displayed;
   }
 
-  stop(code: 'auth' | 'quota' | 'permission' | 'rules') {
+  stop(code: 'auth' | 'quota' | 'permission' | 'changed' | 'rules') {
     if (this.controller.signal.aborted) return;
     this.issue = { code, model: this.selection.model };
     this.cancel();

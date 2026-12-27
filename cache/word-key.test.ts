@@ -6,11 +6,12 @@ test('D07/D09 · word equivalence follows actual account and language boundaries
   const source = 'https://reader.test/story';
   const model = { id: 'reading', revision: 1, modelId: 'example', provider: 'custom' as const, baseUrl: 'https://model.test/v1' };
   const word = { id: 'operation', mode: 'word', text: 'port', wholeWord: true, language: 'en' } as const;
-  const input: SelectionRequest = { operation: word, model, target: 'Simplified Chinese', glossaryRevision: '1:3' };
+  const input: SelectionRequest = { operation: word, model, shared: true, target: 'Simplified Chinese', glossaryRevision: '1:3' };
   const key = (changes: Partial<SelectionRequest>, url = source) => selectionCacheKey(url, { ...input, ...changes });
   const original = await key({});
   expect(original).toMatch(/^[0-9a-f]{64}$/);
   expect(await key({ operation: { ...word, id: 'next', language: 'zh-CN' } }, 'https://reader.test:443/next')).toBe(original);
+  expect(await key({ shared: false })).toBe(original);
   const keys = await Promise.all([
     original, key({}, 'http://reader.test'), key({}, 'https://reader.test:4430'), key({}, 'https://other.test'),
     key({ model: { ...model, revision: 2 } }), key({ model: { ...model, id: 'new' } }),

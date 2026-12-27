@@ -19,7 +19,7 @@ export async function resolveSelection(choice: PageChoice, direct: boolean) {
   return {
     language: preferences.language,
     theme: preferences.theme,
-    selection: profile && { model: modelRef(profile), target, glossaryRevision, rules: rules ? { ...rules, shared } : undefined },
+    selection: profile && { model: modelRef(profile), target, glossaryRevision, shared, rules: rules || undefined },
   };
 }
 

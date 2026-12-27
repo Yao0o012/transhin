@@ -25,3 +25,24 @@ export async function stopWorker(extension: Extension) {
     await session.detach();
   }
 }
+
+// Hold only the browser's reply to the first permission check after a
+// reservation. No production scheduling or translation code is replaced.
+export async function delayPermission(extension: Extension) {
+  const worker = extension.context.serviceWorkers().find(worker => worker.url().includes(extension.id))!;
+  const release = await worker.evaluateHandle(() => {
+    const permit = Promise.withResolvers<void>();
+    const contains = chrome.permissions.contains.bind(chrome.permissions);
+    chrome.permissions.contains = (async (permissions: chrome.permissions.Permissions) => {
+      const permitted = await contains(permissions);
+      const { usageReservations } = await chrome.storage.session.get<{ usageReservations?: unknown[] }>('usageReservations');
+      if (usageReservations?.length) {
+        chrome.permissions.contains = contains;
+        await permit.promise;
+      }
+      return permitted;
+    }) as typeof chrome.permissions.contains;
+    return permit.resolve;
+  });
+  return () => release.evaluate(resume => resume());
+}
