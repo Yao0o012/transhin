@@ -28,6 +28,7 @@ export default defineUnlistedScript(() => {
 
   let choice: PageChoice = {};
   let articleId = 0;
+  let usageArticleId = articleId;
   let blocked = true;
   const selection = createSelectionReader(() => choice, watchAccess);
   let checking = false;
@@ -75,7 +76,7 @@ export default defineUnlistedScript(() => {
   let task: ReadingTask | undefined;
   let popup: chrome.runtime.Port | undefined;
   function status(): PageStatus {
-    return { articleId, choice, active: task?.selection };
+    return { articleId, usageArticleId, choice, active: task?.selection };
   }
   function publish() {
     watchAccess();
@@ -117,7 +118,11 @@ export default defineUnlistedScript(() => {
     stopPage();
   }
   function leaveArticle() {
-    if (chrome.runtime.id) void chrome.runtime.sendMessage({ type: 'usage.leave', articleId }).catch(() => {});
+    if (chrome.runtime.id) void chrome.runtime.sendMessage({ type: 'usage.leave', articleId: usageArticleId }).catch(() => {});
+    expireCommands();
+    usageArticleId = articleId;
+  }
+  function expireCommands() {
     articleId++;
     restore();
     popup?.disconnect();
@@ -127,7 +132,7 @@ export default defineUnlistedScript(() => {
     if (blocked) return;
     blocked = true;
     selection.disable();
-    leaveArticle();
+    expireCommands();
   }
   window.addEventListener('pagehide', leaveArticle);
   // Committed same-document navigations include pushState and replaceState.

@@ -1,6 +1,6 @@
 import { transportTimeout } from '../models/transport';
 import { extensionPage } from '../extension-page';
-import type { DocumentAddress } from '../translation/protocol';
+import type { DocumentAddress, PageStatus } from '../translation/protocol';
 import { send } from '../translation/reader';
 import { usageCalendar } from './calendar';
 import { checkTokenLimits, loadTokenLimits, type ScopeUsage, type TokenLimits } from './limits';
@@ -110,6 +110,10 @@ async function daily(
   return { tokens, calendar };
 }
 
+function usageArticle(address: DocumentAddress, status: PageStatus): Article {
+  return { ...address, articleId: status.usageArticleId ?? status.articleId };
+}
+
 function key({ tabId, documentId, articleId }: Article) {
   return `usage:${tabId}:${documentId}:${articleId}`;
 }
@@ -151,29 +155,35 @@ function add(current: UsageTotals, next: UsageTotals, replace?: UsageTotals) {
   return result;
 }
 
+// Track only outstanding renderer checks. A tab or article can disappear
+// after a status reply is captured but before its callback gets the lock.
+const checking = new Set<Article>();
+
 export async function reportPageUsage(address: DocumentAddress, incognito: boolean, expectedArticle?: number) {
   const session = privateSession;
-  const { articleId } = await send(address, { type: 'status' });
-  if (expectedArticle !== undefined && articleId !== expectedArticle) throw new Error('Article changed');
-  const article = { ...address, articleId };
+  const status = await send(address, { type: 'status' });
+  if (expectedArticle !== undefined && status.articleId !== expectedArticle) throw new Error('Article changed');
   return async (tokens: UsageTotals, sentDay?: number) => {
     const day = sentDay ?? usageCalendar().day;
-    await navigator.locks.request('usage', async () => {
-      if (incognito && session !== privateSession) return;
-      const pending = await reservations();
-      const page = sentDay === undefined && (tokens.selections || tokens.paragraphs) ? await pageUsage(article) : undefined;
-      const first = page && page.pageDay !== day;
-      const sessionUpdate = first ? { [key(article)]: { ...page, pageDay: day } } : undefined;
-      await daily(incognito, pending, { day, tokens: first ? { ...tokens, pages: 1 } : tokens }, { sessionUpdate });
-      if (sessionUpdate) await chrome.storage.session.set(sessionUpdate);
-    });
-    // A suspended renderer must not hold the lock for all windows.
-    const active = await send(address, { type: 'status' }).catch(() => undefined);
-    if (active?.articleId !== articleId) return;
-    await navigator.locks.request('usage', async () => {
-      if (incognito && session !== privateSession) return;
-      await chrome.storage.session.set({ [key(article)]: add(await pageUsage(article), tokens) });
-    });
+    const article = usageArticle(address, status);
+    checking.add(article);
+    try {
+      const active = await send(address, { type: 'status' }).catch(() => undefined);
+      await navigator.locks.request('usage', async () => {
+        if (incognito && session !== privateSession) return;
+        const pending = await reservations();
+        const current = checking.has(article) && active && key(usageArticle(address, active)) === key(article);
+        const page = current ? await pageUsage(article) : undefined;
+        const first = page && sentDay === undefined && (tokens.selections || tokens.paragraphs) && page.pageDay !== day;
+        const sessionUpdate = page && { [key(article)]: { ...add(page, tokens), ...(first && { pageDay: day }) } };
+        // The original receipt remains part of the day's totals even when
+        // that article is no longer open. Never create a new page for it.
+        await daily(incognito, pending, { day, tokens: first ? { ...tokens, pages: 1 } : tokens }, { sessionUpdate });
+        if (sessionUpdate) await chrome.storage.session.set(sessionUpdate);
+      });
+    } finally {
+      checking.delete(article);
+    }
   };
 }
 
@@ -389,7 +399,7 @@ async function reserveUsage(
 ) {
   const session = privateSession;
   const article = address === 'sample' ? undefined
-    : { ...address, articleId: (await send(address, { type: 'status' })).articleId };
+    : usageArticle(address, await send(address, { type: 'status' }));
   const { input, output } = estimateTokens(messages);
   return navigator.locks.request('usage', async () => {
     if (incognito && session !== privateSession) unavailable();
@@ -511,17 +521,21 @@ export async function readUsage(sender: chrome.runtime.MessageSender, address?: 
   if (!address) return navigator.locks.request('usage', async () => snapshot(tab.incognito, await reservations()));
   if (tab.id !== address.tabId) return;
   const active = await send(address, { type: 'status' });
-  const article = active && { ...address, articleId: active.articleId };
+  const article = active && usageArticle(address, active);
   return navigator.locks.request('usage', async () => snapshot(tab.incognito, await reservations(), article));
 }
 
 export function leaveArticle(article: Article) {
-  return navigator.locks.request('usage', () => chrome.storage.session.remove(key(article)));
+  return navigator.locks.request('usage', () => {
+    for (const current of checking) if (key(current) === key(article)) checking.delete(current);
+    return chrome.storage.session.remove(key(article));
+  });
 }
 
 export function closeTab(tabId: number) {
   // Chrome may tear down a document before its pagehide message is delivered.
   return navigator.locks.request('usage', async () => {
+    for (const current of checking) if (current.tabId === tabId) checking.delete(current);
     const prefix = `usage:${tabId}:`;
     const keys = (await chrome.storage.session.getKeys()).filter(name => name.startsWith(prefix));
     if (keys.length) await chrome.storage.session.remove(keys);

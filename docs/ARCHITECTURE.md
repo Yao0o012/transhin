@@ -42,7 +42,7 @@ flowchart LR
 | --- | --- | --- |
 | `model.*` | 面板或设置页 → 后台，单次消息 | 两者可 `model.read`。仅设置页可 `save`、`delete`、`default`、`list`、`test`。后台检查扩展 ID、页面地址和主框架。 |
 | `model.test` | 设置页 ↔ 后台，每次试译单独连接 | 核对保存的配置与修订号。等待并发名额时回传 `waiting`，关闭试译界面后断开连接，撤回排队或中止传输。 |
-| `status`、`choose`、`start`、`retranslate`、`restore` | 面板或后台 → 当前文档 | 核对活动标签页的顶层文档，按 `tabId + documentId` 注入 `reader.js` 并发送后续命令。自 v0.2.0 起，`status` 还返回文档内的文章编号 `articleId`。后续命令携带此编号，避免服务授权期间换文章后误发。 |
+| `status`、`choose`、`start`、`retranslate`、`restore` | 面板或后台 → 当前文档 | 核对活动标签页的顶层文档，按 `tabId + documentId` 注入 `reader.js` 并发送后续命令。自 v0.2.0 起，`status` 还返回文档内的文章编号 `articleId`。后续命令携带此编号，避免服务授权期间换文章后误发。站点屏蔽也会使旧命令失效，`usageArticleId` 保留当前文章的计量编号。 |
 | `page.verify` | 顶层文档 → 后台 | 面板取得服务许可或整页快捷键发起任务后，后台核对原文档的网页访问、活动标签页、当前有效选择及服务许可。文档再次检查文章编号和临时选择，通过后才创建或替换任务。 |
 | `translate-selection` | 后台 → 顶层文档 | 按当前文章编号交给[划词入口](../selection/reader.ts)复核实时选区。网页小按钮从本地进入同一路径。菜单文本不作为模型输入。 |
 | `cache.summary`、`cache.toggle`、`cache.clear` | 设置页 → 后台 | 读取开关、占用和最近操作状态，切换或清空。后台以 `cache.changed` 提示刷新，不下发缓存正文。 |
@@ -80,7 +80,7 @@ flowchart LR
 | `chrome.storage.local.cacheEnabled`、`chrome.storage.session.cacheAction` | 缓存开关跨重启保留，缺省开启。会话只记最近一次开关、清空结果或读写错误的状态码 | [设置页](../ui/CacheSettings.tsx)收到无正文的 `cache.changed` 后重读摘要，丢弃过时响应。数据库不可用时仍可关闭缓存，未知占用不显示为零。 |
 | `chrome.storage.local` 的 `limitPage`、`pageTokenLimit`、`limitDay`、`dailyTokenLimit` | [两项额度](../usage/limits.ts)分别开启，默认单页 50,000、每日 200,000 Token | 关闭保留原值，仍计量。设置与用量分开保存。 |
 | `chrome.storage.local.usage` | 普通窗口按日汇总及未结预留 | [用量服务](../usage/service.ts)以 `usage` 锁核对两项上限并预留。无逐页历史。跨日仅保留未结所需的旧日汇总。 |
-| `chrome.storage.session` 的 `usage`、`usageReservations`、`usage:<tabId>:<documentId>:<articleId>` | 无痕当日汇总、各窗口待结记录和逐文章计数 | 已关闭文章不重建。最后一个无痕窗口关闭时清理该会话的用量和预留。 |
+| `chrome.storage.session` 的 `usage`、`usageReservations`、`usage:<tabId>:<documentId>:<usageArticleId>` | 无痕当日汇总、各窗口待结记录和逐文章计数 | 已关闭文章不重建。最后一个无痕窗口关闭时清理该会话的用量和预留。 |
 | 普通窗口的扩展 IndexedDB | [本地缓存](../cache/database.ts)保存摘要、版本、已接收译文及计量信息 | 由后台访问。设置页通过 [cache.*](../cache/service.ts) 读取摘要、切换开关或确认清空。内容脚本不能按键查询或枚举。无痕跳过。 |
 
 [缓存数据库](../cache/database.ts)按写入时间索引清除满 168 小时的条目，命中只刷新最近使用时间。[容量](../cache/entry.ts)按键和值分别序列化后的 UTF-8 总字节数计算，计入长度字段本身。后台首次打开、事务回滚后重新打开或条数变化与预期不符时，按实存条目重建内存中的摘要、最近使用时间和字节数清单，删除结构或计量损坏的条目。同键替换只计算差额，空间不足时按最近使用时间从早到晚删除，单条超出 100,000,000 字节则放弃写入。跨窗口写入依靠同一对象存储的读写事务串行执行，淘汰与写入一起提交或回滚。
@@ -144,7 +144,7 @@ flowchart LR
 
 ### 页面、段落与缓存统计（#85）
 
-每天首次向模型发出网页翻译请求或收到有效本地结果时，后台为当前顶层文档和文章计一页。同一篇文章在会话存储中记录已计入的日期，整页和划词共用。试译不增加页数。查询本身不增加页数。
+每天首次向模型发出网页翻译请求或收到有效本地结果时，后台为当前顶层文档和文章计一页。同一篇文章在会话存储中记录已计入的日期，整页和划词共用。试译不增加页数。查询本身不增加页数。接收回执在锁外等待文档确认，再在用量锁内核对期间是否已换文或关页。过期回执只统计已接收的结果，不重建文章或重复计页。
 
 [整页任务](../translation/task.ts)在译文首次显示时按位置和原文版本计段。发起请求的文档在同一条 [连接](../translation/client.ts)上回报已接收的段落标识和实际显示的位置数。多个副本可以接收同一个标识。随后才稳定的副本在任务内复用已有结果时通过 `usage.reused` 报告文章编号和新增段数。移除重挂和同一版本重新出现不再计段，重新发起任务重新计数。划词按浮窗确认的完整操作计一次。
 

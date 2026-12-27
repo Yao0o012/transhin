@@ -96,7 +96,7 @@ test('D28/D35 · local receipts and dispatch share one daily page, including acr
   const address = { tabId: 7, documentId: 'synthetic' };
   let articleId = 0;
   Object.assign(chrome, { tabs: { sendMessage: async () => ({ articleId }) } });
-  const { reportPageUsage, readUsage } = await import('./service');
+  const { reportPageUsage, readUsage, withUsage } = await import('./service');
   const report = await reportPageUsage(address, true);
   await report({ queries: 3 });
   const before = await readUsage(sender);
@@ -147,4 +147,36 @@ test('D39/D40 · a private receipt survives a session write outage without spend
   for (let i = 0; i < 2; i++) {
     await expect(readUsage(sender)).resolves.toMatchObject({ today: { calls: 1, samples: 1, unsplit: 220, reserved: 0 } });
   }
+});
+
+test.each(['first reply', 'final reply'])('D35 · leaving during the %s cannot recreate an article or add another daily page', async when => {
+  const sender = fixture();
+  const { reportPageUsage, readUsage, leaveArticle } = await import('./service');
+  const address = { tabId: 7, documentId: 'synthetic' };
+  const session = chrome.storage.session;
+  session.remove = (async (name: string) => session.set({ [name]: undefined })) as typeof session.remove;
+  let articleId = 0;
+  Object.assign(chrome, { tabs: { sendMessage: async () => ({ articleId }) } });
+  await (await reportPageUsage(address, true, 0))({ paragraphs: 1 });
+  const old = Promise.withResolvers<void>();
+  const allow = Promise.withResolvers<void>();
+  let calls = 0;
+  Object.assign(chrome.tabs, { sendMessage: async () => {
+    const status = { articleId };
+    if (++calls === (when === 'first reply' ? 1 : 2)) {
+      old.resolve();
+      await allow.promise;
+    }
+    return status;
+  } });
+  const receipt = reportPageUsage(address, true, 0).then(report => report({ paragraphs: 1 }));
+  await old.promise;
+  await leaveArticle({ ...address, articleId });
+  articleId++;
+  allow.resolve();
+  await receipt;
+  await expect(readUsage(sender)).resolves.toMatchObject({ today: { pages: 1, paragraphs: 2 } });
+  expect((await session.get('usage:7:synthetic:0'))['usage:7:synthetic:0']).toBeUndefined();
+  await (await reportPageUsage(address, true, 1))({ paragraphs: 1 });
+  await expect(readUsage(sender)).resolves.toMatchObject({ today: { pages: 2, paragraphs: 3 } });
 });

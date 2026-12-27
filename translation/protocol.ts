@@ -69,6 +69,8 @@ export type PageCommand =
   | { type: 'restore'; articleId: number };
 export type PageStatus = {
   articleId: number;
+  // Revocation expires old commands, but the same article keeps its budget.
+  usageArticleId?: number;
   active?: PageSelection;
   choice: PageChoice;
   refused?: 'changed' | 'page' | 'permission';

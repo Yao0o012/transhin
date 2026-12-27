@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './extension';
 import { customModel, notes, openSettings, saveModel } from './models';
-import { mockTranslations, singleParagraph } from './reading';
+import { mockTranslations, singleParagraph, translationRequest } from './reading';
 import { selectionRequest, allowModel, selectionArticle, selectionButton, selectionResult } from './selection';
 
 async function revoke(panel: Page, model = customModel) {
@@ -204,7 +204,8 @@ test('B10 · crossing origins loses temporary page access and requires a fresh i
   expect(sent).toEqual(['First source.', 'Second source.']);
 });
 
-test('B10 · blocking the site stops the existing reader in the same document', async ({ extension }) => {
+for (const exhausted of [false, true]) test(
+  'B10/D35 · blocking the site stops the existing reader in the same document' + (exhausted ? ' with a spent page limit' : ''), async ({ extension }) => {
   // Chromium exposes site-wide blocking in the experimental extension menu.
   const flags = extension.context.pages()[0]!;
   await flags.goto('chrome://flags/#extensions-menu-access-control');
@@ -212,10 +213,12 @@ test('B10 · blocking the site stops the existing reader in the same document', 
   await extension.restart();
   const article = await selectionArticle(extension, '<main><p>Visible before blocking.</p></main>');
   const sent: string[] = [];
-  mockTranslations(extension, ({ paragraphs }) => paragraphs.map(({ id, text }) => {
+  extension.mockModel(customModel.baseUrl, async request => {
+    const { id, text } = singleParagraph((await translationRequest(request)).paragraphs);
     sent.push(text);
-    return { id, text: 'Received.' };
-  }));
+    const content = JSON.stringify({ translations: [{ id, text: 'Received.' }] });
+    return Response.json({ usage: { total_tokens: exhausted ? 50_000 : 50 }, choices: [{ message: { content } }] });
+  });
   await extension.shortcut('Y');
   await expect(article.getByText('Received.')).toBeVisible();
   const original = await article.evaluate(() => performance.timeOrigin);
@@ -249,7 +252,10 @@ test('B10 · blocking the site stops the existing reader in the same document', 
     return selectionResult(input, 'Explicit lookup.');
   });
   await extension.shortcut('U');
-  await expect(article.getByRole('dialog')).toContainText('Explicit lookup.');
+  await expect(article.getByRole('dialog')).toContainText(exhausted ? 'Page limit' : 'Explicit lookup.');
   expect(await article.evaluate(() => performance.timeOrigin)).toBe(original);
-  expect(sent).toEqual(['Visible before blocking.', 'Private text.']);
+  expect(sent).toEqual(exhausted ? ['Visible before blocking.'] : ['Visible before blocking.', 'Private text.']);
+  const panel = await extension.openPopup(article);
+  if (exhausted) await expect(panel.getByRole('region', { name: 'This page' })).toContainText('50000 tokens');
+  await expect(panel.getByRole('region', { name: 'Today' })).toContainText('Pages 1');
 });
