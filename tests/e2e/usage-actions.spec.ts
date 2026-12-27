@@ -285,14 +285,14 @@ test.describe('D32/D38 · usage from additional windows', () => {
       }
       const { id, mode, text } = JSON.parse(value);
       sent.push(text);
-      return billed(JSON.stringify({ id, mode, text: '已查词' }), text === 'Private' ? 500 : 6, 3);
+      return billed(JSON.stringify({ id, mode, text: '已查词' }), text === 'Nightjar' ? 500 : 6, 3);
     });
     await settings.getByRole('button', { name: 'Test translation' }).click();
     await expect(settings.getByText('早安')).toBeVisible();
     await settings.getByRole('link', { name: 'Usage and performance' }).click();
-    for (const [label, total, successes] of [['First', 21, 1], ['Second', 30, 2], ['Private', 503, 1]] as const) {
+    for (const [label, total, successes] of [['First', 21, 1], ['Second', 30, 2], ['Nightjar', 503, 1]] as const) {
       const url = 'https://reader.test/' + label;
-      const incognito = label === 'Private';
+      const incognito = label === 'Nightjar';
       const win = await settings.evaluate(({ url, incognito }) => chrome.windows.create({ url, incognito }), { url, incognito });
       expect(win?.incognito).toBe(incognito);
       const current = () => extension.context.pages().find(item => item.url() === url);
@@ -318,7 +318,7 @@ test.describe('D32/D38 · usage from additional windows', () => {
       await chrome.storage.local.get('usage'),
       Object.entries(await chrome.storage.session.get()).filter(([key]) => key.startsWith('usage')),
     ]);
-    expect(JSON.stringify(storage)).not.toMatch(/First|Second|Private|reader\.test|已查词|早安|Good morning|synthetic/);
+    expect(JSON.stringify(storage)).not.toMatch(/First|Second|Nightjar|reader\.test|已查词|早安|Good morning|synthetic/);
     expect(JSON.stringify(storage[0])).not.toMatch(/:(500|503)(?=[,}])/);
     await extension.restart();
     const reopened = await extension.context.newPage();
@@ -328,6 +328,6 @@ test.describe('D32/D38 · usage from additional windows', () => {
     await expect(today).toContainText('Model requests 3');
     await expect(today).toContainText('Successful selections 2');
     await expect(today).toContainText('Test translations 1');
-    expect(sent).toEqual(['Good morning.', 'First', 'Second', 'Private']);
+    expect(sent).toEqual(['Good morning.', 'First', 'Second', 'Nightjar']);
   });
 });
