@@ -47,6 +47,28 @@ type Version = {
 };
 const maxRepairs = 3;
 
+// Count each accepted source slot once, even if it served several copies.
+function displayedIds(
+  paragraphs: readonly Paragraph[], pending: readonly Work[], settled: ReadonlyMap<Work, Work>, displayed: ReadonlySet<Work>,
+) {
+  return paragraphs.flatMap(({ id }, index) => {
+    const work = settled.get(pending[index]!);
+    return work && displayed.has(work) ? [id] : [];
+  });
+}
+
+function reusableResults(members: readonly Work[], settled: ReadonlyMap<Work, Work>, retries: number) {
+  const outcomes = new Map<number, Work>();
+  members.forEach((work, index) => {
+    const result = settled.get(work);
+    if (result?.accepted) outcomes.set(index, result);
+    // Nobody could receive this slot on the last attempt. Share only the
+    // exhausted budget, never the discarded translation.
+    else if (work.failed) outcomes.set(index, { retries, failed: true });
+  });
+  return outcomes;
+}
+
 export class ReadingTask {
   private controller = new AbortController();
   private resetLayout?: () => void;
@@ -235,24 +257,9 @@ export class ReadingTask {
     return ready.promise;
   }
 
-  private async processBatch(
-    limits: BatchLimits, ranges: number[][], flight: Flight, confirmed: () => void, maxGroups?: number,
-  ): Promise<void> {
-    const { signal } = this.controller;
-    const activation = this.activation;
-    const pause = this.limit;
-    const order = ranges[0]!;
-    // Keep every position in the queue until the shared request settles.
-    // Its original sender can disappear while another position joins it.
-    const index = order[0]!;
-    const unit = this.queue[index]!;
-    if (!isCurrent(unit)) {
-      this.queue.splice(index, 1);
-      this.expire(unit);
-      this.rescan?.();
-      this.publish();
-      return;
-    }
+  // Keep retry boundaries and context rules identical for the initial
+  // selection and every recheck, even when the live queue has changed.
+  private planBatch(unit: ReadingUnit, order: number[], limits: BatchLimits, maxGroups?: number) {
     const { retrySlot } = this.active.get(unit)!.work;
     const available = (item: ReadingUnit) => {
       const { work, returning } = this.active.get(item)!;
@@ -270,47 +277,29 @@ export class ReadingTask {
       const right = this.active.get(after)!.work.cacheSlot;
       return adjacent(before, after) && (left ? left.key === right?.key && left.index + 1 === right.index : !right);
     };
-    const groups = readingBatch(this.queue, order, available, adjacent, limits, shareContext, maxGroups);
+    const select = (indices: number[]) =>
+      readingBatch(this.queue, indices, available, adjacent, limits, shareContext, maxGroups);
+    const groups = select(order);
     // Context and position in that context determine reuse. Other groups
     // sharing the same network request never contribute to this key.
     const batch = groups.flat();
     const pending = batch.map(item => this.active.get(item)!.work);
-    for (const work of pending) flight.claimed.add(work);
     const byContext = new Map(groups.map(group =>
       [groupKey(group), group.map(item => this.active.get(item)!.work)]));
-    const reusable = new Map<Work, Work>();
-    let inheritedRetry = false;
-    for (const [key, members] of byContext) {
-      if (members[0]!.manual) continue;
-      // Reflow can bring a queued group into the same priority range
-      // without admitting any new units. Check the actual selection too.
-      for (const other of this.flights) {
-        if (other.joinGroup?.(key, members)) return;
-      }
-      // A new copy may become stable while every earlier recipient is
-      // sleeping or gone. Re-select it with the shared budget and offsets.
-      const backoff = this.backoffs.get(key);
-      if (backoff) members.forEach((work, i) => {
-        if (work.retries >= backoff[i]!.retries) return;
-        Object.assign(work, backoff[i]);
-        inheritedRetry = true;
-      });
-      const cached = this.results.get(key);
-      if (cached) members.forEach((work, index) => {
-        const result = cached.get(index);
-        if (result) reusable.set(work, result);
-        else work.cacheSlot = { key, index };
-      });
+    function matches(indices?: number[]) {
+      if (!indices?.length) return false;
+      const current = select(indices);
+      return current.length === groups.length && current.every((items, i) =>
+        byContext.has(groupKey(items)) && items.length === groups[i]!.length
+        && items.every((item, j) => item === groups[i]![j]));
     }
-    if (reusable.size) {
-      // Re-select any unconfirmed positions around the new gaps.
-      this.reportReuse(this.finish(reusable).count);
-      return;
-    }
-    if (inheritedRetry) {
-      this.publish();
-      return;
-    }
+    return { unit, groups, batch, pending, byContext, available, shareContext, matches };
+  }
+
+  private claimCopies(
+    plan: ReturnType<ReadingTask['planBatch']>, flight: Flight, ranges: number[][], limits: BatchLimits,
+  ) {
+    const { unit, groups, pending, byContext, available, shareContext } = plan;
     // Bind equivalent queued groups before rendering can change their
     // viewport priority. Each position keeps its own version and anchors.
     const recipients = new Map<Work, Work>();
@@ -355,6 +344,64 @@ export class ReadingTask {
       ranges.forEach(join);
       flight.join = () => this.priorityOrder().forEach(join);
     }
+    return recipients;
+  }
+
+  private async processBatch(
+    limits: BatchLimits, ranges: number[][], flight: Flight, confirmed: () => void, maxGroups?: number,
+  ): Promise<void> {
+    const { signal } = this.controller;
+    const activation = this.activation;
+    const pause = this.limit;
+    const order = ranges[0]!;
+    // Keep every position in the queue until the shared request settles.
+    // Its original sender can disappear while another position joins it.
+    const index = order[0]!;
+    const unit = this.queue[index]!;
+    if (!isCurrent(unit)) {
+      this.queue.splice(index, 1);
+      this.expire(unit);
+      this.rescan?.();
+      this.publish();
+      return;
+    }
+    const plan = this.planBatch(unit, order, limits, maxGroups);
+    const { groups, batch, pending, byContext } = plan;
+    for (const work of pending) flight.claimed.add(work);
+    const reusable = new Map<Work, Work>();
+    let inheritedRetry = false;
+    for (const [key, members] of byContext) {
+      if (members[0]!.manual) continue;
+      // Reflow can bring a queued group into the same priority range
+      // without admitting any new units. Check the actual selection too.
+      for (const other of this.flights) {
+        if (other.joinGroup?.(key, members)) return;
+      }
+      // A new copy may become stable while every earlier recipient is
+      // sleeping or gone. Re-select it with the shared budget and offsets.
+      const backoff = this.backoffs.get(key);
+      if (backoff) members.forEach((work, i) => {
+        if (work.retries >= backoff[i]!.retries) return;
+        Object.assign(work, backoff[i]);
+        inheritedRetry = true;
+      });
+      const cached = this.results.get(key);
+      if (cached) members.forEach((work, index) => {
+        const result = cached.get(index);
+        if (result) reusable.set(work, result);
+        else work.cacheSlot = { key, index };
+      });
+    }
+    if (reusable.size) {
+      // Re-select any unconfirmed positions around the new gaps.
+      this.reportReuse(this.finish(reusable).count);
+      return;
+    }
+    if (inheritedRetry) {
+      this.publish();
+      return;
+    }
+    const recipients = this.claimCopies(plan, flight, ranges, limits);
     // A retry can reuse the same reading unit. Never accept its earlier response ID.
     const requestNumber = ++this.requestNumber;
     const paragraphs = groups.flatMap((items, index) => items.map(({ text, formats, breaks, code }) => ({
@@ -369,10 +416,7 @@ export class ReadingTask {
       // An explicit retry never borrows neighbours or competes with the viewport.
       if (pending[0]!.manual) return true;
       // The queue and DOM boundaries may have changed during permission checks.
-      const current = readingBatch(this.queue, this.priorityOrder(flight)[0]!, available, adjacent, limits, shareContext, maxGroups);
-      return current.length === groups.length && current.every((items, i) =>
-        byContext.has(groupKey(items)) && items.length === groups[i]!.length
-        && items.every((item, j) => item === groups[i]![j]));
+      return plan.matches(this.priorityOrder(flight)[0]);
     };
     const beforeSend = ({ limits: latest, provisional }: DispatchVerification) => {
       // A limits edit can also change the grouping of equivalent copies.
@@ -449,26 +493,9 @@ export class ReadingTask {
     }
     const affected = new Set([...pending, ...recipients.keys()]);
     const deadline = retryDeadline(reply, retries);
-    if (deadline) {
-      // A split gets its own next retry group, including its copies.
-      if (retries < maxAutomaticRetries) {
-        // The request offset preserves adjacency after a split. Reuse
-        // on return is scoped to the original group and index.
-        const slots = [...byContext].flatMap(([key, members]) => members.map((_, index) => ({ key, index })));
-        for (const work of affected) {
-          work.retries = retries + 1;
-          work.retryAt = deadline;
-          const offset = pending.indexOf(recipients.get(work) ?? work);
-          work.retrySlot = { request: requestNumber, offset, ...slots[offset]! };
-        }
-        if (!pending[0]!.manual) {
-          for (const [key, members] of byContext) {
-            this.backoffs.set(key, members.map(({ retries, retryAt, retrySlot, queried }) => ({ retries, retryAt, retrySlot, queried })));
-          }
-        }
-        void this.wakeAt(deadline);
-        return;
-      }
+    if (deadline && retries < maxAutomaticRetries) {
+      this.scheduleRetry(plan, { recipients, affected, retries, requestNumber, deadline });
+      return;
     }
     const error = 'error' in reply ? reply.error : undefined;
     if (error === 'rules') return this.stop(error);
@@ -511,24 +538,41 @@ export class ReadingTask {
       if (result) settled.set(recipient, result);
     }
     const { displayed, count } = this.finish(settled, localIds || cacheHit ? undefined : retries);
-    reply.acknowledge?.(paragraphs.flatMap(({ id }, i) => {
-      const work = settled.get(pending[i]!);
-      return work && displayed.has(work) ? [id] : [];
-    }), count);
+    reply.acknowledge?.(displayedIds(paragraphs, pending, settled, displayed), count);
     if (!localIds && !pending[0]!.manual) {
       for (const [key, members] of byContext) {
-        const outcomes = new Map<number, Work>();
-        members.forEach((work, i) => {
-          const result = settled.get(work);
-          if (result?.accepted) outcomes.set(i, result);
-          // Nobody could receive this slot on the last attempt. Share
-          // only the exhausted budget, never the discarded translation.
-          else if (work.failed) outcomes.set(i, { retries, failed: true });
-        });
+        const outcomes = reusableResults(members, settled, retries);
         this.backoffs.delete(key);
         if (outcomes.size) this.results.set(key, outcomes);
       }
     }
+  }
+
+  // A split gets its own next retry group, including its copies.
+  private scheduleRetry({ pending, byContext }: ReturnType<ReadingTask['planBatch']>, {
+    recipients, affected, retries, requestNumber, deadline,
+  }: {
+    recipients: ReadonlyMap<Work, Work>;
+    affected: ReadonlySet<Work>;
+    retries: number;
+    requestNumber: number;
+    deadline: number;
+  }) {
+    // The request offset preserves adjacency after a split. Reuse
+    // on return is scoped to the original group and index.
+    const slots = [...byContext].flatMap(([key, members]) => members.map((_, index) => ({ key, index })));
+    for (const work of affected) {
+      work.retries = retries + 1;
+      work.retryAt = deadline;
+      const offset = pending.indexOf(recipients.get(work) ?? work);
+      work.retrySlot = { request: requestNumber, offset, ...slots[offset]! };
+    }
+    if (!pending[0]!.manual) {
+      for (const [key, members] of byContext) {
+        this.backoffs.set(key, members.map(({ retries, retryAt, retrySlot, queried }) => ({ retries, retryAt, retrySlot, queried })));
+      }
+    }
+    void this.wakeAt(deadline);
   }
 
   private admit(unit: ReadingUnit) {
