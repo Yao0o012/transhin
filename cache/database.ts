@@ -13,16 +13,27 @@ function openCache(): Promise<IDBDatabase> {
   });
 }
 
-async function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => Promise<T>) {
+async function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => Promise<T>, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const db = await openCache();
   try {
+    // A delayed open can finish after clear or even a full off/on cycle.
+    signal?.throwIfAborted();
     const tx = db.transaction('entries', mode);
+    const abort = () => {
+      try { tx.abort(); } catch { /* The transaction already committed. */ }
+    };
+    signal?.addEventListener('abort', abort);
     const committed = new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error);
     });
-    const [result] = await Promise.all([run(tx.objectStore('entries')), committed]);
-    return result;
+    try {
+      const [result] = await Promise.all([run(tx.objectStore('entries')), committed]);
+      return result;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+    }
   } finally {
     db.close();
   }
@@ -56,31 +67,32 @@ function lookup(store: IDBObjectStore, key: string) {
   });
 }
 
-export function readTranslation(key: string, valid?: (text: string) => boolean) {
+export function readTranslation(key: string, valid: (text: string) => boolean, signal: AbortSignal) {
   return transaction('readwrite', async store => {
     const record = await lookup(store, key);
+    signal.throwIfAborted();
     if (!record) return;
     if (record.version !== 1 || typeof record.text !== 'string'
       || !Number.isSafeInteger(record.written) || Date.now() - record.written >= 7 * 86_400_000
-      || (valid && !valid(record.text))) {
+      || !valid(record.text)) {
       store.delete(key);
       return;
     }
     return record;
-  });
+  }, signal);
 }
 
-export function touchTranslation(key: string, written: number) {
+export function touchTranslation(key: string, written: number, signal: AbortSignal) {
   return transaction('readwrite', async store => {
     const current = await lookup(store, key);
     if (current?.written === written) store.put({ ...current, used: Date.now() }, key);
-  });
+  }, signal);
 }
 
-export function writeTranslation(key: string, text: string) {
+export function writeTranslation(key: string, text: string, signal: AbortSignal) {
   return transaction('readwrite', async store => {
     const [current, usage] = await Promise.all([lookup(store, key), measure(store)]);
     const record = cacheEntry(key, text, Date.now(), usage.bytes - (current?.bytes ?? 0));
     if (record) store.put(record, key);
-  });
+  }, signal);
 }
