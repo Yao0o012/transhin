@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from '@playwright/test';
 import { descendants, withBrowserUI, type View } from './browserUI';
 
@@ -15,8 +16,9 @@ export async function answerPermission(profile: string, allow: boolean) {
       return buttons.length;
     }).toBe(2);
     const accept = process.platform === 'win32' ? 0 : 1;
-    // Chrome ignores early clicks on either button, even though Cancel already
-    // looks enabled. Allow becomes enabled when the protection period ends.
+    // Chrome can still ignore a click just as Allow becomes enabled. Keep the
+    // native dialog's input guard and check readiness even when choosing Cancel.
+    await delay(750);
     await expect.poll(async () => {
       const { matchedCSSRules } = await send('CSS.getMatchedStylesForNode', { nodeId: buttons[accept]!.nodeId });
       return matchedCSSRules.some(({ rule }) => rule.style.cssProperties.some(
