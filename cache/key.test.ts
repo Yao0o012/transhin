@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { TranslationRequest } from '../translation/protocol';
-import { literalDigest, pageCacheKey } from './key';
+import { literalDigest, pageCacheKey, selectionCacheKey } from './key';
 
 test('D07 · reuse depends on the origin, source and effective translation rules', async () => {
   const url = 'https://reader.test/article';
@@ -11,7 +11,16 @@ test('D07 · reuse depends on the origin, source and effective translation rules
     paragraphs: [{ id: 'first', text: 'Keep this private.' }],
   };
   const initial = await pageCacheKey(url, input);
-  expect(initial).toMatch(/^[a-f0-9]{64}$/);
+  // Compatibility vectors for the v0.4.0 candidate, including the order
+  // of optional and mode-specific fields in each existing key.
+  expect(initial).toBe('d2102e3dc88369b14f815ad18f7b9e6b9c22f99530901c15164e6afdc3e802ae');
+  const lookup = { model, target: input.target, glossaryRevision: input.glossaryRevision, shared: true };
+  expect(await selectionCacheKey(url, {
+    ...lookup, operation: { id: 'word', mode: 'word', text: 'port', sentence: 'Open a port.', offset: 7, language: 'en', wholeWord: true },
+  })).toBe('d99c19367c14e68dae2fddef5c6bd7758dd83f53a3835a5fd446f9902df23cb2');
+  expect(await selectionCacheKey(url, {
+    ...lookup, rules: { style: 'general', prompt }, operation: { id: 'direct', mode: 'translation', text: 'Keep this private.' },
+  })).toBe('a408c71faee0ff59aa03b267edc276e5a8c1b4c91ac5fcbc45f77a4fc01bca52');
   const renamed = { model: { ...model, name: 'Renamed' }, prompt: { ...prompt, name: 'New name' } };
   expect(await pageCacheKey('https://reader.test:443/elsewhere?private', {
     ...input, ...renamed, paragraphs: [{ id: 'second', text: 'Keep this private.' }],

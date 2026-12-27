@@ -7,8 +7,13 @@ const text = '私密示例。';
 
 test('D13 · the serialized key and value fit exactly at 100 MB but not one byte beyond', () => {
   // 66 bytes for the quoted key and 95 for the value with five CJK characters.
-  expect(cacheEntry(key, text, written, 99_999_839)?.bytes).toBe(161);
-  expect(cacheEntry(key, text + 'a', written, 99_999_839)).toBeUndefined();
+  const entries = [{ key: 'old', used: written - 1, bytes: 99_999_839 }];
+  const exact = cacheEntry(key, text, written)!;
+  const larger = cacheEntry(key, text + 'a', written)!;
+  expect(exact.bytes).toBe(161);
+  expect(larger.bytes).toBe(162);
+  expect(cacheEvictions(entries, key, exact.bytes)).toEqual([]);
+  expect(cacheEvictions(entries, key, larger.bytes)).toEqual(['old']);
 });
 
 test('D13 · an equal-key replacement charges only the difference and evicts cold entries until it fits', () => {

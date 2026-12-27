@@ -143,7 +143,7 @@ export async function touchTranslation(key: string, written: number, signal: Abo
   const resized = await transaction(async operation => {
     const current: unknown = await result(operation.store.get(key));
     if (!validEntry(key, current) || current.written !== written) return;
-    const record = cacheEntry(key, current.text, written, 0, Date.now());
+    const record = cacheEntry(key, current.text, written, Date.now());
     if (!record) return;
     replace(operation, key, record);
     return current.bytes !== record.bytes;
