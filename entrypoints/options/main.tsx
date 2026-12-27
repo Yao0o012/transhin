@@ -25,8 +25,20 @@ function Privacy() {
         <h2 className="font-semibold">{t('When text leaves your browser', '何时发送文本')}</h2>
         <p className="mt-1 text-muted">
           {t(
-            'Opening the panel or browsing a page sends no text. When you start a translation, Transhin sends the text directly to your chosen model provider.',
-            '浏览网页或打开面板时不会发送文本。开始翻译后，Transhin 会将文本直接发送给你选择的模型服务商。',
+            'Browsing or opening the panel does not start a translation. Transhin sends text directly to your chosen model service. For page translations, the service can read all groups in a batch and any enabled prompt. New or changed text can be sent while the task is running.',
+            '浏览网页或打开面板不会启动翻译。文本直接发给你选择的模型服务。整页翻译时，服务能读到同批的所有组和启用的提示词正文。任务运行中，新增或改写的正文也可能发送。',
+          )}
+        </p>
+        <p className="mt-2 text-muted">
+          {t(
+            'Word lookups may include the surrounding sentence. Selection translations include the enabled prompt only when sharing the page model. Requests already sent can still be billed even if you cancel or restore the original.',
+            '查单词时可能附带所在句。选区直译仅在共用整页模型时附带启用的提示词正文。取消或恢复原文后，已发出的请求仍可能计费。',
+          )}
+        </p>
+        <p className="mt-2 text-muted">
+          {t(
+            'Page scripts may read translations and selection results, including glossary terms and commands restored locally.',
+            '网页脚本可能读到整页译文和划词浮窗内容，包括本机还原的术语和命令。',
           )}
         </p>
       </section>
@@ -34,8 +46,38 @@ function Privacy() {
         <h2 className="font-semibold">{t('Local storage', '本地存储')}</h2>
         <p className="mt-1 text-muted">
           {t(
-            'Model settings and API keys stay in this Chrome profile. Keys are stored unencrypted and aren’t synced across devices.',
-            '模型设置和 API 密钥保存在当前 Chrome 个人资料中。密钥以明文存储，不会跨设备同步。',
+            'Model settings and API keys are saved in this Chrome profile. Keys are stored unencrypted and aren’t synced across devices. Requests to each service use its own key for authentication.',
+            '模型设置和 API 密钥保存在当前 Chrome 个人资料中。密钥以明文存储，不会跨设备同步。请求模型服务时使用对应的密钥进行身份验证。',
+          )}
+        </p>
+      </section>
+      <section>
+        <h2 className="font-semibold">{t('Local translation cache', '本地译文缓存')}</h2>
+        <p className="mt-1 text-muted">
+          {t(
+            'The cache is on by default in regular windows. Transhin can reuse translations without sending the text again when the scheme, host and port match and the translation rules are the same. The cache uses digests for matching. Someone with access to them could guess the underlying text. Translations may contain sensitive original text.',
+            '普通窗口的缓存默认开启。网页的协议、主机和端口一致，翻译规则相同时，可复用译文，无需再次发送对应正文。缓存用摘要匹配，有权读取摘要的人可能猜测出对应内容。译文也可能包含敏感原文。',
+          )}
+        </p>
+        <p className="mt-2 text-muted">
+          {t(
+            'Entries expire 7 days after saving. At 100 MB, the cache removes the least recently used entries first to make room. The browser may remove entries earlier.',
+            '记录自写入起 7 天后失效。达到 100 MB 上限时，优先移除最久未使用的记录以腾出空间。浏览器也可能提前回收。',
+          )}
+        </p>
+        <p className="mt-2 text-muted">
+          {t(
+            'In Usage and performance, turning the cache off stops reads and writes but keeps unexpired entries, even after a restart. Choose Clear cache and confirm to delete them. This keeps your settings, usage totals and displayed translations.',
+            '在「用量与性能」中关闭缓存会停止读写，重启后仍保留未过期的记录。选择「清空缓存」并确认即可删除这些记录。设置、用量统计和已显示的译文不受影响。',
+          )}
+        </p>
+      </section>
+      <section>
+        <h2 className="font-semibold">{t('Usage and Incognito', '用量与无痕窗口')}</h2>
+        <p className="mt-1 text-muted">
+          {t(
+            'Regular windows save daily totals locally. Incognito windows share your settings, skip the translation cache and track usage separately. Combined usage can exceed one daily limit. Closing the last Incognito window clears its temporary usage and reservations.',
+            '普通窗口在本机保存当日汇总。无痕窗口共用设置，不读写译文缓存，用量与普通窗口分开计算。两者合计可能超过一份每日上限。关闭最后一个无痕窗口后，会清除本次无痕会话的临时用量和预留。',
           )}
         </p>
       </section>
