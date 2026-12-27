@@ -98,6 +98,8 @@ flowchart LR
 
 ### 多页编辑
 
+批量、并发和额度共用[设置表单的保存逻辑](../ui/useLimitSettings.tsx)。每个窗口保留载入时的值。保存时在 `performance-settings` Web Lock 内重读同组设置，只写有改动的字段。若其中任一字段已被其他窗口更改，整次保存都不写入，读者可保留草稿或主动重读该组。恢复默认时校验整组，不改缓存、用量和其他表单。见[跨窗口并发、失败与重启测试](../tests/e2e/performance-settings.spec.ts)。
+
 [用户术语表](../ui/Glossary.tsx)和[提示词](../ui/Prompts.tsx)通过[共用编辑器逻辑](../ui/useCatalogEditor.ts)在首次读取前开始监听对应的本地存储项。保存后由存储事件更新各页列表，避免较迟返回的旧目录覆盖新列表。[规则摘要](../ui/useRuleSummaries.ts)也只使用最近一次读取的结果，切换目标时不展示旧目标的词条数。每个编辑页单独保留草稿和打开记录时的版本。后台分别在 [glossary](../glossary/service.ts) 和 [prompts](../prompts/service.ts) 锁内重读最新记录，核对标识、版本和重复项，再写回。冲突和写入失败均保留输入。将过期草稿转为新建时只移除旧引用，再次保存才会写入。
 
 ## 模型接入

@@ -68,7 +68,7 @@ test('D01/D03 · edit batch units from the keyboard and reopen the saved limits 
   await expect(reopened.getByLabel('每批 Unicode 码点数')).toHaveValue('2000');
   await reopened.getByLabel('每批段数').fill('0');
   await reopened.getByRole('button', { name: '保存批量设置' }).click();
-  await expect(reopened.getByRole('alert')).toHaveText('请输入 1 到 10 之间的整数。');
+  await expect(reopened.getByRole('alert')).toHaveText('请输入 1 到 10 之间的整数，单位为段。');
   await reopened.getByRole('button', { name: '恢复默认批量' }).press('Enter');
   await expect(reopened.getByText('已保存批量设置')).toBeVisible();
   await expect(reopened.getByLabel('每批段数')).toHaveValue('10');
@@ -85,10 +85,10 @@ test('D03 · invalid limits retain keyboard focus, the editable draft and the pr
   await length.press('Enter');
   await expect(settings.getByText('Batch settings saved')).toBeVisible();
   for (const [field, over, message] of [
-    [count, '11', 'Enter a whole number from 1 to 10.'],
-    [length, '2001', 'Enter a whole number from 1 to 2000.'],
+    [count, '11', 'Enter a whole number of paragraphs from 1 to 10.'],
+    [length, '2001', 'Enter a whole number of Unicode code points from 1 to 2000.'],
   ] as const) {
-    for (const value of ['', '0', '-1', '1.2', over]) {
+    for (const value of ['', '0', '-1', '1.2', over, '9007199254740992']) {
       await field.fill(value);
       await settings.getByRole('button', { name: 'Save batch settings' }).press('Enter');
       await expect(field).toBeFocused();

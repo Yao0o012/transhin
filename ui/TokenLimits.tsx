@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { defaultTokenLimits, loadTokenLimits, type TokenLimits } from '../usage/limits';
+import { useLimitSettings } from './useLimitSettings';
+import { defaultTokenLimits, loadTokenLimits } from '../usage/limits';
 import { usePreferences } from './preferences';
 
 const fields = [
@@ -9,31 +9,9 @@ const fields = [
 
 export function TokenLimitSettings() {
   const { t } = usePreferences();
-  const [limits, setLimits] = useState<TokenLimits>();
-  const [invalid, setInvalid] = useState<keyof TokenLimits>();
-  const [state, setState] = useState<'saved' | 'failed' | 'saving'>();
-  useEffect(() => {
-    void loadTokenLimits().then(setLimits, () => setState('failed'));
-  }, []);
-
-  async function save(next: TokenLimits, form: HTMLFormElement) {
-    setInvalid(undefined);
-    setState('saving');
-    try {
-      await chrome.storage.local.set(next);
-      form.reset();
-      setLimits(next);
-      setState('saved');
-    } catch {
-      setState('failed');
-    }
-  }
-
+  const { limits, invalid, setInvalid, state, edit, save, conflict } = useLimitSettings(loadTokenLimits, defaultTokenLimits);
   if (!limits) return state === 'failed' ? <p role="alert">{t('Could not load token limits.', '无法读取额度设置。')}</p> : null;
-  return <form className="panel space-y-4 p-6" noValidate onChange={() => {
-    setInvalid(undefined);
-    setState(undefined);
-  }}
+  return <form className="panel space-y-4 p-6" noValidate onChange={edit}
     onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -48,7 +26,7 @@ export function TokenLimitSettings() {
         }
         next[name] = input.valueAsNumber;
       }
-      void save(next, form);
+      void save(form, next);
     }}>
     <h2 className="font-semibold">{t('Token limits', 'Token 额度')}</h2>
     <p className="text-muted">{t(
@@ -72,16 +50,17 @@ export function TokenLimitSettings() {
         </div>
       ))}
       {invalid && <p role="alert" id="limit-error">{t(
-        `Enter a whole number from 1 to ${Number.MAX_SAFE_INTEGER}.`,
-        `请输入 1 到 ${Number.MAX_SAFE_INTEGER} 之间的整数。`,
+        `Enter a whole number of tokens from 1 to ${Number.MAX_SAFE_INTEGER}.`,
+        `请输入 1 到 ${Number.MAX_SAFE_INTEGER} 之间的整数，单位为 Token。`,
       )}</p>}
       <div className="flex flex-wrap items-center gap-4">
         <button className="primary">{t('Save token limits', '保存额度设置')}</button>
-        <button type="button" onClick={event => void save(defaultTokenLimits, event.currentTarget.form!)}>
+        <button type="button" onClick={event => void save(event.currentTarget.form!)}>
           {t('Restore token defaults', '恢复默认额度')}
         </button>
       </div>
     </fieldset>
+    {conflict}
     {state === 'saved' && <p role="status">{t('Token limits saved', '已保存额度设置')}</p>}
     {state === 'failed' && <p role="alert">{t('Could not save token limits. Try again.', '无法保存额度设置，请重试。')}</p>}
   </form>;
