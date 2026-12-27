@@ -110,7 +110,7 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
   if (block.waitUntil) return { error: 'rate' };
   const operation = watchSample(stored, block.stop?.token);
   const signal = options.signal ? AbortSignal.any([options.signal, operation.signal]) : operation.signal;
-  return withTranslationSlot<ProbeResult>(stored, async (queued, modelRevisionKey) => {
+  return withTranslationSlot<ProbeResult>(stored, async ({ queued, modelRevisionKey, signal, submitted }) => {
     if (queued) {
       const current = await loadModels();
       if (!current.profiles.some(item => sameModel(item, stored))) return { error: 'changed' };
@@ -124,7 +124,7 @@ async function probe(profile: Profile, options: SlotOptions, incognito: boolean)
     ];
     try {
       const text = await withUsage({ address: 'sample', incognito, messages, modelRevisionKey }, allocation => chat(stored, messages, {
-        signal,
+        signal, submitted,
         beforeSend: () => checkSavedConnection(stored, block.stop?.token),
         ...allocation,
         report: tokens => allocation.report({ ...tokens, samples: 1 }),

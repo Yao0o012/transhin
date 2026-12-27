@@ -19,6 +19,7 @@ type Pool = {
   kind: keyof Concurrency;
   limit: number;
   active: number;
+  preparing: Set<AbortController>;
   interactive: Queue;
   pages: Queue;
   pageTurn: boolean;
@@ -49,6 +50,12 @@ export function updateConcurrency(changes: Record<string, chrome.storage.Storage
     const limit = validConcurrency(change.newValue) ? change.newValue : defaultConcurrency[pool.kind];
     if (limit > pool.limit) raised = true;
     pool.limit = limit;
+    // In-flight requests keep their slots. Withdraw only the most recent
+    // pending handoffs, before releasing their reservations and requeuing.
+    const excess = pool.active - limit;
+    if (excess > 0) {
+      for (const controller of [...pool.preparing].slice(-excess)) controller.abort();
+    }
     dispatch(pool);
   }
   return raised;
@@ -61,7 +68,14 @@ export type SlotOptions = {
   prefetch?: boolean;
 };
 
-export async function withTranslationSlot<T>(model: ModelRef, run: (queued: boolean, modelRevisionKey: string) => Promise<T>, options: SlotOptions = {}): Promise<T> {
+type Admission = {
+  queued: boolean;
+  modelRevisionKey: string;
+  signal: AbortSignal;
+  submitted(): void;
+};
+
+export async function withTranslationSlot<T>(model: ModelRef, run: (slot: Admission) => Promise<T>, options: SlotOptions = {}): Promise<T> {
   const { signal, waiting } = options;
   signal?.throwIfAborted();
   const key = model.id + ':' + model.revision;
@@ -73,7 +87,7 @@ export async function withTranslationSlot<T>(model: ModelRef, run: (queued: bool
     if (current !== revision || pools.has(key)) continue;
     const kind = isLoopback(new URL(model.baseUrl)) ? 'local' : 'cloud';
     const pool: Pool = {
-      kind, limit: limits[kind], active: interrupted.length,
+      kind, limit: limits[kind], active: interrupted.length, preparing: new Set(),
       interactive: new Map(), pages: new Map(), pageTurn: false,
     };
     pools.set(key, pool);
@@ -102,13 +116,24 @@ export async function withTranslationSlot<T>(model: ModelRef, run: (queued: bool
       signal?.addEventListener('abort', cancel, { once: true });
     });
   } else pool.active++;
+  const pending = new AbortController();
+  const submitted = () => { pool.preparing.delete(pending); };
+  pool.preparing.add(pending);
   try {
     signal?.throwIfAborted();
     if (queued) waiting?.(false);
-    return await run(queued, key);
+    const result = await run({
+      queued, modelRevisionKey: key, submitted,
+      signal: signal ? AbortSignal.any([signal, pending.signal]) : pending.signal,
+    });
+    if (!pending.signal.aborted) return result;
+  } catch (error) {
+    if (!pending.signal.aborted) throw error;
   } finally {
+    submitted();
     release(key, pool);
   }
+  return withTranslationSlot(model, run, options);
 }
 
 function release(key: string, pool: Pool) {

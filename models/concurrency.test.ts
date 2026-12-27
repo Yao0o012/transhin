@@ -1,6 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 import { afterEach, expect, test, vi } from 'vitest';
-import { withTranslationSlot } from './concurrency';
+import { updateConcurrency, withTranslationSlot } from './concurrency';
 import { handleModels } from './service';
 import { readUsage, withUsage } from '../usage/service';
 import type { Profile } from './profile';
@@ -500,4 +500,24 @@ test.each(['lower limit', 'overspend'])('D32 · %s while host permission is pend
   expect(calls).toHaveLength(previous ? 1 : 0);
   await expect(sample).resolves.toEqual({ error: 'dailyLimit' });
   await expect(usage()).resolves.toMatchObject({ today: { reserved: 0 } });
+});
+
+test('D21 · lowering concurrency releases unsent reservations and admits them one at a time', async () => {
+  const permission = Promise.withResolvers<boolean>();
+  const { data, probe, calls, usage } = sampleService('https://model.test/v1', () => permission.promise);
+  const requests = [probe(), probe(), probe()];
+  await setImmediate();
+  await expect(usage()).resolves.toMatchObject({ today: { reserved: 276 } });
+  data.cloudConcurrency = 1;
+  updateConcurrency({ cloudConcurrency: { oldValue: 3, newValue: 1 } });
+  await setImmediate();
+  await expect(usage()).resolves.toMatchObject({ today: { reserved: 92 } });
+  permission.resolve(true);
+  for (let i = 0; i < 3; i++) {
+    await setImmediate();
+    expect(calls).toHaveLength(i + 1);
+    calls[i]!();
+  }
+  await expect(Promise.all(requests)).resolves.toEqual([{ text: '早安' }, { text: '早安' }, { text: '早安' }]);
+  await expect(usage()).resolves.toMatchObject({ today: { reserved: 0, calls: 3 } });
 });

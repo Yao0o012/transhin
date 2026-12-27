@@ -17,6 +17,7 @@ type Dispatch = {
   beforeSend?: () => Promise<void>;
   assertAdmission?: () => void;
   sending?: () => Promise<void>;
+  submitted?: () => void;
   sent?: () => Promise<void>;
   report?: (tokens: UsageTotals) => Promise<void>;
 };
@@ -82,6 +83,7 @@ async function request(profile: Connection, url: string, payload?: ChatBody, dis
   }).catch(() => { throw new ModelError('network'); });
   // Count the handoff to fetch, never an earlier reservation or a permission
   // check. A transient failure to refresh this view must not lose the reply.
+  dispatch.submitted?.();
   void dispatch.sent?.().catch(() => {});
   let reply;
   try {

@@ -380,6 +380,41 @@ async function setConcurrency(settings: Page, kind: 'Cloud' | 'Local', value: nu
   await expect(settings.getByText('Concurrency settings saved')).toBeVisible();
 }
 
+test('D21/D22 · reducing concurrency before permission replies requeues unsent samples', async ({ extension }) => {
+  const model = await heldModel(extension);
+  const { calls, settings } = model;
+  const permission = await worker(extension).evaluateHandle(() => {
+    const granted = Promise.withResolvers<void>();
+    const gate = { release: granted.resolve, waiting: 0 };
+    const contains = chrome.permissions.contains.bind(chrome.permissions);
+    chrome.permissions.contains = (async (origins: chrome.permissions.Permissions) => {
+      const allowed = await contains(origins);
+      gate.waiting++;
+      await granted.promise;
+      return allowed;
+    }) as typeof contains;
+    return gate;
+  });
+  const windows = [settings, await newWindow(settings), await newWindow(settings)];
+  for (const [index, page] of windows.entries()) {
+    await testSample(page);
+    await expect.poll(() => permission.evaluate(gate => gate.waiting)).toBe(index + 1);
+  }
+  const editor = await newWindow(settings, settings.url() + '#usage');
+  await setConcurrency(editor, 'Cloud', 1);
+  await expect(editor.getByRole('region', { name: 'Today' })).toContainText('Reserved 92');
+  for (const page of windows.slice(1)) await expect(waiting(page)).toBeVisible();
+  expect(calls).toHaveLength(0);
+  await permission.evaluate(gate => gate.release());
+  for (let i = 0; i < 3; i++) {
+    await expect.poll(() => calls.length).toBe(i + 1);
+    calls[i]!.finish(completion('早安'));
+  }
+  for (const page of windows) await expect(page.getByText('早安')).toBeVisible();
+  await expect(editor.getByRole('region', { name: 'Today' })).toContainText('Reserved 0');
+  expect(model.peak).toBe(1);
+});
+
 test('D22 · reducing three cloud slots to one drains existing calls, raising to two admits a waiting sample', async ({ extension }) => {
   const model = await heldModel(extension);
   const { settings, calls, closed } = model;
