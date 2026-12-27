@@ -198,6 +198,20 @@ Vitest 覆盖[地址校验](../models/profile.test.ts)、[错误分类](../model
 
 ## 审查修复后的定向复测
 
+### v0.4.0
+
+[修复对照](reviews/v0.4.0.md#修复对照)按两份报告分别列出 14 个修复提交涉及的用例。[定向命令](reviews/v0.4.0.md#修复时的定向检查)复查试译、权限、缓存回显和用量边界。另用下列命令复核不依赖浏览器的故障时间点、额度与缓存兼容性。
+
+```sh
+pnpm exec vitest run models/concurrency.test.ts usage/incognito.test.ts cache/entry.test.ts cache/key.test.ts
+```
+
+- [试译与并发](../tests/e2e/concurrency.spec.ts)在主机权限检查期间分别换密钥和下调并发，核对未发请求的预留退回、队列及收件数。撤权后再授权不自动重发。同一修订出现新的鉴权或额度错误时，已发试译不能展示旧成功。
+- [额度](../tests/e2e/quota.spec.ts)先等到非零预留，再调低上限，核对两项预留都归零、实际收件为零。[站点屏蔽](../tests/e2e/access-removal.spec.ts)还要核对原文档的时间原点、页数和单页额度。
+- [无痕会话单测](../usage/incognito.test.ts)在后台存活时拒绝会话写入再恢复。[浏览器测试](../tests/e2e/usage-interruption.spec.ts)先在普通窗口暂存迟到校正，再分别阻断日汇总或逐页写入并重启后台。若暂存一直失败且后台退出，参见[回执恢复的边界](reviews/v0.4.0.md#回执恢复的边界)。
+
+### v0.3.0
+
 以下是 v0.3.0 的补修回归集。用已核对的生产目录，运行下列命令可重查涉及新场景的整份测试文件。其中包含既有的回归用例，总数会多于[验收记录](acceptance-v0.3.0.md#审查修复后复测)中单列的新增项。v0.4.0 整版复测仍需三条实际升级路径和完整套件。
 
 ```sh

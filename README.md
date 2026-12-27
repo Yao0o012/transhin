@@ -6,6 +6,8 @@
 
 [文档索引 / Docs](docs/README.md) · [路线图 / Roadmap](ROADMAP.md) · [开发与贡献 / Contributing](docs/DEVELOPMENT.md) · [Agent 接手指南](AGENTS.md)
 
+**本地版本**　v0.4.0 在本地 `integration/v0.4.0` 分支，尚未推送或正式发布。`main` 仍为 v0.3.0。请使用本次交付的 ZIP，或在持有该分支的仓库构建。可查阅[审查与修复](docs/reviews/v0.4.0.md)和[长文对照](docs/performance-v0.4.0.md#审查修复后复测)。
+
 ## 安装
 
 1. 解压 `transhin-0.4.0-chrome.zip`，将文件夹保存在固定位置。使用源码时，先按下文[构建](#build-and-test)，再使用 `.output/chrome-mv3/`。两种方式都选择直接包含 `manifest.json` 的文件夹。在 macOS 文件选择器中按 ⌘⇧. 显示隐藏目录。
@@ -66,7 +68,7 @@
 
 **上下文和版式**　同一优先范围内连续、稳定的自然段可一起发送，每个上下文组最多 3 段。多个组可合成一次请求，默认最多 10 段、合计 2,000 个 Unicode 码点。可在「用量与性能」调低上限或恢复默认，下一批生效。模型被要求只参考同组语境，服务可以读取同批全部内容。超长单段完整单发。标题、不同评论、列表项、单元格或未稳定的中间段会隔开上下文。进度按段落位置和版本计，单段重试只发失败段。遇到超时、临时网络故障或限流，每段最多自动重试两次。
 
-**并发上限**　同一模型配置在所有窗口共用翻译名额，默认云端 3 路、本机回环服务 1 路。在「用量与性能」中可分别设为 1–8 路或恢复默认。调低上限会让已有请求自然结束。多篇文章轮流获取名额。划词、单段重试和试译优先于下一轮整页预取，两类请求都在等待时交替发送。一篇文章也能同时翻译多批。先返回的批次核对后立即显示，重开面板可查看各段进度。划词浮窗和试译按钮会显示等待状态。获取模型列表不占名额。同一账户保存为多份配置时，并发请求可能叠加。
+**并发上限**　同一模型配置在所有窗口共用翻译名额，默认云端 3 路、本机回环服务 1 路。在「用量与性能」中可分别设为 1–8 路或恢复默认。调低上限后，已发请求自然结束，超出新上限的未发请求退回预留并重新排队。多篇文章轮流获取名额。划词、单段重试和试译优先于下一轮整页预取，两类请求都在等待时交替发送。一篇文章也能同时翻译多批。先返回的批次核对后立即显示，重开面板可查看各段进度。划词浮窗和试译按钮会显示等待状态。获取模型列表不占名额。同一账户保存为多份配置时，并发请求可能叠加。
 
 ## 用量与性能
 
@@ -85,11 +87,11 @@
 
 **预留与结算**　发送前预留预计输入和等量输出。用量返回后，面板以服务报告值替换预留。只有总数时列为「未拆分」。有总数和一项明细时，用差值补齐另一项。无法确定的部分按完整消息或模型输出的 UTF-8 字节数除以 3 向上取整，并标明估算。缺少输出文本及用量时沿用发送前的预估，可能偏高。实际用量也可能超出预留和上限，费用以服务账单为准。
 
-**什么时候重置**　切页、换模型、重译或恢复原文保留本页用量。刷新或换文章另计一页。普通窗口共享今日用量，重启后仍保留。本机时间零点开始新一天，跨日请求按实际发送日结算，仍在读的文章继续累计本页用量。
+**什么时候重置**　切页、换模型、重译或恢复原文保留本页用量。在原文档内屏蔽站点再解除屏蔽，仍沿用本篇的单页用量。刷新或换文章另计一页。普通窗口共享今日用量，重启后仍保留。本机时间零点开始新一天，跨日请求按实际发送日结算，仍在读的文章继续累计本页用量。
 
 **等待或暂停时**　其他请求暂时占用额度时，面板显示「等待用量结算」，结算后活动页上的运行中任务会自动复核。若剩余额度连下一组也容纳不下，面板会说明受限范围和预计用量。已显示的译文和进度保留，合格的缓存和本地结果仍可显示。额度暂停后，即使已调高上限或到了新一天，也要点「继续」才会重新核对剩余正文。如提示用量存储异常，统计可能不完整，稍后点「继续」重查。
 
-**无痕窗口**　允许 Transhin 在无痕模式运行后，各个无痕窗口共享一份临时的当日用量。在无痕窗口打开面板可查看这份汇总。普通窗口单独计数，两边使用相同的上限设置，合计可能超过一份每日上限。关闭最后一个无痕窗口会清除临时用量和预留。已发请求仍可能计费。
+**无痕窗口**　允许 Transhin 在无痕模式运行后，各个无痕窗口共享一份临时的当日用量。在无痕窗口打开面板可查看这份汇总。普通窗口单独计数，两边使用相同的上限设置，合计可能超过一份每日上限。关闭最后一个无痕窗口会清除临时用量和预留。若会话存储持续写入失败且后台退出，无痕请求的实际用量可能丢失，只能按已有预留估算。已发请求仍可能计费。
 
 **划词和试译**　同篇文章的划词、整页翻译、重译和新增正文共用两项额度。试译只受每日额度限制。若剩余额度不足，浮窗或试译结果会提示受限范围。检查「用量与性能」后，请主动点「重试」或「测试翻译」。调整额度或恢复授权不会自动补发，也不会解除模型服务的限流或账户限制。
 
@@ -108,7 +110,9 @@
 
 ## English guide
 
-Use your own model in desktop Chrome to look up words in context and read translations below the original paragraphs, with links, emphasis and your preferred terms. Version 0.4.0 batches requests, translates in parallel and can reuse local translations. Open the panel to check usage for this page and today. This build is for local installation. See the [test results and limitations](docs/acceptance-v0.4.0.md).
+Use your own model in desktop Chrome to look up words in context and read translations below the original paragraphs, with links, emphasis and your preferred terms. Version 0.4.0 batches requests, translates in parallel and can reuse local translations. Open the panel to check usage for this page and today. See the [test results and limitations](docs/acceptance-v0.4.0.md).
+
+**Local build**　Version 0.4.0 is on the local `integration/v0.4.0` branch. It has yet to be pushed or released. The `main` branch still contains v0.3.0. Use the supplied ZIP or build from a checkout of the local branch. See the [review and fixes](docs/reviews/v0.4.0.md) and [long-article comparison](docs/performance-v0.4.0.md#审查修复后复测).
 
 ### Install
 
@@ -170,7 +174,7 @@ Check your actual shortcuts in **Preferences**. For conflicts or unassigned keys
 
 **Context and formatting**　Adjacent stable paragraphs in the same priority range form context groups of up to three. One request may carry several groups, up to 10 paragraphs and 2,000 Unicode code points in total by default. Lower or reset these limits under **Usage and performance** for the next batch. The model is asked to use only the context within each group. The service can read the entire batch. A longer paragraph travels alone in full. Headings, separate comments, list items, cells and unsettled paragraphs separate groups. Progress counts individual positions and versions. **Retry** sends only the failed paragraph. Timeouts, transient network errors and rate limits allow up to two automatic retries per paragraph.
 
-**Concurrent translations**　Each model profile allows three cloud requests or one local loopback request at a time by default. All windows share the limit. Set each limit to 1–8 or restore defaults under **Usage and performance**. Lowering the limit lets requests in progress finish. Pages take turns. Selections, manual retries and sample translations get the first available slot ahead of page requests, then alternate with them while both are waiting. A single page can use several slots. Each batch appears as soon as its results are verified. Reopen the popup to check paragraph progress. The selection dialog and sample button show when a request is waiting. Loading a model list uses no translation slot. Separate profiles for one account can increase the combined number of requests.
+**Concurrent translations**　Each model profile allows three cloud requests or one local loopback request at a time by default. All windows share the limit. Set each limit to 1–8 or restore defaults under **Usage and performance**. After you lower the limit, requests already sent finish normally. Excess requests waiting to be sent release their reservations and rejoin the queue. Pages take turns. Selections, manual retries and sample translations get the first available slot ahead of page requests, then alternate with them while both are waiting. A single page can use several slots. Each batch appears as soon as its results are verified. Reopen the popup to check paragraph progress. The selection dialog and sample button show when a request is waiting. Loading a model list uses no translation slot. Separate profiles for one account can increase the combined number of requests.
 
 ### Usage and performance
 
@@ -189,11 +193,11 @@ Compare **This page** and **Today** in the panel. Open **Settings → Usage and 
 
 **Reservations and estimates**　Before sending a request, Transhin reserves the estimated input and an equal amount for output. The service's counts replace the reservation when available. A total without a breakdown appears as **Unsplit**. If the service reports a total and one component, subtraction gives the other. Remaining gaps are labeled as estimates, calculated by dividing the UTF-8 byte length of the full messages or model output by three and rounding up. Without output text or an output count, the original estimate may be high. Actual usage can exceed the reservation and the limit. Check your provider's bill for charges.
 
-**When counts reset**　Switching tabs or models, retranslating or restoring the original keeps the page count. Refreshing or switching articles starts a new one. Regular windows share a daily total that survives browser restarts. The day changes at local midnight. Requests count on the day they were sent, even if the reply arrives later. The current article keeps its page total.
+**When counts reset**　Switching tabs or models, retranslating or restoring the original preserves the page’s usage. Blocking and unblocking the site in the same document also preserves that usage. Refreshing the page or switching articles resets the page total. Regular windows share a daily total that survives browser restarts. The day changes at local midnight. Requests count on the day they were sent, even if the reply arrives later. The current article keeps its page total.
 
 **Waiting and resuming**　When other requests temporarily reserve tokens a page needs, the panel shows **Waiting for token settlement**. Running tasks in active tabs check again automatically after settlement. If the remaining allowance cannot cover the next group, the panel shows the affected limits and estimated need. Progress and translations stay visible. Eligible cached and local results can still appear. After a limit pauses translation, click **Resume** to check the remaining text, even after raising the limit or starting a new day. If usage storage is unavailable, statistics may be incomplete. Click **Resume** later to check again.
 
-**Incognito windows**　If you allow Transhin in Incognito, all Incognito windows share a temporary daily total. Open the panel in an Incognito window to see it. Regular windows count separately. Both use the same limit settings, so combined usage can exceed one daily limit. Closing the last Incognito window clears its usage and reservations. Your provider may still charge for requests already sent.
+**Incognito windows**　If you allow Transhin in Incognito, all Incognito windows share a temporary daily total. Open the panel in an Incognito window to see it. Regular windows count separately. Both use the same limit settings, so combined usage can exceed one daily limit. Closing the last Incognito window clears its usage and reservations. If session storage keeps failing and the background worker exits, Transhin may lose the reported usage for an Incognito request and have to estimate it from the reservation. Your provider may still charge for requests already sent.
 
 **Selections and samples**　Selections, page translations, retranslations and new text in the same article share both limits. Samples only use the daily allowance. If a request would exceed a limit, the selection dialog or sample result tells you which one. Check **Usage and performance**, then click **Retry** or **Test translation**. Changing limits or restoring permissions won't resend a blocked request or lift provider restrictions.
 
